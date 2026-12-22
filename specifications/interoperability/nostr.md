@@ -3,7 +3,7 @@
 - Spec: `interoperability/nostr`
 - Protocol: Nostr (NIPs)
 - Priority: 1
-- Version: 0.1 (draft)
+- Version: 0.4 (relay reads, client-signed publishing and proofs implemented in v0.4)
 
 ## 1. Scope
 
@@ -55,6 +55,14 @@ Created timestamp (`created_at`) maps to `original_timestamp`; event `id` is `so
 ## 5. NIP Coverage (initial target)
 
 NIP-01 (events), NIP-02 (contact list), NIP-07 / NIP-46 (signer integration), NIP-10 (reply tags), NIP-19 (bech32 identifiers), NIP-23 (long-form, later), NIP-25 (reactions), NIP-65 (relay lists).
+
+## 5.1 Implementation (v0.4)
+
+- **Relay pool:** `adapters/nostr` uses `go-nostr`'s SimplePool with relays from `KNOTIA_NOSTR_RELAYS` (default: `wss://relay.damus.io`, `wss://nos.lol`, `wss://relay.nostr.band`).
+- **Reads:** kind 0 metadata (name, display_name, about, picture, nip05) for profiles; kind 1 notes for posts (NIP-10 `e` tag reply target, `t` hashtags, `p` mentions). Identifiers accept `npub1…`, `nprofile1…`, 64-char hex, NIP-05 `user@domain`, and `note1…` / `nevent1…` event IDs.
+- **Client-signed publishing:** `POST /api/v1/nostr/events` (authenticated) takes a signed Nostr event JSON (kind 1 notes/replies, kind 6 reposts, kind 7 reactions, kind 3 contact lists, kind 5 deletions). The server verifies the event ID and Schnorr signature, checks that `pubkey` matches a **verified linked Nostr identity of the current account**, broadcasts to the relay pool, and returns `{event_id, pubkey, accepted_relays, total_relays}`. The server never stores or requests `nsec`; adapter write methods that would require server-side signing return 501.
+- **Ownership proof (`nostr-signature`):** `proof.Signature` is a signed kind 22242 event (JSON) whose `content` equals `proof.Challenge` (16+ characters), whose `pubkey` matches the identifier (npub/nprofile/hex or NIP-05 target), and whose `created_at` is within ±10 minutes. NIP-05 lookups fetch `https://<domain>/.well-known/nostr.json?name=<user>`.
+- **Not yet:** Web UI signing flow, relay subscriptions for kinds 3/6/7 and live timeline ingestion, NIP-46 remote signer.
 
 ## 6. Limitations
 

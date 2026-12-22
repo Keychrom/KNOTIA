@@ -1,27 +1,61 @@
-// Package nostr implements the KNOTIA adapter for Nostr.
-//
-// v0.1 provides the adapter contract, capability declarations and bech32
-// identifier helpers. Relay communication (NIP-01 subscriptions, event
-// publishing) and signing are planned for v0.4 (see
-// specifications/interoperability/nostr.md).
+// Package nostr implements the KNOTIA adapter for Nostr: relay pool reads,
+// client-signed event publishing, NIP-05 resolution and ownership proofs.
 package nostr
 
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
+	"time"
 
 	"github.com/knotia-project/knotia/server/adapter"
 	"github.com/knotia-project/knotia/server/model"
+	gonostr "github.com/nbd-wtf/go-nostr"
 )
 
+// DefaultRelays are used when no relay list is configured.
+var DefaultRelays = []string{
+	"wss://relay.damus.io",
+	"wss://nos.lol",
+	"wss://relay.nostr.band",
+}
+
 // Adapter implements adapter.Adapter for Nostr.
-type Adapter struct{}
+type Adapter struct {
+	relays []string
+	client *http.Client
+	now    func() time.Time
+	pool   *gonostr.SimplePool
+}
 
 var _ adapter.Adapter = (*Adapter)(nil)
 
-// New returns a Nostr adapter.
-func New() *Adapter { return &Adapter{} }
+// New returns a Nostr adapter using DefaultRelays.
+func New() *Adapter { return NewWithOptions(DefaultRelays, nil, nil) }
+
+// NewWithOptions returns a Nostr adapter with an explicit relay list, HTTP
+// client (for NIP-05 lookups) and clock.
+func NewWithOptions(relays []string, client *http.Client, now func() time.Time) *Adapter {
+	if len(relays) == 0 {
+		relays = DefaultRelays
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	if now == nil {
+		now = time.Now
+	}
+	return &Adapter{
+		relays: append([]string(nil), relays...),
+		client: client,
+		now:    now,
+		pool:   gonostr.NewSimplePool(context.Background()),
+	}
+}
+
+// Relays returns the configured relay URLs.
+func (a *Adapter) Relays() []string { return append([]string(nil), a.relays...) }
 
 // Protocol returns the Nostr protocol identifier.
 func (a *Adapter) Protocol() model.Protocol { return model.ProtocolNostr }
@@ -52,55 +86,51 @@ func (a *Adapter) Capabilities(ctx context.Context) (adapter.CapabilitySet, erro
 			adapter.CapQuote:         "Quote posts use NIP-18/NIP-10 style tags; client support varies.",
 			adapter.CapDelete:        "Kind 5 deletion requests are advisory; relays may ignore them.",
 			adapter.CapPoll:          "Polls use kind 1068; not universally supported by clients/relays.",
-			adapter.CapPublish:       "Relay communication and event signing are not yet implemented in this build (v0.4).",
-			adapter.CapReply:         "Relay communication and event signing are not yet implemented in this build (v0.4).",
-			adapter.CapLike:          "Relay communication and event signing are not yet implemented in this build (v0.4).",
-			adapter.CapRepost:        "Relay communication and event signing are not yet implemented in this build (v0.4).",
-			adapter.CapFetchProfile:  "Relay communication is not yet implemented in this build (v0.4).",
-			adapter.CapFetchPost:     "Relay communication is not yet implemented in this build (v0.4).",
-			adapter.CapFollow:        "Relay communication and event signing are not yet implemented in this build (v0.4). Follows are published as a kind 3 contact list; relay policies vary.",
+			adapter.CapPublish:       "Notes are signed by a client-held key and broadcast via POST /api/v1/nostr/events.",
+			adapter.CapReply:         "Replies are kind 1 notes with NIP-10 e tags, signed by a client-held key.",
+			adapter.CapLike:          "Kind 7 '+' reactions, signed by a client-held key.",
+			adapter.CapRepost:        "Kind 6 repost events, signed by a client-held key.",
+			adapter.CapFetchProfile:  "Reads kind 0 metadata from the configured relay pool.",
+			adapter.CapFetchPost:     "Reads kind 1 notes from the configured relay pool.",
+			adapter.CapFollow:        "Follows are published as a kind 3 contact list; relay policies vary.",
 		},
 	}, nil
 }
 
-// FetchProfile is not implemented in v0.1.
-func (a *Adapter) FetchProfile(ctx context.Context, identifier string) (*adapter.RemoteProfile, error) {
-	return nil, fmt.Errorf("%w: Nostr relay communication is planned for v0.4", adapter.ErrNotImplemented)
-}
+// The adapter write methods require server-side key custody, which KNOTIA
+// rejects for Nostr. Events must be signed with a client-held key and
+// broadcast via PublishSignedEvent (POST /api/v1/nostr/events).
 
-// FetchPost is not implemented in v0.1.
-func (a *Adapter) FetchPost(ctx context.Context, objectID string) (*adapter.RemotePost, error) {
-	return nil, fmt.Errorf("%w: Nostr relay communication is planned for v0.4", adapter.ErrNotImplemented)
-}
+var errClientSigned = fmt.Errorf("%w: Nostr events must be signed with a client-held key and published via POST /api/v1/nostr/events", adapter.ErrNotImplemented)
 
-// Publish is not implemented in v0.1.
+// Publish requires a client-signed event.
 func (a *Adapter) Publish(ctx context.Context, req adapter.PublishRequest) (*adapter.DeliveryResult, error) {
-	return nil, fmt.Errorf("%w: Nostr relay publishing and signing are planned for v0.4", adapter.ErrNotImplemented)
+	return nil, errClientSigned
 }
 
-// Follow is not implemented in v0.1.
+// Follow requires a client-signed kind 3 contact list event.
 func (a *Adapter) Follow(ctx context.Context, req adapter.FollowRequest) (*adapter.DeliveryResult, error) {
-	return nil, fmt.Errorf("%w: Nostr relay publishing and signing are planned for v0.4", adapter.ErrNotImplemented)
+	return nil, errClientSigned
 }
 
-// Like is not implemented in v0.1.
+// Like requires a client-signed kind 7 event.
 func (a *Adapter) Like(ctx context.Context, req adapter.LikeRequest) (*adapter.DeliveryResult, error) {
-	return nil, fmt.Errorf("%w: Nostr relay publishing and signing are planned for v0.4", adapter.ErrNotImplemented)
+	return nil, errClientSigned
 }
 
-// React is not implemented in v0.1.
+// React requires a client-signed kind 7 event.
 func (a *Adapter) React(ctx context.Context, req adapter.ReactRequest) (*adapter.DeliveryResult, error) {
-	return nil, fmt.Errorf("%w: Nostr relay publishing and signing are planned for v0.4", adapter.ErrNotImplemented)
+	return nil, errClientSigned
 }
 
-// Repost is not implemented in v0.1.
+// Repost requires a client-signed kind 6 event.
 func (a *Adapter) Repost(ctx context.Context, req adapter.RepostRequest) (*adapter.DeliveryResult, error) {
-	return nil, fmt.Errorf("%w: Nostr relay publishing and signing are planned for v0.4", adapter.ErrNotImplemented)
+	return nil, errClientSigned
 }
 
-// Delete is not implemented in v0.1.
+// Delete requires a client-signed kind 5 event.
 func (a *Adapter) Delete(ctx context.Context, req adapter.DeleteRequest) (*adapter.DeliveryResult, error) {
-	return nil, fmt.Errorf("%w: Nostr relay publishing and signing are planned for v0.4", adapter.ErrNotImplemented)
+	return nil, errClientSigned
 }
 
 // --- Identifier helpers ---

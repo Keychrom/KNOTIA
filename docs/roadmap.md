@@ -24,7 +24,7 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] TypeScript SDK
 - [x] Demo seed for simulated federation data
 
-## v0.2 — Accounts, persistence & real-time (current)
+## v0.2 — Accounts, persistence & real-time
 
 - [x] Password authentication (PBKDF2-HMAC-SHA256), sessions (HttpOnly cookie + Bearer), API tokens, first account becomes admin
 - [x] Authorization: write endpoints require authentication and account ownership; admin role
@@ -41,7 +41,7 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [ ] Account settings, profile editing, avatar upload (S3-compatible)
 - [ ] Identity key management with client-held keys (no mandatory server custody)
 
-## v0.3 — ActivityPub federation (current)
+## v0.3 — ActivityPub federation
 
 - [x] HTTP Signatures (draft-cavage, rsa-sha256) for inbound verification and outbound signing (per-account RSA-2048 actor keys)
 - [x] WebFinger, Actor, inbox, outbox, followers/following and public object endpoints for native KNOTIA accounts
@@ -55,13 +55,18 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] Remote media attachment mapping and SSRF-guarded media proxy (`/ap/media?url=…`, image/video/audio only, 10 MiB limit, no redirects)
 - [ ] Real-world Mastodon/Misskey verification (requires live instances)
 
-## v0.4 — Nostr
+## v0.4 — Nostr (current)
 
-- [ ] Relay pool and subscription management
-- [ ] Fetch profiles/posts (kinds 0, 1, 6, 7, 3)
-- [ ] Event signing with client-held keys / external signer (NIP-07 / NIP-46 style delegation)
-- [ ] Publish notes, replies, reactions, reposts, contact lists
-- [ ] NIP-05 identifier verification for identity linking
+- [x] Relay pool (`go-nostr` SimplePool) with configurable relays (`KNOTIA_NOSTR_RELAYS`)
+- [x] Read kind 0 metadata and kind 1 notes; NIP-10 reply target, hashtag/mention tags, npub/nprofile/note1/nevent1 identifiers
+- [x] Event validation (event ID + Schnorr signature) and relay broadcast of client-signed events (`POST /api/v1/nostr/events`, author must match a verified linked identity)
+- [x] Client-held key model: the server never stores `nsec`; adapter write methods return 501 and direct clients to client-signed publishing
+- [x] Ownership proofs (`nostr-signature`: signed event with 16+ character challenge, 10-minute freshness) for Identity Linking
+- [x] NIP-05 identifier resolution (`user@domain` → pubkey) and NIP-05-based linking
+- [x] Tests against an in-process NIP-01 WebSocket relay (reads, publish, tamper rejection, proofs, NIP-05)
+- [ ] Web UI for client-side signing (NIP-07 extension / browser-held key) and Nostr composition
+- [ ] Relay subscriptions/streaming: kinds 3/6/7 and ingesting followed authors' notes into the timeline
+- [ ] NIP-46 remote signer (bunker) support
 
 ## v0.5 — AT Protocol
 

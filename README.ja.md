@@ -7,7 +7,7 @@ KNOTIA は、独立した分散型ソーシャルプラットフォームです�
 
 [English README](README.md)
 
-> **ステータス:** v0.3（ActivityPub フェデレーション）。KNOTIA のネイティブアカウントが **ActivityPub Actor**（WebFinger、`/users/{username}`、署名付き inbox/outbox、followers/following）として公開され、アカウントごとの RSA 鍵と HTTP Signatures、受信（Follow / Create / Update / Delete / Like / Announce / EmojiReact）、送信（Create / Delete / Accept）に対応しています。**KNP v0.1**、**アカウント認証**（パスワード、セッション、API トークン、最初のアカウント = 管理者）、JSON スナップショット永続化、SSE リアルタイム更新も実装済みです。外部 ActivityPub アカウントへの Follow / Reply / Like / EmojiReact / Repost 送信、shared inbox 配送、所有証明によるアカウント連携、SSRF 対策済みメディアプロキシにも対応しています。AT Protocol への書き込み、PostgreSQL、パスキー、実インスタンス（Mastodon / Misskey）での疎通検証、永続的な配信キューはロードマップ上でこれから実装します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
+> **ステータス:** v0.4（Nostr + ActivityPub フェデレーション）。KNOTIA のネイティブアカウントが **ActivityPub Actor**（WebFinger、`/users/{username}`、署名付き inbox/outbox、followers/following）として公開され、アカウントごとの RSA 鍵と HTTP Signatures、受信（Follow / Create / Update / Delete / Like / Announce / EmojiReact）、送信（Create / Delete / Accept）に対応しています。**KNP v0.1**、**アカウント認証**（パスワード、セッション、API トークン、最初のアカウント = 管理者）、JSON スナップショット永続化、SSE リアルタイム更新も実装済みです。外部 ActivityPub アカウントへの Follow / Reply / Like / EmojiReact / Repost 送信、shared inbox 配送、所有証明によるアカウント連携、SSRF 対策済みメディアプロキシにも対応しています。AT Protocol への書き込み、PostgreSQL、パスキー、実インスタンス（Mastodon / Misskey）での疎通検証、永続的な配信キューはロードマップ上でこれから実装します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
 
 ---
 
@@ -84,7 +84,7 @@ Cloudflare Tunnel / Caddy / Nginx の設定、アップグレード、バック�
 
 ## クイックスタート（開発）
 
-必要環境: Go 1.24+ / Node.js 20+
+必要環境: Go 1.26+ / Node.js 20+
 
 ```bash
 # 1. API サーバーをデモデータ付きで起動（シミュレートされた連合データ）
@@ -130,6 +130,7 @@ curl http://127.0.0.1:8787/knp/v1/keys/main
 | `KNOTIA_WEB_DIR` | `web/build`（存在する場合） | Go サーバーが配信する Web クライアントのビルドディレクトリ |
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 インスタンス鍵ファイル（初回起動時に生成。コミットしないこと） |
 | `KNOTIA_STATE_FILE` | `var/state.json` | 永続化スナップショット（アカウント・投稿・セッション）。空文字で永続化を無効化 |
+| `KNOTIA_NOSTR_RELAYS` | 既定の公開リレー | 読み取りとクライアント署名イベント配信に使う Nostr リレー URL（カンマ区切り） |
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | 許可するブラウザー Origin（`*` で全許可） |
 | `KNOTIA_DEMO` | 未設定 | `1` でデモデータを投入 |
 

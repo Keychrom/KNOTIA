@@ -22,6 +22,7 @@ ITEMS=(
   Dockerfile
   docker-compose.yml
   go.mod
+  go.sum
   docs
   specifications
   server

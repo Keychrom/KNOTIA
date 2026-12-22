@@ -7,7 +7,7 @@ KNOTIA is an independent, decentralized and interoperable social platform. It ru
 
 [日本語版 README はこちら](README.ja.md)
 
-> **Status:** v0.3 (ActivityPub federation). Native KNOTIA accounts expose **ActivityPub actors** (WebFinger, `/users/{username}`, signed inbox/outbox, followers/following) with per-account RSA keys and HTTP Signatures; inbound Follow/Create/Update/Delete/Like/Announce/EmojiReact and outbound Create/Delete/Accept to remote followers are implemented alongside **KNP v0.1**, **accounts & sessions** (passwords, API tokens, first account = admin), JSON snapshot persistence and SSE live updates. Outbound Follow/Reply/Like/EmojiReact/Repost to external ActivityPub accounts, shared inbox delivery, identity-proof linking and an SSRF-guarded media proxy are also implemented; AT Protocol writes, PostgreSQL, passkeys, real-world Mastodon/Misskey verification and a persistent delivery queue are on the roadmap. See [docs/roadmap.md](docs/roadmap.md).
+> **Status:** v0.4 (Nostr + ActivityPub federation). Native KNOTIA accounts expose **ActivityPub actors** (WebFinger, `/users/{username}`, signed inbox/outbox, followers/following) with per-account RSA keys and HTTP Signatures; inbound Follow/Create/Update/Delete/Like/Announce/EmojiReact and outbound Create/Delete/Accept to remote followers are implemented alongside **KNP v0.1**, **accounts & sessions** (passwords, API tokens, first account = admin), JSON snapshot persistence and SSE live updates. Outbound Follow/Reply/Like/EmojiReact/Repost to external ActivityPub accounts, shared inbox delivery, identity-proof linking and an SSRF-guarded media proxy are also implemented; AT Protocol writes, PostgreSQL, passkeys, real-world Mastodon/Misskey verification and a persistent delivery queue are on the roadmap. See [docs/roadmap.md](docs/roadmap.md).
 
 ---
 
@@ -86,7 +86,7 @@ See [docs/self-hosting.md](docs/self-hosting.md) for Cloudflare Tunnel / Caddy /
 
 ## Quick Start (Development)
 
-Requirements: Go 1.24+ and Node.js 20+.
+Requirements: Go 1.26+ and Node.js 20+.
 
 ```bash
 # 1. Run the API server with demo content (simulated federation data)
@@ -132,6 +132,7 @@ curl http://127.0.0.1:8787/knp/v1/keys/main
 | `KNOTIA_WEB_DIR` | `web/build` if present | Directory of the built web client served by the Go server |
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 instance key file (created on first start; never commit it) |
 | `KNOTIA_STATE_FILE` | `var/state.json` | Persistent state snapshot (accounts, posts, sessions); empty disables persistence |
+| `KNOTIA_NOSTR_RELAYS` | public default relays | Comma-separated Nostr relay URLs for reads and client-signed event broadcasting |
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | Allowed browser origin (`*` to allow all) |
 | `KNOTIA_DEMO` | unset | Set to `1` to seed simulated demo data |
 

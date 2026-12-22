@@ -166,8 +166,10 @@ Adapters live under `adapters/` and implement `server/adapter.Adapter`.
 ### Nostr (priority 1)
 
 - Target: relays, public-key identity.
-- v0.1: contract and capability declaration; identifier helpers.
-- Planned: relay pool, event fetch (kinds 0/1/6/7), event signing. External signing is preferred so the server does not have to hold nsec keys.
+- Adapter (`adapters/nostr`, v0.4): `go-nostr` SimplePool with configurable relays (`KNOTIA_NOSTR_RELAYS`); kind 0 metadata and kind 1 note reads (NIP-10 reply targets, hashtag/mention tags); NIP-05 resolution.
+- Client-signed publishing: `POST /api/v1/nostr/events` verifies event ID + Schnorr signature, requires the author pubkey to match a verified linked Nostr identity, and broadcasts to relays. The server never holds `nsec`; adapter methods that imply server-side signing return 501.
+- Ownership proofs (`nostr-signature`): signed event whose content is a 16+ character challenge and timestamp is within 10 minutes.
+- Planned: Web UI client-side signing (NIP-07 / browser key), relay subscriptions for kinds 3/6/7 and live ingestion, NIP-46 remote signer.
 
 ### AT Protocol (phase 2)
 
@@ -240,7 +242,7 @@ Implemented:
 - Persistence: atomic JSON state snapshot (`KNOTIA_STATE_FILE`, default `var/state.json`) saved periodically and on shutdown (contains password/token hashes).
 - Real-time updates: Server-Sent Events at `GET /api/v1/stream` (refresh events after mutations).
 - HTTP API (REST) + CORS + JSON error codes.
-- Adapter contract and registry; adapters for ActivityPub (read), AT Protocol (read), Nostr (contract + helpers).
+- Adapter contract and registry; adapters for ActivityPub (native federation + reads), AT Protocol (read), Nostr (relay pool reads, NIP-05, ownership proofs, client-signed event broadcasting).
 - Demo seed flag (`-demo`) simulating a unified timeline.
 
 Not yet implemented (see roadmap): PostgreSQL persistence, passkeys (WebAuthn), rate limiting, delivery queue/retries, key rotation grace period, outbound adapter writes, media upload, moderation.

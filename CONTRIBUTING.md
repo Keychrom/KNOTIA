@@ -6,7 +6,7 @@ Thank you for your interest in KNOTIA. This document describes how to work on th
 
 Requirements:
 
-- Go 1.24 or newer
+- Go 1.26 or newer
 - Node.js 20 or newer (web client / SDK only)
 
 ```bash

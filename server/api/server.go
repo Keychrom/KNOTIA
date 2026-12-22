@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +31,14 @@ type RouteRegistrar interface {
 	Register(mux *http.ServeMux)
 }
 
+// NostrPublisher validates client-signed Nostr events and broadcasts them to
+// relays. Implemented by adapters/nostr.
+type NostrPublisher interface {
+	ParseSignedEventInfo(raw []byte) (eventID, pubkey string, err error)
+	PublishSignedEventInfo(ctx context.Context, raw []byte) (accepted, total int, err error)
+	IdentityPubKeyHex(ctx context.Context, identifier string) (string, error)
+}
+
 // Server wires the HTTP API to the store and interoperability layer.
 type Server struct {
 	store      *store.Memory
@@ -43,6 +52,13 @@ type Server struct {
 	registrars []RouteRegistrar
 	webDir     string
 	hub        *eventHub
+	nostrPub   NostrPublisher
+}
+
+// SetNostrPublisher enables client-signed Nostr event broadcasting via
+// POST /api/v1/nostr/events.
+func (s *Server) SetNostrPublisher(p NostrPublisher) {
+	s.nostrPub = p
 }
 
 // SetKNP registers the KNP HTTP endpoints (discovery, keys, inbox, users,
@@ -128,6 +144,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/follows", s.handleFollow)
 	mux.HandleFunc("GET /api/v1/search", s.handleSearch)
 	mux.HandleFunc("GET /api/v1/trends", s.handleTrends)
+	mux.HandleFunc("POST /api/v1/nostr/events", s.handleNostrEvent)
 	mux.HandleFunc("GET /api/v1/notifications", s.handleNotifications)
 	mux.HandleFunc("POST /api/v1/notifications/read", s.handleNotificationsRead)
 	mux.HandleFunc("GET /api/v1/deliveries", s.handleDeliveries)

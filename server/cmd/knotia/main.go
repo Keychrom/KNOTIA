@@ -52,9 +52,10 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	nostrAdapter := nostr.NewWithOptions(splitRelays(envOr("KNOTIA_NOSTR_RELAYS", "")), nil, clock)
 	registry := adapter.NewRegistry(
 		activitypub.New(),
-		nostr.New(),
+		nostrAdapter,
 		atproto.New(),
 	)
 	caps := interop.NewCapabilityManager(registry)
@@ -87,6 +88,7 @@ func main() {
 	apiServer := api.New(st, router, caps, resolver, domain, corsOrigin, logger, clock)
 	apiServer.SetKNP(knpService)
 	apiServer.AddRoutes(apubService)
+	apiServer.SetNostrPublisher(nostrAdapter)
 	if webDir != "" {
 		apiServer.SetWebDir(webDir)
 	}
@@ -152,6 +154,18 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// splitRelays parses a comma-separated relay list; an empty value keeps the
+// adapter's default relays.
+func splitRelays(raw string) []string {
+	out := make([]string, 0)
+	for _, part := range strings.Split(raw, ",") {
+		if relay := strings.TrimSpace(part); relay != "" {
+			out = append(out, relay)
+		}
+	}
+	return out
 }
 
 func defaultInstanceURL(addr string) string {

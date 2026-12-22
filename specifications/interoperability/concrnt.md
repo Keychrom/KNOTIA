@@ -61,27 +61,56 @@ name. The handle is `@<alias>` when an alias exists, otherwise
   `ErrNotFound` and are skipped by ingestion.
 - Concrnt policies can restrict reads; KNOTIA only ingests documents returned
   anonymously as public.
+- **Community metadata (v0.8.15):** documents whose `distributes` includes a
+  community timeline (`…/concrnt.world/communities/…`) are enriched with that
+  community's document (`name`, `shortname`, `description`, `banner`, `icon`,
+  `server`) and stored on the post as `community`.
 
 ## 5. Community timeline ingestion
 
 `server/concrnt` runs at startup and every 60 seconds:
 
 1. For each enabled server, query `parent=cckv://<domain>/concrnt.world/communities`
-   with `limit=50` for community timeline documents
-   (`https://schema.concrnt.world/t/community.json`).
-2. For up to 20 communities, call `net.concrnt.world.timeline.recent` with
-   `limit=8` to get recent post CCKV URIs.
+   both `order=desc` and `order=asc` (`limit=100` each) for community timeline
+   documents (`https://schema.concrnt.world/t/community.json`), merging them.
+   This includes long-standing communities such as **arrival lounge**
+   (`cckv://ariake.concrnt.net/concrnt.world/communities/tar69vv26r5s4wk0r067v20bvyw`).
+2. Call `net.concrnt.world.timeline.recent` for the discovered community URIs
+   in batches (25 URIs, limit 24 each), merge entries by timestamp and take the
+   newest items.
 3. Fetch unseen posts through the adapter, map them with the Object Mapper and
-   store them with protocol `concrnt` (up to 30 new posts per server per
+   store them with protocol `concrnt` (up to 50 new posts per server per
    cycle). Reply notifications are created when a new post replies to a local
    post.
 4. The remote cache is pruned to the newest 500 Concrnt posts
    (`PruneProtocolPosts`); local posts are never pruned.
 
-## 6. Capabilities and limitations
+## 6. Communities and posting (v0.8.15)
+
+- `GET /api/v1/concrnt/communities` returns public communities discovered on
+  the configured servers with metadata and server name.
+- `GET /api/v1/timeline?protocol=concrnt&community=<CCKV URI>` filters the
+  stored timeline to one community.
+- The Web UI Concrnt view lists communities (arrival lounge prioritized and
+  searchable), shows community details and posts, and provides a community
+  composer plus a browser-held Concrnt identity (CCID + secp256k1 private key
+  in `localStorage`, never sent to the server).
+- `POST /api/v1/concrnt/commit` (authenticated) forwards a client-signed
+  `concrnt-ecrecover-direct` document to the author's home server. The browser
+  builds a `kind: record` markdown message with a time-based CDID key and
+  `distributes` containing the author's home timeline and the target community
+  URI, signs the exact document JSON with Keccak256 + secp256k1 ECDSA
+  (65-byte `r,s,v` hex), and submits it; the Concrnt server verifies the
+  signature and community write policy. The API validates the envelope shape,
+  author CCID, allowed message schemas, posting key prefix and distributes
+  list before forwarding.
+- Community association/reaction/follow writes are not yet implemented.
+
+## 7. Capabilities and limitations
 
 - `fetch_profile` and `fetch_post`: full (public data).
-- `publish`, `reply`, `follow`, `like`, `emoji_reaction`, `repost`, `quote`,
-  `edit`, `delete`, `search`, `poll`: unsupported. Concrnt writes require
-  client-held secp256k1 identity keys and signed document commits.
+- `publish`: client-signed community markdown/plaintext/media/reply/reroute
+  commits via `POST /api/v1/concrnt/commit` (browser signing only).
+- `follow`, `like`, `emoji_reaction`, `repost`, `quote`, `edit`, `delete`,
+  `search`, `poll`: unsupported adapter methods.
 - Supported visibility: `public` only.

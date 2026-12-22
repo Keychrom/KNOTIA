@@ -109,6 +109,7 @@ var (
 	ErrVisibilityUnsupported = errors.New("adapter: visibility unsupported")
 	ErrNotFound              = errors.New("adapter: not found")
 	ErrUnauthorized          = errors.New("adapter: unauthorized")
+	ErrInvalidInput          = errors.New("adapter: invalid input")
 )
 
 // CapabilityError reports an unsupported capability or visibility.
@@ -154,20 +155,21 @@ type RemoteProfile struct {
 
 // RemotePost is a post fetched from an external protocol.
 type RemotePost struct {
-	Protocol           model.Protocol     `json:"protocol"`
-	ObjectID           string             `json:"object_id"`
-	Author             RemoteProfile      `json:"author"`
-	Content            string             `json:"content"`
-	ContentWarning     string             `json:"content_warning,omitempty"`
-	Visibility         model.Visibility   `json:"visibility"`
-	CreatedAt          time.Time          `json:"created_at"`
-	InReplyTo          string             `json:"in_reply_to,omitempty"`
-	QuotedPostID       string             `json:"quoted_post_id,omitempty"`
-	Attachments        []model.Attachment `json:"attachments,omitempty"`
-	Tags               []model.Tag        `json:"tags,omitempty"`
-	Mentions           []string           `json:"mentions,omitempty"`
-	SignatureReference string             `json:"signature_reference,omitempty"`
-	Raw                json.RawMessage    `json:"-"`
+	Protocol           model.Protocol       `json:"protocol"`
+	ObjectID           string               `json:"object_id"`
+	Author             RemoteProfile        `json:"author"`
+	Content            string               `json:"content"`
+	ContentWarning     string               `json:"content_warning,omitempty"`
+	Visibility         model.Visibility     `json:"visibility"`
+	CreatedAt          time.Time            `json:"created_at"`
+	InReplyTo          string               `json:"in_reply_to,omitempty"`
+	QuotedPostID       string               `json:"quoted_post_id,omitempty"`
+	Attachments        []model.Attachment   `json:"attachments,omitempty"`
+	Tags               []model.Tag          `json:"tags,omitempty"`
+	Mentions           []string             `json:"mentions,omitempty"`
+	Community          *model.CommunityInfo `json:"community,omitempty"`
+	SignatureReference string               `json:"signature_reference,omitempty"`
+	Raw                json.RawMessage      `json:"-"`
 }
 
 // PublishRequest asks an adapter to publish a post. Replies use Publish with

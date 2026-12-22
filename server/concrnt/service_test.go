@@ -64,9 +64,17 @@ func TestConcrntSyncIngestsCommunityPosts(t *testing.T) {
 			case postURI:
 				_ = json.NewEncoder(w).Encode(signed(uri, map[string]any{
 					"kind": "record", "key": uri, "author": ccid,
-					"schema":    "https://schema.concrnt.world/m/markdown.json",
-					"value":     map[string]any{"body": "Concrnt community post"},
-					"createdAt": "2026-12-23T11:00:00Z",
+					"schema":      "https://schema.concrnt.world/m/markdown.json",
+					"value":       map[string]any{"body": "Concrnt community post"},
+					"distributes": []string{timelineURI},
+					"createdAt":   "2026-12-23T11:00:00Z",
+				}))
+			case timelineURI:
+				_ = json.NewEncoder(w).Encode(signed(uri, map[string]any{
+					"kind": "record", "key": uri, "author": ccid,
+					"schema":    "https://schema.concrnt.world/t/community.json",
+					"value":     map[string]any{"name": "Test Community", "shortname": "test"},
+					"createdAt": "2026-12-23T09:00:00Z",
 				}))
 			default:
 				http.NotFound(w, r)
@@ -114,6 +122,9 @@ func TestConcrntSyncIngestsCommunityPosts(t *testing.T) {
 	}
 	if post.Content != "Concrnt community post" || post.Author.DisplayName != "Alice" || post.Source.Protocol != model.ProtocolConcrnt {
 		t.Errorf("post = %+v author=%+v", post, post.Author)
+	}
+	if post.Community == nil || post.Community.Name != "Test Community" || post.Community.URI != timelineURI {
+		t.Errorf("post community = %+v", post.Community)
 	}
 	if len(st.ListTimeline(0, model.ProtocolConcrnt)) != 1 {
 		t.Errorf("concrnt timeline count = %d, want 1", len(st.ListTimeline(0, model.ProtocolConcrnt)))

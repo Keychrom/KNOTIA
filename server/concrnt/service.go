@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -17,12 +18,12 @@ import (
 )
 
 const (
-	defaultInterval      = 60 * time.Second
-	syncTimeout          = 90 * time.Second
-	maxCommunities       = 20
-	maxPostsPerServer    = 30
-	maxRecentPerTimeline = 8
-	maxCachedPosts       = 500
+	defaultInterval          = 60 * time.Second
+	syncTimeout              = 90 * time.Second
+	maxPostsPerServer        = 50
+	maxCommunityURIsPerQuery = 25
+	maxRecentPerBatch        = 24
+	maxCachedPosts           = 500
 )
 
 // Service polls enabled Concrnt servers for public community timelines.
@@ -160,51 +161,64 @@ func (s *Service) syncServer(ctx context.Context, server string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if len(communities) > maxCommunities {
-		communities = communities[:maxCommunities]
-	}
-	ingested := 0
-	seenHrefs := make(map[string]bool)
+	// Query recent entries for the discovered communities (newest + oldest
+	// pages include long-standing communities such as Arrival Lounge) in
+	// bounded URI batches, then merge by timestamp.
+	uris := make([]string, 0, len(communities))
+	seenURIs := make(map[string]bool)
 	for _, community := range communities {
-		if ingested >= maxPostsPerServer || ctx.Err() != nil {
-			break
+		if community.URI == "" || seenURIs[community.URI] {
+			continue
 		}
-		entries, err := s.adapter.TimelineRecent(ctx, server, []string{community.URI}, maxRecentPerTimeline)
+		seenURIs[community.URI] = true
+		uris = append(uris, community.URI)
+	}
+	entries := make([]concrntadapter.TimelineEntry, 0)
+	for start := 0; start < len(uris); start += maxCommunityURIsPerQuery {
+		end := start + maxCommunityURIsPerQuery
+		if end > len(uris) {
+			end = len(uris)
+		}
+		batch, err := s.adapter.TimelineRecent(ctx, server, uris[start:end], maxRecentPerBatch)
 		if err != nil {
 			continue
 		}
-		for _, entry := range entries {
-			if ingested >= maxPostsPerServer || ctx.Err() != nil {
-				break
-			}
-			href := strings.TrimSpace(entry.Href)
-			if href == "" || seenHrefs[href] {
-				continue
-			}
-			seenHrefs[href] = true
-			canonical := interop.CanonicalRemoteID(model.ProtocolConcrnt, href)
-			if _, err := s.store.GetPost(canonical); err == nil {
-				continue
-			}
-			rp, err := s.adapter.FetchPost(ctx, href)
-			if err != nil {
-				continue
-			}
-			post := s.mapper.PostFromRemote(rp)
-			if _, err := s.store.GetPost(post.ID); err == nil {
-				continue
-			}
-			if err := s.store.CreatePost(&post); err != nil {
-				continue
-			}
-			ingested++
-			if post.InReplyTo != "" {
-				if parent, err := s.store.GetPost(post.InReplyTo); err == nil && parent.Author.LocalAccountID != "" {
-					s.store.AddNotification(&model.Notification{
-						ID: model.NewID("notif"), AccountID: parent.Author.LocalAccountID, Type: model.NotificationReply,
-						PostID: post.ID, Actor: post.Author, Summary: "replied to your post", CreatedAt: s.clock(),
-					})
-				}
+		entries = append(entries, batch...)
+	}
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Timestamp.After(entries[j].Timestamp) })
+	ingested := 0
+	seenHrefs := make(map[string]bool)
+	for _, entry := range entries {
+		if ingested >= maxPostsPerServer || ctx.Err() != nil {
+			break
+		}
+		href := strings.TrimSpace(entry.Href)
+		if href == "" || seenHrefs[href] {
+			continue
+		}
+		seenHrefs[href] = true
+		canonical := interop.CanonicalRemoteID(model.ProtocolConcrnt, href)
+		if _, err := s.store.GetPost(canonical); err == nil {
+			continue
+		}
+		rp, err := s.adapter.FetchPost(ctx, href)
+		if err != nil {
+			continue
+		}
+		post := s.mapper.PostFromRemote(rp)
+		if _, err := s.store.GetPost(post.ID); err == nil {
+			continue
+		}
+		if err := s.store.CreatePost(&post); err != nil {
+			continue
+		}
+		ingested++
+		if post.InReplyTo != "" {
+			if parent, err := s.store.GetPost(post.InReplyTo); err == nil && parent.Author.LocalAccountID != "" {
+				s.store.AddNotification(&model.Notification{
+					ID: model.NewID("notif"), AccountID: parent.Author.LocalAccountID, Type: model.NotificationReply,
+					PostID: post.ID, Actor: post.Author, Summary: "replied to your post", CreatedAt: s.clock(),
+				})
 			}
 		}
 	}

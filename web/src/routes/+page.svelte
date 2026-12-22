@@ -6,12 +6,20 @@
 	import { SimplePool } from 'nostr-tools/pool';
 	import Icon from '$lib/Icon.svelte';
 	import {
+		cleanHex,
+		deriveConcrntCCID,
+		isValidConcrntKey,
+		newConcrntCDID,
+		signConcrntDocument
+	} from '$lib/concrnt';
+	import {
 		api,
 		ApiError,
 		API_BASE,
 		apiBaseLabel,
 		type Account,
 		type AdminOverview,
+		type CommunityInfo,
 		type AdminSettingsResponse,
 		type AdminSettingGroup,
 		type AnnouncementInfo,
@@ -132,6 +140,7 @@
 		| 'lists'
 		| 'drafts'
 		| 'feedback'
+		| 'concrnt'
 		| 'thread'
 		| 'user'
 		| 'profile'
@@ -186,6 +195,7 @@
 		| 'messages'
 		| 'search'
 		| 'feeds'
+		| 'concrnt'
 		| 'bookmarks'
 		| 'lists'
 		| 'drafts'
@@ -218,6 +228,7 @@
 		| 'messages'
 		| 'search'
 		| 'feeds'
+		| 'concrnt'
 		| 'bookmarks'
 		| 'lists'
 		| 'drafts'
@@ -265,6 +276,7 @@
 		| 'messages'
 		| 'search'
 		| 'feeds'
+		| 'concrnt'
 		| 'bookmarks'
 		| 'lists'
 		| 'drafts'
@@ -294,6 +306,38 @@
 	let filterProtocol = $state('');
 	let timeline = $state<PostView[]>([]);
 	let expandedPosts = $state<Record<string, boolean>>({});
+	let concrntCommunities = $state<CommunityInfo[]>([]);
+	let concrntLoading = $state(false);
+	let concrntSelected = $state<CommunityInfo | null>(null);
+	let concrntPosts = $state<PostView[]>([]);
+	let concrntPostsLoading = $state(false);
+	let concrntQuery = $state('');
+	let concrntIdentityCCID = $state('');
+	let concrntIdentityKey = $state('');
+	let concrntIdentityNotice = $state('');
+	let concrntComposerText = $state('');
+	let concrntPostBusy = $state(false);
+	let concrntNotice = $state('');
+	let concrntFilteredCommunities = $derived(
+		[...concrntCommunities]
+			.filter((c) => {
+				const q = concrntQuery.trim().toLowerCase();
+				if (!q) return true;
+				return `${c.name ?? ''} ${c.shortname ?? ''} ${c.description ?? ''} ${c.server ?? ''} ${c.uri}`
+					.toLowerCase()
+					.includes(q);
+			})
+			.sort((a, b) => {
+				const rank = (c: CommunityInfo) =>
+					(c.name ?? '').toLowerCase().includes('arrival lounge') ||
+					(c.shortname ?? '').toLowerCase() === 'arrival'
+						? 0
+						: 1;
+				const r = rank(a) - rank(b);
+				if (r !== 0) return r;
+				return (a.name || a.uri).localeCompare(b.name || b.uri);
+			})
+	);
 	let notifications = $state<NotificationItem[]>([]);
 	let trends = $state<TrendTag[]>([]);
 	let capabilities = $state<CapabilitySet[]>([]);
@@ -450,9 +494,11 @@
 					? 'メッセージ'
 					: view === 'search'
 						? '検索'
-						: view === 'feeds'
-							? 'フィード'
-							: view === 'bookmarks'
+							: view === 'feeds'
+								? 'フィード'
+								: view === 'concrnt'
+									? 'Concrnt'
+									: view === 'bookmarks'
 								? 'ブックマーク'
 								: view === 'lists'
 									? 'リスト'
@@ -495,6 +541,7 @@
 		updateClock();
 		clockTimer = setInterval(updateClock, 20000);
 		window.addEventListener('popstate', handlePopState);
+		loadConcrntIdentity();
 		void initNostrKey();
 		void init();
 	});
@@ -1998,6 +2045,147 @@
 		}
 	}
 
+	function loadConcrntIdentity() {
+		if (typeof localStorage === 'undefined') return;
+		concrntIdentityCCID = localStorage.getItem('knotia-concrnt-ccid') ?? '';
+		concrntIdentityKey = localStorage.getItem('knotia-concrnt-key') ?? '';
+	}
+
+	function saveConcrntIdentity() {
+		error = '';
+		concrntIdentityNotice = '';
+		const key = cleanHex(concrntIdentityKey);
+		if (!isValidConcrntKey(key)) {
+			error = 'Concrnt の秘密鍵は 64 文字の hex で入力してください';
+			return;
+		}
+		let derived = '';
+		try {
+			derived = deriveConcrntCCID(key);
+		} catch {
+			error = '秘密鍵から CCID を計算できませんでした';
+			return;
+		}
+		const entered = concrntIdentityCCID.trim().toLowerCase();
+		if (entered && entered !== derived) {
+			error = '入力された CCID と秘密鍵が一致しません';
+			return;
+		}
+		concrntIdentityKey = key;
+		concrntIdentityCCID = derived;
+		localStorage.setItem('knotia-concrnt-ccid', derived);
+		localStorage.setItem('knotia-concrnt-key', key);
+		concrntIdentityNotice = 'Concrnt Identity を保存しました（秘密鍵はブラウザ内のみに保存されます）';
+	}
+
+	function clearConcrntIdentity() {
+		concrntIdentityCCID = '';
+		concrntIdentityKey = '';
+		concrntIdentityNotice = '';
+		localStorage.removeItem('knotia-concrnt-ccid');
+		localStorage.removeItem('knotia-concrnt-key');
+	}
+
+	async function loadConcrntCommunities() {
+		if (concrntLoading) return;
+		concrntLoading = true;
+		error = '';
+		try {
+			const res = await api.concrntCommunities();
+			concrntCommunities = res.communities ?? [];
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			concrntLoading = false;
+		}
+	}
+
+	async function openConcrntCommunity(community: CommunityInfo) {
+		concrntSelected = community;
+		concrntPosts = [];
+		concrntNotice = '';
+		concrntPostsLoading = true;
+		error = '';
+		try {
+			const res = await api.timeline('global', 'concrnt', undefined, community.uri);
+			concrntPosts = res.posts ?? [];
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			concrntPostsLoading = false;
+		}
+	}
+
+	async function openConcrntCommunityFromPost(community?: CommunityInfo) {
+		if (!community) return;
+		if (view !== 'concrnt') {
+			view = 'concrnt';
+			settingsOpen = false;
+			adminOpen = false;
+			if (concrntCommunities.length === 0) {
+				concrntCommunities = [community];
+			}
+		}
+		if (!concrntCommunities.some((c) => c.uri === community.uri)) {
+			concrntCommunities = [community, ...concrntCommunities];
+		}
+		await openConcrntCommunity(community);
+	}
+
+	async function submitConcrntPost() {
+		const community = concrntSelected;
+		const text = concrntComposerText.trim();
+		if (!community || !text || concrntPostBusy) return;
+		error = '';
+		concrntNotice = '';
+		const key = cleanHex(concrntIdentityKey);
+		if (!isValidConcrntKey(key)) {
+			error = '先に Concrnt の秘密鍵を設定してください';
+			return;
+		}
+		let ccid = '';
+		try {
+			ccid = deriveConcrntCCID(key);
+		} catch {
+			error = 'Concrnt の秘密鍵が無効です';
+			return;
+		}
+		if (concrntIdentityCCID.trim() && concrntIdentityCCID.trim().toLowerCase() !== ccid) {
+			error = 'Concrnt Identity の CCID と秘密鍵が一致しません';
+			return;
+		}
+		concrntPostBusy = true;
+		try {
+			const timestamp = new Date();
+			const postId = newConcrntCDID(text, timestamp);
+			const document = {
+				kind: 'record',
+				key: `cckv://${ccid}/concrnt.world/profiles/main/posts/${postId}`,
+				schema: 'https://schema.concrnt.world/m/markdown.json',
+				value: { body: text, emojis: {} },
+				author: ccid,
+				distributes: [
+					`cckv://${ccid}/concrnt.world/profiles/main/home-timeline`,
+					community.uri
+				],
+				createdAt: timestamp.toISOString()
+			};
+			const signed = signConcrntDocument(document, key);
+			await api.concrntCommit(signed as unknown as Record<string, unknown>);
+			concrntComposerText = '';
+			concrntNotice = `「${community.name || community.shortname || community.uri}」に投稿しました。KNOTIA への取り込みまで少し時間がかかる場合があります。`;
+			window.setTimeout(() => {
+				if (view === 'concrnt' && concrntSelected?.uri === community.uri) {
+					void openConcrntCommunity(community);
+				}
+			}, 4000);
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			concrntPostBusy = false;
+		}
+	}
+
 	async function addFeed() {
 		if (!me || feedBusy || !feedUrl.trim()) return;
 		feedBusy = true;
@@ -2181,6 +2369,7 @@
 			| 'messages'
 			| 'search'
 			| 'feeds'
+			| 'concrnt'
 			| 'bookmarks'
 		| 'lists'
 		| 'drafts'
@@ -2216,6 +2405,11 @@
 				else await loadDMConversations();
 			} else if (target === 'feeds') {
 				await loadFeeds();
+			} else if (target === 'concrnt') {
+				concrntSelected = null;
+				concrntPosts = [];
+				concrntNotice = '';
+				await loadConcrntCommunities();
 			} else if (target === 'bookmarks') {
 				await loadBookmarks();
 			} else if (target === 'lists') {
@@ -4182,6 +4376,15 @@
 					{timeAgo(post.created_at)}
 				</button>
 			</div>
+			{#if post.community}
+				<button
+					class="link-btn community-chip"
+					onclick={() => void openConcrntCommunityFromPost(post.community)}
+					title="Concrnt コミュニティを開く">
+					<Icon name="hash" size={13} />
+					{post.community.shortname || post.community.name || post.community.uri}
+				</button>
+			{/if}
 			{#if post.in_reply_to}
 				<div class="reply-hint">返信</div>
 			{/if}
@@ -4576,6 +4779,9 @@
 				</button>
 				<button class="nav-item {view === 'feeds' ? 'active' : ''}" onclick={() => switchView('feeds')}>
 					<Icon name="globe" /><span>フィード</span>
+				</button>
+				<button class="nav-item {view === 'concrnt' ? 'active' : ''}" onclick={() => switchView('concrnt')}>
+					<Icon name="hash" /><span>Concrnt</span>
 				</button>
 				<button class="nav-item {view === 'updates' ? 'active' : ''}" onclick={() => openUpdates()}>
 					<Icon name="history" /><span>更新履歴</span>
@@ -5620,6 +5826,159 @@
 						{/if}
 					{:else}
 						<p class="empty">キーワードを入力して検索してください。</p>
+					{/if}
+				</section>
+			{:else if view === 'concrnt'}
+				<section class="list-page">
+					{#if concrntNotice}<div class="banner info">{concrntNotice}</div>{/if}
+					{#if !concrntSelected}
+						<div class="settings-card">
+							<h2><Icon name="hash" size={16} /> Concrnt コミュニティ</h2>
+							<p class="muted small">
+								接続中の Concrnt サーバーで公開されているコミュニティです。投稿は選んだコミュニティのタイムラインへ配信されます。
+								プロトコル仕様: <a href="https://square.concrnt.net/protocol/" target="_blank" rel="noopener">Concrnt Protocol (CIP)</a>。
+							</p>
+							<div class="composer-row" style="margin-bottom: 10px">
+								<input
+									bind:value={concrntQuery}
+									placeholder="コミュニティを検索（例: arrival lounge）"
+									autocomplete="off" />
+								<button class="ghost sm" onclick={() => void loadConcrntCommunities()} disabled={concrntLoading}>
+									{concrntLoading ? '読み込み中…' : '更新'}
+								</button>
+							</div>
+							{#if concrntLoading && concrntCommunities.length === 0}
+								<p class="muted small">コミュニティを取得中…</p>
+							{/if}
+							<div
+								style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 10px">
+								{#each concrntFilteredCommunities as c (c.uri)}
+									<button
+										onclick={() => void openConcrntCommunity(c)}
+										style="text-align: left; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface); color: inherit; padding: 0; cursor: pointer; display: block">
+										{#if c.banner}
+											<img
+												src={c.banner}
+												alt=""
+												loading="lazy"
+												style="width: 100%; height: 96px; object-fit: cover; display: block" />
+										{/if}
+										<div style="padding: 10px">
+											<div style="display: flex; align-items: center; gap: 8px">
+												{#if c.icon}
+													<img
+														src={c.icon}
+														alt=""
+														style="width: 28px; height: 28px; border-radius: 8px; object-fit: cover" />
+												{/if}
+												<strong>{c.name || c.shortname || c.uri}</strong>
+											</div>
+											{#if c.shortname}<div class="muted small">#{c.shortname}</div>{/if}
+											{#if c.description}
+												<div class="muted small" style="margin-top: 4px">{c.description}</div>
+											{/if}
+											<div class="muted small" style="margin-top: 6px">{c.server || ''}</div>
+										</div>
+									</button>
+								{/each}
+							</div>
+							{#if !concrntLoading && concrntFilteredCommunities.length === 0}
+								<p class="muted small">コミュニティが見つかりません。</p>
+							{/if}
+						</div>
+					{:else}
+						<div class="settings-card">
+							<div class="composer-row">
+								<button
+									class="ghost sm"
+									onclick={() => {
+										concrntSelected = null;
+										concrntPosts = [];
+										concrntNotice = '';
+									}}>
+									← コミュニティ一覧
+								</button>
+								<span class="spacer"></span>
+								<button
+									class="ghost sm"
+									onclick={() => concrntSelected && void openConcrntCommunity(concrntSelected)}
+									disabled={concrntPostsLoading}>
+									更新
+								</button>
+							</div>
+							{#if concrntSelected.banner}
+								<img
+									src={concrntSelected.banner}
+									alt=""
+									style="width: 100%; max-height: 150px; object-fit: cover; border-radius: 10px; margin-top: 10px" />
+							{/if}
+							<h2 style="margin-top: 10px">
+								{concrntSelected.name || concrntSelected.shortname || concrntSelected.uri}
+							</h2>
+							<p class="muted small">
+								{#if concrntSelected.shortname} #{concrntSelected.shortname} · {/if}
+								{concrntSelected.server || ''} · {concrntSelected.uri}
+							</p>
+							{#if concrntSelected.description}
+								<p>{concrntSelected.description}</p>
+							{/if}
+						</div>
+						<div class="settings-card">
+							<h2>Concrnt に投稿</h2>
+							{#if !isValidConcrntKey(concrntIdentityKey)}
+								<p class="muted small">
+									コミュニティへ投稿するには Concrnt の秘密鍵（secp256k1 64桁 hex）が必要です。
+									秘密鍵はブラウザの localStorage にのみ保存され、KNOTIA サーバーには送信されません。
+									文書への署名はブラウザで行い、署名済み文書だけを Concrnt サーバーへ送信します。
+								</p>
+								<label class="field">
+									秘密鍵（64 hex）
+									<input
+										type="password"
+										bind:value={concrntIdentityKey}
+										placeholder="0x... / 64 hex"
+										autocomplete="off" />
+								</label>
+								<label class="field">
+									CCID（空欄なら秘密鍵から自動計算）
+									<input bind:value={concrntIdentityCCID} placeholder="con1..." autocomplete="off" />
+								</label>
+								<button class="primary sm" onclick={saveConcrntIdentity}>Identity を保存</button>
+							{:else}
+								<p class="muted small">
+									投稿者 CCID: <code>{concrntIdentityCCID || '(計算中)'}</code>
+									<button class="link-btn" onclick={clearConcrntIdentity}>設定をクリア</button>
+								</p>
+								<label class="field">
+									「{concrntSelected.name || concrntSelected.shortname || 'コミュニティ'}」への投稿
+									<textarea
+										bind:value={concrntComposerText}
+										rows="3"
+										placeholder="コミュニティに投稿…"></textarea>
+								</label>
+								<div class="composer-row">
+									<span class="spacer"></span>
+									<button
+										class="primary sm"
+										onclick={submitConcrntPost}
+										disabled={concrntPostBusy || !concrntComposerText.trim()}>
+										{concrntPostBusy ? '署名・送信中…' : '投稿'}
+									</button>
+								</div>
+							{/if}
+							{#if concrntIdentityNotice}
+								<div class="banner info" style="margin-top: 8px">{concrntIdentityNotice}</div>
+							{/if}
+						</div>
+						{#if concrntPostsLoading}
+							<p class="empty">コミュニティの投稿を読み込み中…</p>
+						{/if}
+						{#each concrntPosts as post (post.id)}
+							{@render postCard(post)}
+						{/each}
+						{#if !concrntPostsLoading && concrntPosts.length === 0}
+							<p class="empty">このコミュニティの投稿はまだ取り込まれていません。</p>
+						{/if}
 					{/if}
 				</section>
 			{:else if view === 'feeds'}

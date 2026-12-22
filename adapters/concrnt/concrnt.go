@@ -7,6 +7,7 @@ package concrnt
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,14 +78,14 @@ type proofInfo struct {
 }
 
 type concrntDocument struct {
-	Kind       string          `json:"kind"`
-	Key        string          `json:"key"`
-	Schema     string          `json:"schema"`
-	Value      json.RawMessage `json:"value"`
-	Author     string          `json:"author"`
-	CreatedAt  time.Time       `json:"createdAt"`
-	Distribute []string        `json:"distributes,omitempty"`
-	Associate  string          `json:"associate,omitempty"`
+	Kind        string          `json:"kind"`
+	Key         string          `json:"key"`
+	Schema      string          `json:"schema"`
+	Value       json.RawMessage `json:"value"`
+	Author      string          `json:"author"`
+	CreatedAt   time.Time       `json:"createdAt"`
+	Distributes []string        `json:"distributes,omitempty"`
+	Associate   string          `json:"associate,omitempty"`
 }
 
 type messageValue struct {
@@ -112,7 +113,11 @@ type resolvedDocument struct {
 type Community struct {
 	URI         string `json:"uri"`
 	Name        string `json:"name"`
-	Description string `json:"description"`
+	Shortname   string `json:"shortname,omitempty"`
+	Description string `json:"description,omitempty"`
+	Banner      string `json:"banner,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Server      string `json:"server,omitempty"`
 }
 
 // TimelineEntry is an item returned by net.concrnt.world.timeline.recent.
@@ -129,9 +134,15 @@ type Adapter struct {
 	client   *http.Client
 	now      func() time.Time
 
-	cacheMu sync.RWMutex
-	servers map[string]serverCacheEntry
-	domains map[string]domainCacheEntry
+	cacheMu     sync.RWMutex
+	servers     map[string]serverCacheEntry
+	domains     map[string]domainCacheEntry
+	communities map[string]communityCacheEntry
+}
+
+type communityCacheEntry struct {
+	info      model.CommunityInfo
+	fetchedAt time.Time
 }
 
 type serverCacheEntry struct {
@@ -162,10 +173,11 @@ func NewWithOptions(client *http.Client, serverURL string) *Adapter {
 		serverURL = DefaultServerURL
 	}
 	a := &Adapter{
-		client:  client,
-		now:     time.Now,
-		servers: make(map[string]serverCacheEntry),
-		domains: make(map[string]domainCacheEntry),
+		client:      client,
+		now:         time.Now,
+		servers:     make(map[string]serverCacheEntry),
+		domains:     make(map[string]domainCacheEntry),
+		communities: make(map[string]communityCacheEntry),
 	}
 	a.baseURLs = normalizeServers([]string{serverURL})
 	return a
@@ -645,6 +657,15 @@ func (a *Adapter) FetchPost(ctx context.Context, objectID string) (*adapter.Remo
 	if object == "" {
 		object = objectID
 	}
+	var community *model.CommunityInfo
+	for _, dist := range doc.Distributes {
+		if strings.Contains(dist, "/concrnt.world/communities/") {
+			if info, cerr := a.communityInfo(ctx, dist, ""); cerr == nil {
+				community = info
+			}
+			break
+		}
+	}
 	return &adapter.RemotePost{
 		Protocol:           model.ProtocolConcrnt,
 		ObjectID:           object,
@@ -658,20 +679,52 @@ func (a *Adapter) FetchPost(ctx context.Context, objectID string) (*adapter.Remo
 		Tags:               tags,
 		SignatureReference: sig,
 		Raw:                resolved.Raw,
+		Community:          community,
 	}, nil
 }
 
-// ListCommunities queries a Concrnt server for its public community timelines.
-func (a *Adapter) ListCommunities(ctx context.Context, serverBase string) ([]Community, error) {
-	baseURL := strings.TrimRight(strings.TrimSpace(serverBase), "/")
-	server, err := a.getServer(ctx, baseURL)
+func (a *Adapter) communityInfo(ctx context.Context, uri, hintBase string) (*model.CommunityInfo, error) {
+	uri = strings.TrimSpace(uri)
+	if uri == "" {
+		return nil, fmt.Errorf("%w: empty community URI", adapter.ErrNotFound)
+	}
+	now := a.now()
+	a.cacheMu.RLock()
+	entry, ok := a.communities[uri]
+	a.cacheMu.RUnlock()
+	if ok && now.Sub(entry.fetchedAt) < entityCacheTTL {
+		info := entry.info
+		return &info, nil
+	}
+	resolved, err := a.resolveDocument(ctx, uri, hintBase)
 	if err != nil {
 		return nil, err
 	}
+	var val struct {
+		Name        string `json:"name"`
+		Shortname   string `json:"shortname"`
+		Description string `json:"description"`
+		Banner      string `json:"banner"`
+		Icon        string `json:"icon"`
+	}
+	_ = json.Unmarshal(resolved.Doc.Value, &val)
+	info := model.CommunityInfo{
+		URI: uri, Protocol: model.ProtocolConcrnt, Name: strings.TrimSpace(val.Name),
+		Shortname: strings.TrimSpace(val.Shortname), Description: strings.TrimSpace(val.Description),
+		Banner: strings.TrimSpace(val.Banner), Icon: strings.TrimSpace(val.Icon),
+		Server: ownerOfURI(uri),
+	}
+	a.cacheMu.Lock()
+	a.communities[uri] = communityCacheEntry{info: info, fetchedAt: now}
+	a.cacheMu.Unlock()
+	return &info, nil
+}
+
+func (a *Adapter) queryCommunities(ctx context.Context, baseURL string, server *serverInfo, order string) ([]Community, error) {
 	endpoint, err := endpointURL(baseURL, server, "net.concrnt.core.query", map[string]string{
 		"parent": "cckv://" + server.Domain + "/concrnt.world/communities",
-		"limit":  "50",
-		"order":  "desc",
+		"limit":  "100",
+		"order":  order,
 	})
 	if err != nil {
 		return nil, err
@@ -700,12 +753,203 @@ func (a *Adapter) ListCommunities(ctx context.Context, serverBase string) ([]Com
 		}
 		var val struct {
 			Name        string `json:"name"`
+			Shortname   string `json:"shortname"`
 			Description string `json:"description"`
+			Banner      string `json:"banner"`
+			Icon        string `json:"icon"`
 		}
 		_ = json.Unmarshal(doc.Value, &val)
-		out = append(out, Community{URI: uri, Name: val.Name, Description: val.Description})
+		community := Community{
+			URI: uri, Name: strings.TrimSpace(val.Name), Shortname: strings.TrimSpace(val.Shortname),
+			Description: strings.TrimSpace(val.Description), Banner: strings.TrimSpace(val.Banner),
+			Icon: strings.TrimSpace(val.Icon), Server: server.Domain,
+		}
+		out = append(out, community)
+		now := a.now()
+		a.cacheMu.Lock()
+		a.communities[uri] = communityCacheEntry{info: model.CommunityInfo{
+			URI: uri, Protocol: model.ProtocolConcrnt, Name: community.Name, Shortname: community.Shortname,
+			Description: community.Description, Banner: community.Banner, Icon: community.Icon, Server: community.Server,
+		}, fetchedAt: now}
+		a.cacheMu.Unlock()
 	}
 	return out, nil
+}
+
+// ListCommunities queries a Concrnt server for its public community timelines.
+// It merges the newest and oldest pages so long-standing communities such as
+// Arrival Lounge are included even on servers with many communities.
+func (a *Adapter) ListCommunities(ctx context.Context, serverBase string) ([]Community, error) {
+	baseURL := strings.TrimRight(strings.TrimSpace(serverBase), "/")
+	server, err := a.getServer(ctx, baseURL)
+	if err != nil {
+		return nil, err
+	}
+	newest, errDesc := a.queryCommunities(ctx, baseURL, server, "desc")
+	oldest, errAsc := a.queryCommunities(ctx, baseURL, server, "asc")
+	if errDesc != nil && errAsc != nil {
+		return nil, errDesc
+	}
+	seen := make(map[string]bool)
+	out := make([]Community, 0, len(newest)+len(oldest))
+	for _, list := range [][]Community{newest, oldest} {
+		for _, c := range list {
+			if seen[c.URI] {
+				continue
+			}
+			seen[c.URI] = true
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// DiscoverCommunities aggregates public communities from all configured
+// Concrnt servers.
+func (a *Adapter) DiscoverCommunities(ctx context.Context) ([]model.CommunityInfo, error) {
+	seen := make(map[string]bool)
+	out := make([]model.CommunityInfo, 0)
+	var lastErr error
+	for _, base := range a.BaseURLs() {
+		communities, err := a.ListCommunities(ctx, base)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		for _, c := range communities {
+			if seen[c.URI] {
+				continue
+			}
+			seen[c.URI] = true
+			out = append(out, model.CommunityInfo{
+				URI: c.URI, Protocol: model.ProtocolConcrnt, Name: c.Name, Shortname: c.Shortname,
+				Description: c.Description, Banner: c.Banner, Icon: c.Icon, Server: c.Server,
+			})
+		}
+	}
+	if len(out) == 0 && lastErr != nil {
+		return nil, lastErr
+	}
+	return out, nil
+}
+
+var allowedCommitSchemas = map[string]bool{
+	"https://schema.concrnt.world/m/markdown.json":  true,
+	"https://schema.concrnt.world/m/plaintext.json": true,
+	"https://schema.concrnt.world/m/gfm.json":       true,
+	"https://schema.concrnt.world/m/mfm.json":       true,
+	"https://schema.concrnt.world/m/media.json":     true,
+	"https://schema.concrnt.world/m/reply.json":     true,
+	"https://schema.concrnt.world/m/reroute.json":   true,
+}
+
+// Commit forwards a client-signed Concrnt document to the author's home
+// server. KNOTIA never sees the signing key; the Concrnt server validates the
+// ECDSA signature and policy.
+func (a *Adapter) Commit(ctx context.Context, signedDocument []byte) ([]byte, error) {
+	if len(signedDocument) == 0 || len(signedDocument) > 1<<20 {
+		return nil, fmt.Errorf("%w: signed document size is invalid", adapter.ErrInvalidInput)
+	}
+	var envelope struct {
+		Document string `json:"document"`
+		Proof    struct {
+			Type      string `json:"type"`
+			Signature string `json:"signature"`
+		} `json:"proof"`
+	}
+	if err := json.Unmarshal(signedDocument, &envelope); err != nil || strings.TrimSpace(envelope.Document) == "" {
+		return nil, fmt.Errorf("%w: signed document must contain a document string", adapter.ErrInvalidInput)
+	}
+	if envelope.Proof.Type != "concrnt-ecrecover-direct" {
+		return nil, fmt.Errorf("%w: only concrnt-ecrecover-direct proofs are supported", adapter.ErrInvalidInput)
+	}
+	if len(envelope.Proof.Signature) != 130 {
+		return nil, fmt.Errorf("%w: signature must be 65-byte hex", adapter.ErrInvalidInput)
+	}
+	if _, err := hex.DecodeString(envelope.Proof.Signature); err != nil {
+		return nil, fmt.Errorf("%w: signature is not valid hex", adapter.ErrInvalidInput)
+	}
+	var doc concrntDocument
+	if err := json.Unmarshal([]byte(envelope.Document), &doc); err != nil {
+		return nil, fmt.Errorf("%w: document is not valid JSON", adapter.ErrInvalidInput)
+	}
+	if !isCCID(doc.Author) {
+		return nil, fmt.Errorf("%w: document author must be a Concrnt CCID", adapter.ErrInvalidInput)
+	}
+	if doc.Kind != "record" || !allowedCommitSchemas[doc.Schema] {
+		return nil, fmt.Errorf("%w: unsupported Concrnt commit document kind/schema", adapter.ErrInvalidInput)
+	}
+	if !strings.HasPrefix(doc.Key, "cckv://"+doc.Author+"/concrnt.world/profiles/") {
+		return nil, fmt.Errorf("%w: document key must belong to the author's profile", adapter.ErrInvalidInput)
+	}
+	if len(doc.Distributes) == 0 {
+		return nil, fmt.Errorf("%w: document must specify at least one distribute timeline", adapter.ErrInvalidInput)
+	}
+	candidates := make([]string, 0, 2)
+	addCandidate := func(base string) {
+		base = strings.TrimRight(strings.TrimSpace(base), "/")
+		if base == "" {
+			return
+		}
+		for _, c := range candidates {
+			if c == base {
+				return
+			}
+		}
+		candidates = append(candidates, base)
+	}
+	if domain, _, err := a.entityDomain(ctx, doc.Author); err == nil {
+		addCandidate(serverBaseForHost(domain))
+	}
+	for _, base := range a.BaseURLs() {
+		addCandidate(base)
+	}
+	var lastErr error
+	for _, base := range candidates {
+		server, err := a.getServer(ctx, base)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		endpoint, err := endpointURL(base, server, "net.concrnt.core.commit", nil)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		body, status, err := a.postRaw(ctx, endpoint, signedDocument)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if status >= 200 && status < 300 {
+			return body, nil
+		}
+		lastErr = fmt.Errorf("concrnt: commit to %s rejected (status %d): %s", base, status, strings.TrimSpace(string(body)))
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("%w: no Concrnt server available for commit", adapter.ErrNotFound)
+}
+
+func (a *Adapter) postRaw(ctx context.Context, endpoint string, payload []byte) ([]byte, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(string(payload)))
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("concrnt: POST %s: %w", endpoint, err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return nil, resp.StatusCode, fmt.Errorf("concrnt: read commit response: %w", err)
+	}
+	return body, resp.StatusCode, nil
 }
 
 // TimelineRecent fetches recent entries from one or more Concrnt timelines.

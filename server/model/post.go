@@ -48,15 +48,16 @@ type Post struct {
 	// QuotedSnapshot carries a copy of the quoted post for remote KNOTIA
 	// instances that do not have the referenced post locally. It is populated
 	// on outbound KNP delivery and preserved on import.
-	QuotedSnapshot *Post        `json:"quoted_snapshot,omitempty"`
-	Poll           *Poll        `json:"poll,omitempty"`
-	Attachments    []Attachment `json:"attachments,omitempty"`
-	Tags           []Tag        `json:"tags,omitempty"`
-	Mentions       []string     `json:"mentions,omitempty"`
-	Source         Source       `json:"source"`
-	Deleted        bool         `json:"deleted,omitempty"`
-	DeletedAt      *time.Time   `json:"deleted_at,omitempty"`
-	Edited         bool         `json:"edited,omitempty"`
+	QuotedSnapshot *Post          `json:"quoted_snapshot,omitempty"`
+	Poll           *Poll          `json:"poll,omitempty"`
+	Attachments    []Attachment   `json:"attachments,omitempty"`
+	Tags           []Tag          `json:"tags,omitempty"`
+	Mentions       []string       `json:"mentions,omitempty"`
+	Community      *CommunityInfo `json:"community,omitempty"`
+	Source         Source         `json:"source"`
+	Deleted        bool           `json:"deleted,omitempty"`
+	DeletedAt      *time.Time     `json:"deleted_at,omitempty"`
+	Edited         bool           `json:"edited,omitempty"`
 
 	// Original holds the raw source payload for imported objects. It is kept
 	// for verification and re-mapping, and is never exposed by the API.

@@ -45,6 +45,13 @@ type NostrPublisher interface {
 	IdentityPubKeyHex(ctx context.Context, identifier string) (string, error)
 }
 
+// ConcrntService exposes Concrnt community discovery and client-signed
+// document commit (implemented by adapters/concrnt).
+type ConcrntService interface {
+	DiscoverCommunities(ctx context.Context) ([]model.CommunityInfo, error)
+	Commit(ctx context.Context, signedDocument []byte) ([]byte, error)
+}
+
 // ATProtoSessionManager creates in-memory PDS sessions for linked AT Protocol
 // identities (implemented by adapters/atproto).
 type ATProtoSessionManager interface {
@@ -89,6 +96,7 @@ type Server struct {
 	hub              *eventHub
 	nostrPub         NostrPublisher
 	atprotoSessions  ATProtoSessionManager
+	concrntService   ConcrntService
 	passkeys         *passkeyService
 	loginLimiter     *rateLimiter
 	registerLimiter  *rateLimiter
@@ -124,6 +132,12 @@ func (s *Server) SetSettings(st *settingspkg.Store, defaults map[string]string, 
 // SetRelayHooks installs runtime hooks applied after admin relay changes.
 func (s *Server) SetRelayHooks(hooks RelayHooks) {
 	s.relayHooks = hooks
+}
+
+// SetConcrntService enables Concrnt community discovery and client-signed
+// commit endpoints.
+func (s *Server) SetConcrntService(service ConcrntService) {
+	s.concrntService = service
 }
 
 // SetKNPKeyRotator enables admin KNP key rotation.
@@ -315,6 +329,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/trends", s.handleTrends)
 	mux.HandleFunc("POST /api/v1/nostr/events", s.handleNostrEvent)
 	mux.HandleFunc("POST /api/v1/atproto/session", s.handleATProtoSession)
+	mux.HandleFunc("GET /api/v1/concrnt/communities", s.handleConcrntCommunities)
+	mux.HandleFunc("POST /api/v1/concrnt/commit", s.handleConcrntCommit)
 	mux.HandleFunc("GET /api/v1/notifications", s.handleNotifications)
 	mux.HandleFunc("POST /api/v1/notifications/read", s.handleNotificationsRead)
 	mux.HandleFunc("GET /api/v1/deliveries", s.handleDeliveries)
@@ -599,6 +615,16 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		filtered := make([]model.Post, 0, len(posts))
 		for _, p := range posts {
 			if protocolFilter[p.Source.Protocol] {
+				filtered = append(filtered, p)
+			}
+		}
+		posts = filtered
+	}
+	community := strings.TrimSpace(r.URL.Query().Get("community"))
+	if community != "" {
+		filtered := make([]model.Post, 0, len(posts))
+		for _, p := range posts {
+			if p.Community != nil && strings.EqualFold(p.Community.URI, community) {
 				filtered = append(filtered, p)
 			}
 		}

@@ -42,6 +42,7 @@ func TestConcrntAdapterReads(t *testing.T) {
 				"endpoints": map[string]string{
 					"net.concrnt.core.resolve":          "/api/v2/resolve?uri={uri}",
 					"net.concrnt.core.query":            "/api/v2/query{?prefix,schema,since,until,limit,order,parent,author,orderby}",
+					"net.concrnt.core.commit":           "/api/v2/commit",
 					"net.concrnt.world.timeline.recent": "/api/v2/timeline/recent{?uris,until,limit}",
 				},
 			})
@@ -63,13 +64,35 @@ func TestConcrntAdapterReads(t *testing.T) {
 			case uri == postURI:
 				_ = json.NewEncoder(w).Encode(signedDoc(t, uri, map[string]any{
 					"kind": "record", "key": uri, "author": ccid,
-					"schema":    "https://schema.concrnt.world/m/markdown.json",
-					"value":     map[string]any{"body": "Hello from Concrnt #knotia"},
-					"createdAt": "2026-12-23T10:00:00Z",
+					"schema":      "https://schema.concrnt.world/m/markdown.json",
+					"value":       map[string]any{"body": "Hello from Concrnt #knotia"},
+					"distributes": []string{timelineURI},
+					"createdAt":   "2026-12-23T10:00:00Z",
+				}))
+			case uri == timelineURI:
+				_ = json.NewEncoder(w).Encode(signedDoc(t, uri, map[string]any{
+					"kind": "record", "key": uri, "author": ccid,
+					"schema": "https://schema.concrnt.world/t/community.json",
+					"value": map[string]any{
+						"name": "Test Community", "shortname": "test", "description": "desc",
+						"banner": "https://cdn.example/banner.png",
+					},
+					"createdAt": "2026-12-23T09:00:00Z",
 				}))
 			default:
 				http.NotFound(w, r)
 			}
+		case "/api/v2/commit":
+			if r.Method != http.MethodPost {
+				http.Error(w, "method", http.StatusMethodNotAllowed)
+				return
+			}
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"document": body["document"], "proof": body["proof"],
+				"cckv": "cckv://" + ccid + "/concrnt.world/profiles/main/posts/new",
+			})
 		case "/api/v2/query":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"items": []any{signedDoc(t, timelineURI, map[string]any{
@@ -120,6 +143,9 @@ func TestConcrntAdapterReads(t *testing.T) {
 	if post.SignatureReference != "sig-123" || post.Visibility != model.VisibilityPublic {
 		t.Errorf("post metadata = %+v", post)
 	}
+	if post.Community == nil || post.Community.URI != timelineURI || post.Community.Name != "Test Community" || post.Community.Banner == "" {
+		t.Errorf("post community = %+v", post.Community)
+	}
 
 	communities, err := a.ListCommunities(ctx, server.URL)
 	if err != nil {
@@ -134,5 +160,26 @@ func TestConcrntAdapterReads(t *testing.T) {
 	}
 	if _, err := a.Publish(ctx, adapter.PublishRequest{}); err == nil {
 		t.Errorf("Publish should be unsupported")
+	}
+
+	// Client-signed document commit forwards to the author's home server.
+	docJSON, _ := json.Marshal(map[string]any{
+		"kind": "record", "key": "cckv://" + ccid + "/concrnt.world/profiles/main/posts/new",
+		"schema": "https://schema.concrnt.world/m/markdown.json",
+		"value":  map[string]any{"body": "hello"}, "author": ccid,
+		"distributes": []string{timelineURI}, "createdAt": "2026-12-23T10:00:00Z",
+	})
+	envelope, _ := json.Marshal(map[string]any{
+		"document": string(docJSON),
+		"proof": map[string]any{
+			"type": "concrnt-ecrecover-direct", "signature": strings.Repeat("ab", 65),
+		},
+	})
+	result, err := a.Commit(ctx, envelope)
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if !strings.Contains(string(result), "profiles/main/posts/new") {
+		t.Errorf("commit result = %s", result)
 	}
 }

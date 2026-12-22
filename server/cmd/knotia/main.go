@@ -239,6 +239,7 @@ func main() {
 	apiServer.AddRoutes(apubService)
 	apiServer.SetNostrPublisher(nostrAdapter)
 	apiServer.SetATProtoSessionManager(atprotoAdapter)
+	apiServer.SetConcrntService(concrntAdapter)
 	if mediaStorage != nil {
 		apiServer.SetMediaStorage(mediaStorage)
 	} else {

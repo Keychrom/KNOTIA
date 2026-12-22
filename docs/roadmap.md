@@ -293,7 +293,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: settings file store round-trip, admin settings API permissions/validation/rollback/audit, plus Web type-check for the new UI
 - [x] Spec (`core/settings.md`), READMEs and release notes `server/release/releases/0.8.13.json`
 
-## v0.8.14 — Major update: Concrnt protocol integration (read-only) (current)
+## v0.8.14 — Major update: Concrnt protocol integration (read-only)
 
 - [x] Added `concrnt` protocol to the protocol model, capability matrix, timeline filters and custom timeline views
 - [x] Concrnt adapter (`adapters/concrnt`): `.well-known/concrnt` server discovery, CIP-0 entity resolution (CCID → home server), profile fetch via `cckv://<ccid>/concrnt.world/profiles/main`, post fetch/mapping for plaintext/markdown/gfm/mfm/media/reply/reroute schemas (attachments, reply/quote targets, hashtags, signature reference)
@@ -303,6 +303,17 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Web UI protocol labels/filters/custom tabs include Concrnt
 - [x] Tests: Concrnt adapter discovery/resolve/profile/post/communities/timeline recent; ingestion service with mock server and idempotency; relay validation/hook
 - [x] Spec (`interoperability/concrnt.md`, `interoperability/relays.md` §3.4), READMEs and release notes `server/release/releases/0.8.14.json`
+
+## v0.8.15 — Major update: Concrnt communities, Arrival Lounge & community posting (current)
+
+- [x] Community discovery merges newest (`order=desc`) and oldest (`order=asc`) community pages (up to 200 per server), ensuring long-standing communities such as Arrival Lounge are included; live verified 199 communities on ariake including `arrival lounge`
+- [x] Community metadata on posts: `model.CommunityInfo` (`uri`, `protocol`, `name`, `shortname`, `description`, `banner`, `icon`, `server`) resolved from post `distributes` and stored/returned as `post.community`; Web UI shows a community chip on post cards that opens the community view
+- [x] Community API: `GET /api/v1/concrnt/communities` (public discovery across configured server URLs) and community filter `GET /api/v1/timeline?protocol=concrnt&community=<uri>`
+- [x] Ingestion merges recent entries across all discovered communities in URI batches sorted by timestamp (up to 50 new posts/server/cycle) and prunes to 500 cached Concrnt posts
+- [x] Client-signed Concrnt commit: `POST /api/v1/concrnt/commit` verifies envelope basic shape and forwards to author's home server `net.concrnt.core.commit`
+- [x] Web UI Concrnt view: community cards (Arrival Lounge prioritized + search), community detail (banner/description/server/URI), community timeline, browser-held Concrnt identity (CCID/private key in localStorage only), @noble/curves secp256k1 Keccak256 signing, CCID derivation (bech32 `con` RIPEMD160(SHA256(pub))), time-based CDID, markdown message commit with home timeline + community distributes
+- [x] Tests: adapter community metadata/commit/community list, service community ingestion, API communities/commit/community timeline filter
+- [x] Specs (`interoperability/concrnt.md`), READMEs and release notes `server/release/releases/0.8.15.json`
 
 ## Later
 

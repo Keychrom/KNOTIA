@@ -100,6 +100,10 @@ func (m *ObjectMapper) PostFromRemote(rp *adapter.RemotePost) model.Post {
 	if rp.QuotedPostID != "" {
 		post.QuotedPostID = CanonicalRemoteID(rp.Protocol, rp.QuotedPostID)
 	}
+	if rp.Community != nil {
+		cp := *rp.Community
+		post.Community = &cp
+	}
 	if rp.Raw != nil {
 		post.Original = append([]byte(nil), rp.Raw...)
 	}

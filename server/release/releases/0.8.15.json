@@ -1,0 +1,28 @@
+{
+  "version": "0.8.15",
+  "released_at": "2026-12-23T22:30:00+09:00",
+  "title": "大幅アップデート: Concrnt コミュニティ対応（Arrival Lounge 含む発見・情報表示・コミュニティ投稿）",
+  "summary": "Concrnt の中心概念であるコミュニティを正式に扱うようにしました。新着・古参の両方からコミュニティを発見して Arrival Lounge も取り込み対象にし、投稿にコミュニティ情報を付与、Concrnt コミュニティビューから情報閲覧・クライアント署名でのコミュニティ投稿ができます。",
+  "sections": [
+    {
+      "title": "追加",
+      "items": [
+        "Concrnt コミュニティ発見を改善: 各サーバーのコミュニティを新しい順・古い順の両方から取得して統合するため、長く存在する Arrival Lounge（cckv://ariake.concrnt.net/concrnt.world/communities/tar69vv26r5s4wk0r067v20bvyw）などの主要コミュニティも取り込み対象になります。",
+        "投稿のコミュニティ情報: Concrnt 文書の distributes からコミュニティ URI を特定し、コミュニティ名・短縮名・説明・バナー・サーバー情報を投稿メタデータ（community）として保存・API 表示します。",
+        "コミュニティ API: GET /api/v1/concrnt/communities で接続中サーバーの公開コミュニティ一覧を取得できます。",
+        "コミュニティタイムライン: GET /api/v1/timeline?protocol=concrnt&community=<URI> で特定コミュニティの投稿を取得できます。",
+        "Web UI に Concrnt ビューを追加: 左ナビ「Concrnt」からコミュニティ一覧（Arrival Lounge を優先表示、検索対応）を表示し、コミュニティカードから詳細（バナー・説明・サーバー・URI）と投稿一覧を閲覧できます。投稿カードにもコミュニティバッジを表示します。",
+        "Concrnt コミュニティへの投稿: Concrnt ビューで秘密鍵（secp256k1 hex）を設定すると、ブラウザ内で CCID を導出し、CIP-1 文書（markdown メッセージ、ホームタイムライン＋コミュニティを distributes に指定）を作成して Keccak256 + secp256k1 ECDSA 署名（65 バイト r,s,v）を行い、POST /api/v1/concrnt/commit 経由で作者のホームサーバーへコミットできます。秘密鍵は localStorage にのみ保存され、サーバーへは送信されません。",
+        "ユニットテストを追加: コミュニティ情報付き投稿取得、クライアント署名文書コミット転送、コミュニティ API・タイムラインフィルター。"
+      ]
+    },
+    {
+      "title": "変更・制限",
+      "items": [
+        "Concrnt 投稿の取り込みはコミュニティ横断の recent エントリをタイムスタンプ順にマージして処理し、Arrival Lounge などの主要コミュニティの投稿が取り込まれやすくしました。",
+        "Concrnt への書き込みはクライアント署名（concrnt-ecrecover-direct）によるコミュニティ投稿に対応しました。フォロー・リアクション・返信アソシエーション等の書き込みは引き続き未対応です。",
+        "バージョンを 0.8.15 に更新しました。"
+      ]
+    }
+  ]
+}

@@ -43,6 +43,17 @@ export interface Tag {
 	href?: string;
 }
 
+export interface CommunityInfo {
+	uri: string;
+	protocol: string;
+	name?: string;
+	shortname?: string;
+	description?: string;
+	banner?: string;
+	icon?: string;
+	server?: string;
+}
+
 export interface PollOption {
 	id: string;
 	text: string;
@@ -78,6 +89,7 @@ export interface Post {
 	attachments?: Attachment[];
 	tags?: Tag[];
 	mentions?: string[];
+	community?: CommunityInfo;
 	source: Source;
 }
 
@@ -689,6 +701,13 @@ export const api = {
 			method: 'PATCH',
 			body: JSON.stringify(body)
 		}),
+	concrntCommunities: () =>
+		request<{ communities: CommunityInfo[]; count: number }>('/api/v1/concrnt/communities'),
+	concrntCommit: (signedDocument: Record<string, unknown>) =>
+		request<{ signed_document: unknown }>('/api/v1/concrnt/commit', {
+			method: 'POST',
+			body: JSON.stringify({ signed_document: signedDocument })
+		}),
 	uploadMedia: uploadMediaFile,
 	listMedia: () =>
 		request<{ media: MediaListItem[]; count: number; storage: string }>('/api/v1/media'),
@@ -783,11 +802,12 @@ export const api = {
 	},
 
 	// ---- Timeline & posts ----
-	timeline: (scope?: string, protocol?: string, protocols?: string[]) => {
+	timeline: (scope?: string, protocol?: string, protocols?: string[], community?: string) => {
 		const params = new URLSearchParams({ limit: '50' });
 		if (scope) params.set('scope', scope);
 		if (protocol) params.set('protocol', protocol);
 		if (protocols && protocols.length > 0) params.set('protocols', protocols.join(','));
+		if (community) params.set('community', community);
 		return request<{ posts: PostView[]; count: number; scope: string }>(
 			`/api/v1/timeline?${params.toString()}`
 		);

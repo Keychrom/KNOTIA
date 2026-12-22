@@ -271,7 +271,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: Jetstream WebSocket mock ingestion, query params, profile cache, duplicate idempotency, relay URL validation, store retention
 - [x] Specs, roadmap, READMEs and release notes `server/release/releases/0.8.11.json`
 
-## v0.8.12 — Major update: S3-compatible media storage, media library, relay lifecycle & edit window (current)
+## v0.8.12 — Major update: S3-compatible media storage, media library, relay lifecycle & edit window
 
 - [x] Media storage abstraction (`server/media`): `Local` disk backend and `S3` backend with AWS SigV4 PUT/GET/DELETE, path-style requests, configurable region/prefix/bucket/endpoint (`KNOTIA_S3_*`), startup validation and local fallback
 - [x] Image dimension probing for JPEG / PNG / GIF / WebP (including a manual WebP VP8/VP8L/VP8X header parser); `width`/`height` saved on media records and returned by upload APIs
@@ -281,6 +281,17 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Edit-window policy: `KNOTIA_EDIT_WINDOW` Go duration; expired own native post edits return `403 edit_window_expired`; 0/unset remains unlimited
 - [x] Tests: local/S3 storage round trips and SigV4 header, image dimensions (PNG + WebP), media list API, relay Accept/renewal/Undo, edit window
 - [x] Specs (`core/media.md`, `core/objects.md`, `interoperability/relays.md`), roadmap, READMEs and release notes `server/release/releases/0.8.12.json`
+
+## v0.8.13 — Major update: long-post collapse & admin-editable instance settings (current)
+
+- [x] Long post collapse in the Web UI: posts over 280 characters for Nostr (500 for other protocols) or more than 10 lines render collapsed with a 続きを読む button and a 折りたたむ toggle; quoted long posts also collapse (`expandedPosts` state, `.read-more` style)
+- [x] Persisted instance config file (`KNOTIA_CONFIG_FILE`, default `var/settings.json`, 0600 atomic writes); environment variables remain defaults and the file overrides them
+- [x] Admin Settings API: `GET /api/v1/admin/settings` returns grouped item definitions (label, env name, description, type, options, runtime vs restart, required, warning, value, default, source) and `PATCH /api/v1/admin/settings` validates and updates values with rollback on apply failure, audit action `settings.update`, SSE topic `settings`
+- [x] Admin console インスタンス設定 tab renders all groups and edits bool/select/text/password/duration values with runtime/restart badges, warnings, default hints, discard and save
+- [x] Runtime apply hooks: CORS origin, media backend (local/S3-compatible config), feeds allow-private, edit window, default Nostr relays, default AT Protocol Jetstream endpoint, WebAuthn RP ID/origins; startup-only values (listen address, domain, instance URL, web dir, KNP key file, state file, PostgreSQL URL, adapter plugins, demo) are read from the config file on the next restart
+- [x] New env vars: `KNOTIA_CONFIG_FILE`, `KNOTIA_MEDIA_STORAGE` (local/s3; legacy S3 endpoint inference preserved)
+- [x] Tests: settings file store round-trip, admin settings API permissions/validation/rollback/audit, plus Web type-check for the new UI
+- [x] Spec (`core/settings.md`), READMEs and release notes `server/release/releases/0.8.13.json`
 
 ## Later
 

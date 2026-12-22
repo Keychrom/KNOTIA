@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -28,9 +29,9 @@ import (
 	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
-	mediapkg "github.com/knotia-project/knotia/server/media"
 	"github.com/knotia-project/knotia/server/model"
 	nostrsync "github.com/knotia-project/knotia/server/nostr"
+	settingspkg "github.com/knotia-project/knotia/server/settings"
 	"github.com/knotia-project/knotia/server/store"
 )
 
@@ -38,43 +39,100 @@ func main() {
 	demoFlag := flag.Bool("demo", envOr("KNOTIA_DEMO", "") == "1", "seed simulated demo data")
 	flag.Parse()
 
-	addr := envOr("KNOTIA_LISTEN_ADDR", "127.0.0.1:8787")
-	domain := envOr("KNOTIA_DOMAIN", "social.example")
-	corsOrigin := envOr("KNOTIA_CORS_ORIGIN", "http://127.0.0.1:5173")
-	instanceURL := strings.TrimRight(envOr("KNOTIA_INSTANCE_URL", defaultInstanceURL(addr)), "/")
-	mediaDir := envOr("KNOTIA_MEDIA_DIR", filepath.Join("var", "media"))
-	webDir := envOr("KNOTIA_WEB_DIR", "")
-	if webDir == "" {
-		if info, err := os.Stat(filepath.Join("web", "build")); err == nil && info.IsDir() {
-			webDir = filepath.Join("web", "build")
-		}
-	}
-
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	clock := time.Now
 
-	var mediaStorage mediapkg.Storage
-	if s3Endpoint := envOr("KNOTIA_S3_ENDPOINT", ""); s3Endpoint != "" {
-		s3Store, err := mediapkg.NewS3(mediapkg.S3Config{
-			Endpoint:  s3Endpoint,
-			Bucket:    envOr("KNOTIA_S3_BUCKET", ""),
-			AccessKey: envOr("KNOTIA_S3_ACCESS_KEY", ""),
-			SecretKey: envOr("KNOTIA_S3_SECRET_KEY", ""),
-			Region:    envOr("KNOTIA_S3_REGION", "us-east-1"),
-			Prefix:    envOr("KNOTIA_S3_PREFIX", "knotia/"),
-		})
-		if err != nil {
-			logger.Error("invalid S3 media configuration", "err", err)
-			os.Exit(1)
+	configPath := envOr("KNOTIA_CONFIG_FILE", filepath.Join("var", "settings.json"))
+	settingsStore, err := settingspkg.Load(configPath)
+	if err != nil {
+		logger.Error("failed to load instance settings", "path", configPath, "err", err)
+		os.Exit(1)
+	}
+
+	// Defaults come from environment variables; the settings file overrides
+	// them. The admin console edits the same settings file.
+	defaultAddr := envOr("KNOTIA_LISTEN_ADDR", "127.0.0.1:8787")
+	defaultDomain := envOr("KNOTIA_DOMAIN", "social.example")
+	defaultCors := envOr("KNOTIA_CORS_ORIGIN", "http://127.0.0.1:5173")
+	defaultInstanceURL := strings.TrimRight(envOr("KNOTIA_INSTANCE_URL", defaultInstanceURL(defaultAddr)), "/")
+	defaultMediaDir := envOr("KNOTIA_MEDIA_DIR", filepath.Join("var", "media"))
+	defaultWebDir := envOr("KNOTIA_WEB_DIR", "")
+	if defaultWebDir == "" {
+		if info, err := os.Stat(filepath.Join("web", "build")); err == nil && info.IsDir() {
+			defaultWebDir = filepath.Join("web", "build")
 		}
-		mediaStorage = s3Store
-		logger.Info("media storage backend: S3-compatible", "endpoint", s3Endpoint,
-			"bucket", envOr("KNOTIA_S3_BUCKET", ""), "prefix", envOr("KNOTIA_S3_PREFIX", "knotia/"))
+	}
+	defaultS3Endpoint := envOr("KNOTIA_S3_ENDPOINT", "")
+	defaultMediaStorage := envOr("KNOTIA_MEDIA_STORAGE", "")
+	if defaultMediaStorage == "" {
+		if defaultS3Endpoint != "" {
+			defaultMediaStorage = "s3"
+		} else {
+			defaultMediaStorage = "local"
+		}
+	}
+	defaults := map[string]string{
+		"listen_addr":         defaultAddr,
+		"domain":              defaultDomain,
+		"instance_url":        defaultInstanceURL,
+		"cors_origin":         defaultCors,
+		"web_dir":             defaultWebDir,
+		"knp_key_file":        envOr("KNOTIA_KNP_KEY_FILE", filepath.Join("var", "knp-key.json")),
+		"state_file":          envOr("KNOTIA_STATE_FILE", filepath.Join("var", "state.json")),
+		"database_url":        envOr("KNOTIA_DATABASE_URL", ""),
+		"media_storage":       defaultMediaStorage,
+		"media_dir":           defaultMediaDir,
+		"s3_endpoint":         defaultS3Endpoint,
+		"s3_bucket":           envOr("KNOTIA_S3_BUCKET", ""),
+		"s3_access_key":       envOr("KNOTIA_S3_ACCESS_KEY", ""),
+		"s3_secret_key":       envOr("KNOTIA_S3_SECRET_KEY", ""),
+		"s3_region":           envOr("KNOTIA_S3_REGION", "us-east-1"),
+		"s3_prefix":           envOr("KNOTIA_S3_PREFIX", "knotia/"),
+		"nostr_relays":        envOr("KNOTIA_NOSTR_RELAYS", ""),
+		"atproto_jetstream":   envOr("KNOTIA_ATPROTO_JETSTREAM", atprotosync.DefaultJetstreamEndpoint),
+		"feeds_allow_private": boolString(envOr("KNOTIA_FEEDS_ALLOW_PRIVATE", "") == "1"),
+		"adapter_plugins":     envOr("KNOTIA_ADAPTER_PLUGINS", ""),
+		"demo":                boolString(*demoFlag),
+		"rpid":                envOr("KNOTIA_RPID", defaultDomain),
+		"rp_origins":          envOr("KNOTIA_RP_ORIGINS", defaultInstanceURL),
+		"edit_window":         envOr("KNOTIA_EDIT_WINDOW", ""),
+	}
+	cfg := func(key string) string {
+		if v, ok := settingsStore.Get(key); ok {
+			return v
+		}
+		return defaults[key]
+	}
+	cfgBool := func(key string) bool { return boolSetting(cfg(key)) }
+
+	addr := cfg("listen_addr")
+	domain := cfg("domain")
+	corsOrigin := cfg("cors_origin")
+	instanceURL := strings.TrimRight(cfg("instance_url"), "/")
+	mediaDir := cfg("media_dir")
+	webDir := cfg("web_dir")
+	// Keep dependent defaults aligned with the effective domain/instance URL
+	// when they were not explicitly configured.
+	if _, ok := settingsStore.Get("rpid"); !ok && os.Getenv("KNOTIA_RPID") == "" {
+		defaults["rpid"] = domain
+	}
+	if _, ok := settingsStore.Get("rp_origins"); !ok && os.Getenv("KNOTIA_RP_ORIGINS") == "" {
+		defaults["rp_origins"] = instanceURL
+	}
+
+	mediaStorage, err := buildMediaStorage(cfg)
+	if err != nil {
+		logger.Error("invalid media storage configuration", "err", err)
+		os.Exit(1)
+	}
+	if mediaStorage != nil && mediaStorage.Name() == "s3" {
+		logger.Info("media storage backend: S3-compatible", "endpoint", cfg("s3_endpoint"),
+			"bucket", cfg("s3_bucket"), "prefix", cfg("s3_prefix"))
 	}
 
 	st := store.NewMemory()
-	statePath := envOr("KNOTIA_STATE_FILE", filepath.Join("var", "state.json"))
-	databaseURL := envOr("KNOTIA_DATABASE_URL", "")
+	statePath := cfg("state_file")
+	databaseURL := cfg("database_url")
 	var pgPool *pgxpool.Pool
 	if databaseURL != "" {
 		pool, err := pgxpool.New(context.Background(), databaseURL)
@@ -104,7 +162,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	nostrAdapter := nostr.NewWithOptions(splitRelays(envOr("KNOTIA_NOSTR_RELAYS", "")), nil, clock)
+	nostrAdapter := nostr.NewWithOptions(splitRelays(cfg("nostr_relays")), nil, clock)
 	atprotoAdapter := atproto.New()
 	adapterList := []adapter.Adapter{
 		activitypub.New(),
@@ -113,7 +171,7 @@ func main() {
 		feedsadapter.NewRSS(),
 		feedsadapter.NewAtom(),
 	}
-	if pluginPath := envOr("KNOTIA_ADAPTER_PLUGINS", ""); pluginPath != "" {
+	if pluginPath := cfg("adapter_plugins"); pluginPath != "" {
 		loaded, err := pluginpkg.LoadFile(pluginPath)
 		if err != nil {
 			logger.Error("failed to load external adapter plugins", "path", pluginPath, "err", err)
@@ -129,7 +187,7 @@ func main() {
 	router := interop.NewRouter(st, registry, caps, resolver, mapper, domain, clock)
 
 	// KNOTIA Network Protocol (KNP): instance key + federation service.
-	keyPath := envOr("KNOTIA_KNP_KEY_FILE", filepath.Join("var", "knp-key.json"))
+	keyPath := cfg("knp_key_file")
 	key, err := knp.LoadOrCreateKey(keyPath, instanceURL+"/knp/v1/keys/main")
 	if err != nil {
 		logger.Error("failed to load KNP instance key", "path", keyPath, "err", err)
@@ -151,11 +209,9 @@ func main() {
 	// RSS / Atom feed subscriptions (inbound) and outbound feeds.
 	feedService := feedssvc.NewService(st, clock, logger)
 	feedService.SetInstanceURL(instanceURL)
-	if envOr("KNOTIA_FEEDS_ALLOW_PRIVATE", "") == "1" {
-		feedService.SetAllowPrivate(true)
-	}
+	feedService.SetAllowPrivate(cfgBool("feeds_allow_private"))
 
-	if *demoFlag {
+	if cfgBool("demo") {
 		if err := demo.Seed(st, mapper, domain, clock()); err != nil {
 			logger.Error("failed to seed demo data", "err", err)
 			os.Exit(1)
@@ -164,9 +220,9 @@ func main() {
 	}
 
 	apiServer := api.New(st, router, caps, resolver, domain, corsOrigin, logger, clock)
-	if rawWindow := envOr("KNOTIA_EDIT_WINDOW", ""); rawWindow != "" {
-		if window, err := time.ParseDuration(rawWindow); err != nil || window < 0 {
-			logger.Warn("invalid KNOTIA_EDIT_WINDOW ignored; post edits unlimited", "value", rawWindow)
+	if rawWindow := cfg("edit_window"); rawWindow != "" {
+		if window, err := parseEditWindow(rawWindow); err != nil {
+			logger.Warn("invalid edit_window ignored; post edits unlimited", "value", rawWindow, "err", err)
 		} else if window > 0 {
 			apiServer.SetEditWindow(window)
 			logger.Info("post edit window enabled", "window", window.String())
@@ -188,11 +244,11 @@ func main() {
 	// AT Protocol Jetstream ingestion (inbound public posts). Admin ws/wss
 	// relays override the default public Jetstream endpoint.
 	atprotoSync := atprotosync.NewService(st, atprotoAdapter, mapper, clock, logger)
-	atprotoSync.SetDefaultEndpoint(envOr("KNOTIA_ATPROTO_JETSTREAM", atprotosync.DefaultJetstreamEndpoint))
+	atprotoSync.SetDefaultEndpoint(cfg("atproto_jetstream"))
 	relayHooks := api.RelayHooks{
 		Nostr: func(relays []model.Relay) {
 			if len(relays) == 0 {
-				configured := splitRelays(envOr("KNOTIA_NOSTR_RELAYS", ""))
+				configured := splitRelays(cfg("nostr_relays"))
 				if len(configured) == 0 {
 					configured = append([]string(nil), nostr.DefaultRelays...)
 				}
@@ -241,13 +297,58 @@ func main() {
 	relayHooks.Nostr(st.ListRelays(model.ProtocolNostr))
 	relayHooks.ATProto(st.ListRelays(model.ProtocolATProto))
 	go apubService.SyncRelays(context.Background(), st.ListRelays(model.ProtocolActivityPub))
-	rpID := envOr("KNOTIA_RPID", domain)
-	rpOrigins := splitRelays(envOr("KNOTIA_RP_ORIGINS", instanceURL))
+	rpID := strings.TrimSpace(cfg("rpid"))
+	if rpID == "" {
+		rpID = domain
+	}
+	rpOrigins := splitRelays(cfg("rp_origins"))
+	if len(rpOrigins) == 0 {
+		rpOrigins = []string{instanceURL}
+	}
 	if err := apiServer.EnablePasskeys(rpID, "KNOTIA", rpOrigins); err != nil {
 		logger.Warn("passkeys disabled: invalid WebAuthn configuration", "err", err)
 	} else {
 		logger.Info("passkeys enabled", "rpID", rpID, "origins", rpOrigins)
 	}
+	// Admin settings update the config file and apply runtime values live;
+	// startup-only values are picked up on the next restart.
+	apiServer.SetSettings(settingsStore, defaults, func(values map[string]string) error {
+		window, err := parseEditWindow(values["edit_window"])
+		if err != nil {
+			return fmt.Errorf("edit_window: %w", err)
+		}
+		storage, err := buildMediaStorage(func(key string) string { return values[key] })
+		if err != nil {
+			return err
+		}
+		newRPID := strings.TrimSpace(values["rpid"])
+		if newRPID == "" {
+			newRPID = domain
+		}
+		newOrigins := splitRelays(values["rp_origins"])
+		if len(newOrigins) == 0 {
+			newOrigins = []string{instanceURL}
+		}
+		if err := apiServer.EnablePasskeys(newRPID, "KNOTIA", newOrigins); err != nil {
+			return fmt.Errorf("passkey configuration: %w", err)
+		}
+		apiServer.SetEditWindow(window)
+		apiServer.SetCORSOrigin(values["cors_origin"])
+		feedService.SetAllowPrivate(boolSetting(values["feeds_allow_private"]))
+		if storage != nil {
+			apiServer.SetMediaStorage(storage)
+		} else {
+			apiServer.SetMediaDir("")
+		}
+		jetstream := strings.TrimSpace(values["atproto_jetstream"])
+		if jetstream == "" {
+			jetstream = atprotosync.DefaultJetstreamEndpoint
+		}
+		atprotoSync.SetDefaultEndpoint(jetstream)
+		relayHooks.Nostr(st.ListRelays(model.ProtocolNostr))
+		relayHooks.ATProto(st.ListRelays(model.ProtocolATProto))
+		return nil
+	})
 	if webDir != "" {
 		apiServer.SetWebDir(webDir)
 	}

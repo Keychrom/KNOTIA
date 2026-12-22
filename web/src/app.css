@@ -737,6 +737,17 @@ textarea:focus {
 	word-break: break-word;
 }
 
+.read-more {
+	margin: -4px 0 8px;
+	padding: 0;
+	font-size: 13px;
+	color: var(--accent);
+}
+
+.read-more:hover {
+	text-decoration: underline;
+}
+
 .media-grid {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));

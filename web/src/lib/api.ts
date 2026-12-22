@@ -414,6 +414,33 @@ export interface RelayInfo {
 	accepted_at?: string;
 }
 
+export interface AdminSettingItem {
+	key: string;
+	env: string;
+	label: string;
+	description: string;
+	type: 'string' | 'password' | 'bool' | 'duration' | 'select' | string;
+	options?: string[];
+	runtime: boolean;
+	required?: boolean;
+	warning?: string;
+	value: string;
+	default: string;
+	source: 'config' | 'env' | 'default' | string;
+}
+
+export interface AdminSettingGroup {
+	name: string;
+	items: AdminSettingItem[];
+}
+
+export interface AdminSettingsResponse {
+	config_file: string;
+	groups: AdminSettingGroup[];
+	values: Record<string, string>;
+	count: number;
+}
+
 export interface FederationPolicy {
 	mode: 'open' | 'allowlist' | string;
 	blocked: string[];
@@ -705,6 +732,12 @@ export const api = {
 		request<{ entries: AuditEntry[]; count: number }>(`/api/v1/admin/audit?limit=${limit}`),
 	createReport: (body: { target_type: 'post' | 'account'; target_id: string; reason: string }) =>
 		request<ReportItem>('/api/v1/reports', { method: 'POST', body: JSON.stringify(body) }),
+	adminSettings: () => request<AdminSettingsResponse>('/api/v1/admin/settings'),
+	adminUpdateSettings: (values: Record<string, string>) =>
+		request<AdminSettingsResponse>('/api/v1/admin/settings', {
+			method: 'PATCH',
+			body: JSON.stringify({ values })
+		}),
 	adminFederation: () => request<FederationPolicy>('/api/v1/admin/federation'),
 	adminFederationUpdate: (policy: { mode: string; blocked: string[]; allowed: string[] }) =>
 		request<FederationPolicy>('/api/v1/admin/federation', {

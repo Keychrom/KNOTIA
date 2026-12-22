@@ -1,0 +1,72 @@
+# KNOTIA Core — Instance Settings
+
+- Spec: `core/settings`
+- Version: 0.1 (draft)
+
+Most deployment configuration previously supplied only through environment
+variables and `.env` files is editable from the admin console. Values are
+persisted in a small JSON config file and override environment-variable
+defaults.
+
+## 1. Config file
+
+- Path: `KNOTIA_CONFIG_FILE`, default `var/settings.json`.
+- Format: `{ "version": 1, "values": { "<key>": "<string>" } }`.
+- Writes are atomic (temp file + rename) with mode `0600`; the file may contain
+  secrets such as `database_url` and `s3_secret_key` and must not be committed.
+- Lookup order: config file value (including an explicit empty string) →
+  environment variable → built-in default.
+- Saving a value equal to the default removes the file override so the
+  environment/default can change it later.
+
+## 2. Admin API
+
+Admin account required.
+
+| Method | Path | Body | Response |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/admin/settings` | — | `{ config_file, groups: [{ name, items: [...] }], values, count }` |
+| `PATCH` | `/api/v1/admin/settings` | `{ "values": { key: value } }` | Same shape as `GET` after saving |
+
+Each item exposes `key`, `env`, `label`, `description`, `type`
+(`string | password | bool | duration | select`), optional `options`,
+`runtime` (true = applied immediately, false = next restart), `required`,
+optional `warning`, effective `value`, `default`, and `source`
+(`config | env | default`).
+
+- Unknown keys and invalid types/values return `400 invalid_input`.
+- Runtime changes are applied through server callbacks; if applying fails
+  (for example invalid S3 or WebAuthn configuration), the previous file
+  contents are restored and `400` is returned.
+- Successful updates append an audit entry with action `settings.update` and
+  publish an SSE `refresh` event on topic `settings`.
+
+## 3. Setting catalogue
+
+| Group | Keys | Runtime? |
+| --- | --- | --- |
+| サーバー・アクセス | `listen_addr`, `domain`, `instance_url`, `cors_origin`, `web_dir`, `knp_key_file` | `cors_origin` only |
+| 永続化 | `state_file`, `database_url` | restart |
+| メディア | `media_storage`, `media_dir`, `s3_endpoint`, `s3_bucket`, `s3_access_key`, `s3_secret_key`, `s3_region`, `s3_prefix` | yes |
+| 連合・フィード | `nostr_relays`, `atproto_jetstream`, `feeds_allow_private`, `adapter_plugins`, `demo` | except `adapter_plugins`, `demo` |
+| 認証・投稿 | `rpid`, `rp_origins`, `edit_window` | yes |
+
+Startup-only values take effect on the next process start (the Web UI marks
+them 要再起動). Runtime values take effect immediately:
+
+- `cors_origin` is read dynamically by the CORS middleware.
+- Media values rebuild the active storage backend (`local` or `s3`).
+- `feeds_allow_private` updates the feed service SSRF policy.
+- `edit_window` updates the post edit deadline policy.
+- `nostr_relays` and `atproto_jetstream` update adapter/service defaults and
+  reapply relay hooks.
+- `rpid` / `rp_origins` reconfigure WebAuthn (existing passkeys may stop
+  matching if the RP changes).
+
+## 4. Web UI
+
+The admin console has an インスタンス設定 tab grouped by setting group. Each
+item shows a リアルタイム or 要再起動 badge, the environment variable name,
+description, optional warning, default value and source badge (設定ファイル
+when overridden). Password fields render as password inputs. The save button
+sends only changed keys; 変更を破棄 resets the unsaved draft.

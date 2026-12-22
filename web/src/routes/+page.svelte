@@ -12,6 +12,8 @@
 		apiBaseLabel,
 		type Account,
 		type AdminOverview,
+		type AdminSettingsResponse,
+		type AdminSettingGroup,
 		type AnnouncementInfo,
 		type APITokenInfo,
 		type Attachment,
@@ -288,6 +290,7 @@
 	let viewBusy = $state(false);
 	let filterProtocol = $state('');
 	let timeline = $state<PostView[]>([]);
+	let expandedPosts = $state<Record<string, boolean>>({});
 	let notifications = $state<NotificationItem[]>([]);
 	let trends = $state<TrendTag[]>([]);
 	let capabilities = $state<CapabilitySet[]>([]);
@@ -330,7 +333,16 @@
 
 	// Admin console
 	let adminTab = $state<
-		'overview' | 'users' | 'federation' | 'relays' | 'deliveries' | 'reports' | 'feedback' | 'announcements' | 'audit'
+		| 'overview'
+		| 'users'
+		| 'federation'
+		| 'relays'
+		| 'settings'
+		| 'deliveries'
+		| 'reports'
+		| 'feedback'
+		| 'announcements'
+		| 'audit'
 	>('overview');
 	let adminOverview = $state<AdminOverview | null>(null);
 	let adminUsers = $state<Account[]>([]);
@@ -346,6 +358,10 @@
 	let adminAudit = $state<AuditEntry[]>([]);
 	let adminReportFilter = $state('all');
 	let adminRelays = $state<RelayInfo[]>([]);
+	let adminSettings = $state<AdminSettingGroup[]>([]);
+	let adminSettingsConfigFile = $state('');
+	let adminSettingDraft = $state<Record<string, string>>({});
+	let adminSettingOriginal = $state<Record<string, string>>({});
 	let adminFeedback = $state<FeedbackInfo[]>([]);
 	let adminFeedbackOpenCount = $state(0);
 	let adminFeedbackFilter = $state('all');
@@ -2444,18 +2460,29 @@
 		}
 	}
 
+	function applyAdminSettingsResponse(res: AdminSettingsResponse) {
+		adminSettings = res.groups ?? [];
+		adminSettingsConfigFile = res.config_file ?? '';
+		const values = res.values ?? {};
+		adminSettingOriginal = { ...values };
+		adminSettingDraft = { ...values };
+	}
+
 	async function loadAdmin() {
-		const [ov, users, fed, reports, audit, relaysRes, feedbackRes, announcementsRes] = await Promise.all([
-			api.adminOverview(),
-			api.adminUsers(),
-			api.adminFederation(),
-			api.adminReports(adminReportFilter),
-			api.adminAudit(100),
-			api.adminRelays(),
-			api.adminFeedback(),
-			api.adminAnnouncements()
-		]);
+		const [ov, users, fed, reports, audit, relaysRes, feedbackRes, announcementsRes, settingsRes] =
+			await Promise.all([
+				api.adminOverview(),
+				api.adminUsers(),
+				api.adminFederation(),
+				api.adminReports(adminReportFilter),
+				api.adminAudit(100),
+				api.adminRelays(),
+				api.adminFeedback(),
+				api.adminAnnouncements(),
+				api.adminSettings()
+			]);
 		adminOverview = ov;
+		applyAdminSettingsResponse(settingsRes);
 		adminUsers = users.users ?? [];
 		adminMode = fed.mode === 'allowlist' ? 'allowlist' : 'open';
 		adminBlockedText = (fed.blocked ?? []).join('\n');
@@ -2472,6 +2499,31 @@
 		adminFeedbackReplyDraft = drafts;
 		adminAnnouncements = announcementsRes.announcements ?? [];
 		await loadAdminDeliveries();
+	}
+
+	async function saveAdminSettings() {
+		if (adminBusy) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const changed: Record<string, string> = {};
+			for (const [key, value] of Object.entries(adminSettingDraft)) {
+				if ((adminSettingOriginal[key] ?? '') !== value) changed[key] = value;
+			}
+			if (Object.keys(changed).length === 0) {
+				adminNotice = '変更はありません';
+				return;
+			}
+			const res = await api.adminUpdateSettings(changed);
+			applyAdminSettingsResponse(res);
+			await loadAdmin();
+			adminNotice = '設定を保存しました（要再起動の項目は次回起動時に反映されます）';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
 	}
 
 	async function addRelay() {
@@ -4027,6 +4079,27 @@
 		return trimmed ? trimmed[0].toUpperCase() : '?';
 	}
 
+	function postCollapseLimit(protocol?: string): number {
+		return protocol === 'nostr' ? 280 : 500;
+	}
+
+	function shouldCollapsePost(content: string, protocol?: string): boolean {
+		if (!content) return false;
+		return content.length > postCollapseLimit(protocol) || content.split('\n').length > 10;
+	}
+
+	function collapsedPostContent(content: string, protocol?: string): string {
+		const limit = postCollapseLimit(protocol);
+		let out = content.length > limit ? content.slice(0, limit) : content;
+		const lines = out.split('\n');
+		if (lines.length > 10) out = lines.slice(0, 10).join('\n');
+		return `${out.trimEnd()}…`;
+	}
+
+	function togglePostExpanded(key: string) {
+		expandedPosts = { ...expandedPosts, [key]: !expandedPosts[key] };
+	}
+
 	function timeAgo(iso: string): string {
 		const diff = Date.now() - new Date(iso).getTime();
 		const mins = Math.floor(diff / 60000);
@@ -4138,7 +4211,18 @@
 					<div class="cw">CW: {post.content_warning}</div>
 				{/if}
 				{#if post.content}
-					<p class="post-content">{post.content}</p>
+					<p class="post-content">
+						{#if shouldCollapsePost(post.content, post.source.protocol) && !expandedPosts[post.id]}
+							{collapsedPostContent(post.content, post.source.protocol)}
+						{:else}
+							{post.content}
+						{/if}
+					</p>
+					{#if shouldCollapsePost(post.content, post.source.protocol)}
+						<button class="link-btn read-more" onclick={() => togglePostExpanded(post.id)}>
+							{expandedPosts[post.id] ? '折りたたむ' : '続きを読む'}
+						</button>
+					{/if}
 				{/if}
 					{#if post.attachments && post.attachments.length > 0}
 						<div class="media-grid">
@@ -4168,7 +4252,20 @@
 								<div class="cw">CW: {post.quoted_post.content_warning}</div>
 							{/if}
 							{#if post.quoted_post.content}
-								<p class="quote-content">{post.quoted_post.content}</p>
+								<p class="quote-content">
+									{#if shouldCollapsePost(post.quoted_post.content, post.quoted_post.source.protocol) && !expandedPosts[`quote:${post.quoted_post.id}`]}
+										{collapsedPostContent(post.quoted_post.content, post.quoted_post.source.protocol)}
+									{:else}
+										{post.quoted_post.content}
+									{/if}
+								</p>
+								{#if shouldCollapsePost(post.quoted_post.content, post.quoted_post.source.protocol)}
+									<button
+										class="link-btn read-more"
+										onclick={() => togglePostExpanded(`quote:${post.quoted_post?.id ?? ''}`)}>
+										{expandedPosts[`quote:${post.quoted_post.id}`] ? '折りたたむ' : '続きを読む'}
+									</button>
+								{/if}
 							{/if}
 						</div>
 					{/if}
@@ -6421,6 +6518,9 @@
 					<button class="window-tab {adminTab === 'relays' ? 'active' : ''}" aria-current={adminTab === 'relays' ? 'page' : undefined} onclick={() => (adminTab = 'relays')}>
 						<Icon name="refresh" size={16} /><span>リレー</span>
 					</button>
+					<button class="window-tab {adminTab === 'settings' ? 'active' : ''}" aria-current={adminTab === 'settings' ? 'page' : undefined} onclick={() => (adminTab = 'settings')}>
+						<Icon name="settings" size={16} /><span>インスタンス設定</span>
+					</button>
 					<button class="window-tab {adminTab === 'announcements' ? 'active' : ''}" aria-current={adminTab === 'announcements' ? 'page' : undefined} onclick={() => (adminTab = 'announcements')}>
 						<Icon name="bell" size={16} /><span>お知らせ</span>
 					</button>
@@ -6580,6 +6680,86 @@
 									<p class="muted small">登録なし（既定の設定を使用）</p>
 								{/if}
 							{/each}
+						</div>
+					{:else if adminTab === 'settings'}
+						<div class="settings-card">
+							<h2><Icon name="settings" size={16} /> インスタンス設定</h2>
+							<p class="muted small">
+								環境変数で設定できる値を管理画面から変更できます。保存先:
+								<code>{adminSettingsConfigFile || '(メモリのみ)'}</code>。
+								「リアルタイム」は保存直後に反映、「要再起動」は次回起動時に反映されます。
+							</p>
+							{#if adminSettings.length === 0}
+								<p class="muted small">設定を読み込み中…</p>
+							{/if}
+							{#each adminSettings as group (group.name)}
+								<h3 style="margin: 18px 0 8px; font-size: 14px">{group.name}</h3>
+								{#each group.items as item (item.key)}
+									<div class="field" style="margin-bottom: 14px">
+										<div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+											<strong>{item.label}</strong>
+											<span class="vis-tag">{item.runtime ? 'リアルタイム' : '要再起動'}</span>
+											<span class="muted small">{item.env}</span>
+											{#if item.source === 'config'}<span class="vis-tag">設定ファイル</span>{/if}
+										</div>
+										<div class="muted small" style="margin: 2px 0 5px">{item.description}</div>
+										{#if item.warning}<div class="cw" style="margin: 2px 0 5px">⚠ {item.warning}</div>{/if}
+										{#if item.type === 'bool'}
+											<label class="check-label">
+												<input
+													type="checkbox"
+													checked={(adminSettingDraft[item.key] ?? '') === 'true'}
+													onchange={(e) =>
+														(adminSettingDraft = {
+															...adminSettingDraft,
+															[item.key]: (e.currentTarget as HTMLInputElement).checked ? 'true' : 'false'
+														})} />
+												有効
+											</label>
+										{:else if item.type === 'select'}
+											<select
+												value={adminSettingDraft[item.key] ?? ''}
+												onchange={(e) =>
+													(adminSettingDraft = {
+														...adminSettingDraft,
+														[item.key]: (e.currentTarget as HTMLSelectElement).value
+													})}>
+												{#each item.options ?? [] as opt (opt)}
+													<option value={opt}>{opt}</option>
+												{/each}
+											</select>
+										{:else}
+											<input
+												type={item.type === 'password' ? 'password' : 'text'}
+												value={adminSettingDraft[item.key] ?? ''}
+												placeholder={item.default || '(空)'}
+												autocomplete="off"
+												oninput={(e) =>
+													(adminSettingDraft = {
+														...adminSettingDraft,
+														[item.key]: (e.currentTarget as HTMLInputElement).value
+													})} />
+										{/if}
+										<div class="muted small" style="margin-top: 3px">
+											既定値: <code>{item.default || '(空)'}</code>
+										</div>
+									</div>
+								{/each}
+							{/each}
+							<div class="composer-row" style="margin-top: 10px">
+								<button
+									class="ghost sm"
+									onclick={() => {
+										adminSettingDraft = { ...adminSettingOriginal };
+										adminNotice = '';
+									}}
+									disabled={adminBusy}>
+									変更を破棄
+								</button>
+								<button class="primary sm" onclick={saveAdminSettings} disabled={adminBusy}>
+									{adminBusy ? '保存中…' : '設定を保存'}
+								</button>
+							</div>
 						</div>
 					{:else if adminTab === 'deliveries'}
 						<div class="settings-card">

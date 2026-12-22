@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/knotia-project/knotia/server/adapter"
@@ -22,6 +23,7 @@ import (
 	mediapkg "github.com/knotia-project/knotia/server/media"
 	"github.com/knotia-project/knotia/server/model"
 	"github.com/knotia-project/knotia/server/release"
+	settingspkg "github.com/knotia-project/knotia/server/settings"
 	"github.com/knotia-project/knotia/server/store"
 )
 
@@ -72,30 +74,50 @@ type RelayHooks struct {
 
 // Server wires the HTTP API to the store and interoperability layer.
 type Server struct {
-	store           *store.Memory
-	router          *interop.Router
-	caps            *interop.CapabilityManager
-	resolver        *interop.IdentityResolver
-	domain          string
-	corsOrigin      string
-	logger          *slog.Logger
-	clock           func() time.Time
-	registrars      []RouteRegistrar
-	webDir          string
-	hub             *eventHub
-	nostrPub        NostrPublisher
-	atprotoSessions ATProtoSessionManager
-	passkeys        *passkeyService
-	loginLimiter    *rateLimiter
-	registerLimiter *rateLimiter
-	feedbackLimiter *rateLimiter
-	mediaStorage    mediapkg.Storage
-	feeds           *feedssvc.Service
-	instanceURL     string
-	knpKeys         KNPKeyRotator
-	knpFetcher      KNPObjectFetcher
-	relayHooks      RelayHooks
-	editWindow      time.Duration
+	store            *store.Memory
+	router           *interop.Router
+	caps             *interop.CapabilityManager
+	resolver         *interop.IdentityResolver
+	domain           string
+	corsMu           sync.RWMutex
+	corsOrigin       string
+	logger           *slog.Logger
+	clock            func() time.Time
+	registrars       []RouteRegistrar
+	webDir           string
+	hub              *eventHub
+	nostrPub         NostrPublisher
+	atprotoSessions  ATProtoSessionManager
+	passkeys         *passkeyService
+	loginLimiter     *rateLimiter
+	registerLimiter  *rateLimiter
+	feedbackLimiter  *rateLimiter
+	mediaStorage     mediapkg.Storage
+	feeds            *feedssvc.Service
+	instanceURL      string
+	knpKeys          KNPKeyRotator
+	knpFetcher       KNPObjectFetcher
+	relayHooks       RelayHooks
+	editWindow       time.Duration
+	settingsStore    *settingspkg.Store
+	settingsDefaults map[string]string
+	settingsApply    func(values map[string]string) error
+}
+
+// SetCORSOrigin changes the allowed browser origin at runtime.
+func (s *Server) SetCORSOrigin(origin string) {
+	s.corsMu.Lock()
+	s.corsOrigin = strings.TrimSpace(origin)
+	s.corsMu.Unlock()
+}
+
+// SetSettings configures the persisted admin settings store, the effective
+// env/default values used when a key is not overridden, and the runtime apply
+// hook invoked after settings are saved.
+func (s *Server) SetSettings(st *settingspkg.Store, defaults map[string]string, apply func(values map[string]string) error) {
+	s.settingsStore = st
+	s.settingsDefaults = defaults
+	s.settingsApply = apply
 }
 
 // SetRelayHooks installs runtime hooks applied after admin relay changes.
@@ -299,6 +321,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/admin/overview", s.handleAdminOverview)
 	mux.HandleFunc("GET /api/v1/admin/users", s.handleAdminUsers)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", s.handleAdminUpdateUser)
+	mux.HandleFunc("GET /api/v1/admin/settings", s.handleAdminGetSettings)
+	mux.HandleFunc("PATCH /api/v1/admin/settings", s.handleAdminUpdateSettings)
 	mux.HandleFunc("GET /api/v1/admin/federation", s.handleAdminFederation)
 	mux.HandleFunc("PUT /api/v1/admin/federation", s.handleAdminFederationUpdate)
 	mux.HandleFunc("GET /api/v1/admin/deliveries", s.handleAdminDeliveries)
@@ -327,8 +351,11 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.corsOrigin != "" {
-			w.Header().Set("Access-Control-Allow-Origin", s.corsOrigin)
+		s.corsMu.RLock()
+		corsOrigin := s.corsOrigin
+		s.corsMu.RUnlock()
+		if corsOrigin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", corsOrigin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")

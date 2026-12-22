@@ -9,6 +9,7 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [core/accounts.md](core/accounts.md) — accounts, handles, account linking, migration
 - [core/objects.md](core/objects.md) — posts, provenance, visibility
 - [core/media.md](core/media.md) — media storage backends (local / S3-compatible), uploads, dimensions and owner media library
+- [core/settings.md](core/settings.md) — admin-editable instance settings, config file precedence, runtime vs restart keys
 - [core/interactions.md](core/interactions.md) — reactions, follows, notifications, deliveries
 - [core/timeline-views.md](core/timeline-views.md) — multi-protocol timeline filters and saved custom federation tabs
 - [core/updates.md](core/updates.md) — release versioning, release notes files, `/api/v1/updates` and `/updates` pages

@@ -1,0 +1,666 @@
+package interop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/knotia-project/knotia/server/adapter"
+	"github.com/knotia-project/knotia/server/model"
+	"github.com/knotia-project/knotia/server/store"
+)
+
+// Router routes user operations to local storage or to the appropriate
+// protocol adapter, enforcing capability and privacy rules and recording
+// delivery attempts.
+type Router struct {
+	store    *store.Memory
+	registry *adapter.Registry
+	caps     *CapabilityManager
+	resolver *IdentityResolver
+	mapper   *ObjectMapper
+	domain   string
+	clock    func() time.Time
+}
+
+// NewRouter creates an activity router.
+func NewRouter(
+	st *store.Memory,
+	registry *adapter.Registry,
+	caps *CapabilityManager,
+	resolver *IdentityResolver,
+	mapper *ObjectMapper,
+	domain string,
+	clock func() time.Time,
+) *Router {
+	if clock == nil {
+		clock = time.Now
+	}
+	return &Router{
+		store:    st,
+		registry: registry,
+		caps:     caps,
+		resolver: resolver,
+		mapper:   mapper,
+		domain:   domain,
+		clock:    clock,
+	}
+}
+
+// Adapter returns the adapter registered for protocol p.
+func (r *Router) Adapter(p model.Protocol) (adapter.Adapter, bool) {
+	return r.registry.Get(p)
+}
+
+// PublishInput describes a new native post.
+type PublishInput struct {
+	Content        string
+	ContentWarning string
+	Visibility     model.Visibility
+	Attachments    []model.Attachment
+	Tags           []model.Tag
+	Mentions       []string
+}
+
+// PublishResult is returned by CreatePost and Reply.
+type PublishResult struct {
+	Post       model.Post       `json:"post"`
+	Deliveries []model.Delivery `json:"deliveries"`
+}
+
+// InteractionResult is returned by Like, React and Repost.
+type InteractionResult struct {
+	Reaction *model.Reaction `json:"reaction"`
+	Delivery *model.Delivery `json:"delivery,omitempty"`
+}
+
+// FollowResult is returned by Follow.
+type FollowResult struct {
+	Follow   *model.Follow   `json:"follow"`
+	Delivery *model.Delivery `json:"delivery,omitempty"`
+}
+
+// CreatePost stores a native post and fans it out to the author's verified
+// linked identities where the target protocol can represent the visibility.
+func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInput) (*PublishResult, error) {
+	account, err := r.account(accountID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.Content) == "" && len(in.Attachments) == 0 {
+		return nil, fmt.Errorf("%w: post content is empty", ErrInvalidInput)
+	}
+	if in.Visibility == "" {
+		in.Visibility = model.VisibilityPublic
+	}
+	if !in.Visibility.Valid() {
+		return nil, fmt.Errorf("%w: invalid visibility %q", ErrInvalidInput, in.Visibility)
+	}
+
+	now := r.clock()
+	id := model.NewID("post")
+	post := model.Post{
+		ID:             id,
+		Author:         r.mapper.AuthorFromAccount(account),
+		Content:        in.Content,
+		ContentWarning: in.ContentWarning,
+		Visibility:     in.Visibility,
+		CreatedAt:      now,
+		Attachments:    in.Attachments,
+		Tags:           in.Tags,
+		Mentions:       in.Mentions,
+		Source: model.Source{
+			Protocol:          model.ProtocolKnotia,
+			CanonicalObjectID: id,
+			SourceObjectID:    id,
+			SourceAuthorID:    account.ID,
+			SourceInstance:    r.domain,
+			OriginalTimestamp: now,
+			ReceivedTimestamp: now,
+		},
+	}
+	if err := r.store.CreatePost(&post); err != nil {
+		return nil, mapStoreErr(err)
+	}
+
+	deliveries := make([]model.Delivery, 0)
+	for _, li := range r.store.ListIdentities(account.ID) {
+		if !li.Verified {
+			continue
+		}
+		d := r.deliverPost(ctx, account.ID, li.Protocol, post)
+		if d != nil {
+			r.store.AddDelivery(*d)
+			deliveries = append(deliveries, *d)
+		}
+	}
+	return &PublishResult{Post: post, Deliveries: deliveries}, nil
+}
+
+// deliverPost attempts to publish a native post through the adapter for
+// protocol p. Capability and privacy refusals are recorded as refused.
+func (r *Router) deliverPost(ctx context.Context, accountID string, p model.Protocol, post model.Post) *model.Delivery {
+	now := r.clock()
+	d := &model.Delivery{
+		ID:         model.NewID("delivery"),
+		AccountID:  accountID,
+		Protocol:   p,
+		Capability: string(adapter.CapPublish),
+		Target:     p.DisplayName(),
+		CreatedAt:  now,
+	}
+	if err := r.caps.Require(ctx, p, adapter.CapPublish, post.Visibility); err != nil {
+		d.Status = model.DeliveryRefused
+		d.Reason = err.Error()
+		return d
+	}
+	a, ok := r.registry.Get(p)
+	if !ok {
+		d.Status = model.DeliveryRefused
+		d.Reason = "no adapter registered for this protocol"
+		return d
+	}
+	res, err := a.Publish(ctx, adapter.PublishRequest{
+		Actor:          post.Author,
+		Content:        post.Content,
+		ContentWarning: post.ContentWarning,
+		Visibility:     post.Visibility,
+		Attachments:    post.Attachments,
+		Tags:           post.Tags,
+		Mentions:       post.Mentions,
+		IdempotencyKey: post.ID,
+	})
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		return d
+	}
+	applyDeliveryResult(d, res)
+	return d
+}
+
+// Reply creates a reply to targetPostID. Replies to native posts stay local
+// and inherit the narrower visibility; replies to remote posts are delivered
+// through the target's protocol adapter.
+func (r *Router) Reply(ctx context.Context, accountID, targetPostID, content, visibility string) (*PublishResult, error) {
+	account, err := r.account(accountID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(content) == "" {
+		return nil, fmt.Errorf("%w: reply content is empty", ErrInvalidInput)
+	}
+	target, err := r.store.GetPost(targetPostID)
+	if err != nil {
+		return nil, mapStoreErr(err)
+	}
+	if target.Deleted {
+		return nil, ErrNotFound
+	}
+	reqVis := model.Visibility(visibility)
+	if reqVis == "" {
+		reqVis = model.VisibilityPublic
+	}
+	if !reqVis.Valid() {
+		return nil, fmt.Errorf("%w: invalid visibility %q", ErrInvalidInput, visibility)
+	}
+	// A reply can never be broader than the post it replies to.
+	effectiveVis := model.Narrower(reqVis, target.Visibility)
+
+	now := r.clock()
+	author := r.mapper.AuthorFromAccount(account)
+	id := model.NewID("post")
+
+	if target.Source.Protocol == model.ProtocolKnotia {
+		post := model.Post{
+			ID:         id,
+			Author:     author,
+			Content:    content,
+			Visibility: effectiveVis,
+			CreatedAt:  now,
+			InReplyTo:  target.ID,
+			Source: model.Source{
+				Protocol:          model.ProtocolKnotia,
+				CanonicalObjectID: id,
+				SourceObjectID:    id,
+				SourceAuthorID:    account.ID,
+				SourceInstance:    r.domain,
+				OriginalTimestamp: now,
+				ReceivedTimestamp: now,
+			},
+		}
+		if err := r.store.CreatePost(&post); err != nil {
+			return nil, mapStoreErr(err)
+		}
+		if recipient := target.Author.LocalAccountID; recipient != "" && recipient != account.ID {
+			r.store.AddNotification(&model.Notification{
+				ID:        model.NewID("notif"),
+				AccountID: recipient,
+				Type:      model.NotificationReply,
+				PostID:    post.ID,
+				Actor:     author,
+				Summary:   "replied to your post",
+				CreatedAt: now,
+			})
+		}
+		return &PublishResult{Post: post, Deliveries: []model.Delivery{}}, nil
+	}
+
+	protocol := target.Source.Protocol
+	deliveries := make([]model.Delivery, 0, 1)
+	ref := r.mapper.RemoteRef(target)
+	d := &model.Delivery{
+		ID:         model.NewID("delivery"),
+		AccountID:  accountID,
+		Protocol:   protocol,
+		Capability: string(adapter.CapReply),
+		Target:     ref.Identifier,
+		CreatedAt:  now,
+	}
+	if err := r.caps.Require(ctx, protocol, adapter.CapReply, effectiveVis); err != nil {
+		d.Status = model.DeliveryRefused
+		d.Reason = err.Error()
+		r.store.AddDelivery(*d)
+		return nil, err
+	}
+	a, ok := r.registry.Get(protocol)
+	if !ok {
+		d.Status = model.DeliveryRefused
+		d.Reason = "no adapter registered for this protocol"
+		r.store.AddDelivery(*d)
+		return nil, &CapabilityError{Protocol: protocol, Capability: adapter.CapReply, Reason: d.Reason}
+	}
+	res, err := a.Publish(ctx, adapter.PublishRequest{
+		Actor:          author,
+		Content:        content,
+		Visibility:     effectiveVis,
+		InReplyTo:      &ref,
+		IdempotencyKey: id,
+	})
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		r.store.AddDelivery(*d)
+		return nil, err
+	}
+	applyDeliveryResult(d, res)
+	r.store.AddDelivery(*d)
+	deliveries = append(deliveries, *d)
+
+	// Local record of the cross-protocol reply.
+	post := model.Post{
+		ID:         id,
+		Author:     author,
+		Content:    content,
+		Visibility: effectiveVis,
+		CreatedAt:  now,
+		InReplyTo:  target.ID,
+		Source: model.Source{
+			Protocol:          model.ProtocolKnotia,
+			CanonicalObjectID: id,
+			SourceObjectID:    res.ObjectID,
+			SourceAuthorID:    account.ID,
+			SourceInstance:    r.domain,
+			OriginalTimestamp: now,
+			ReceivedTimestamp: now,
+		},
+	}
+	if err := r.store.CreatePost(&post); err != nil {
+		return nil, mapStoreErr(err)
+	}
+	return &PublishResult{Post: post, Deliveries: deliveries}, nil
+}
+
+// Like sends a like for postID. On native posts it is stored locally; on
+// remote posts it is delegated to the target's protocol adapter.
+func (r *Router) Like(ctx context.Context, accountID, postID string) (*InteractionResult, error) {
+	return r.react(ctx, accountID, postID, model.ReactionKindLike, "")
+}
+
+// React sends an emoji reaction for postID. If the target protocol does not
+// support emoji reactions but supports likes, the reaction is delegated as a
+// Like and marked lossy (the emoji is preserved on the local record).
+func (r *Router) React(ctx context.Context, accountID, postID, emoji string) (*InteractionResult, error) {
+	emoji = strings.TrimSpace(emoji)
+	if emoji == "" {
+		return r.react(ctx, accountID, postID, model.ReactionKindLike, "")
+	}
+	return r.react(ctx, accountID, postID, model.ReactionKindEmoji, emoji)
+}
+
+// Repost reposts postID.
+func (r *Router) Repost(ctx context.Context, accountID, postID string) (*InteractionResult, error) {
+	return r.react(ctx, accountID, postID, model.ReactionKindRepost, "")
+}
+
+func (r *Router) react(ctx context.Context, accountID, postID, kind, emoji string) (*InteractionResult, error) {
+	account, err := r.account(accountID)
+	if err != nil {
+		return nil, err
+	}
+	target, err := r.store.GetPost(postID)
+	if err != nil {
+		return nil, mapStoreErr(err)
+	}
+	if target.Deleted {
+		return nil, ErrNotFound
+	}
+	now := r.clock()
+	author := r.mapper.AuthorFromAccount(account)
+
+	// Native target: store locally.
+	if target.Source.Protocol == model.ProtocolKnotia {
+		rec := model.Reaction{
+			ID:           model.NewID("reaction"),
+			PostID:       target.ID,
+			Actor:        author,
+			Kind:         kind,
+			Emoji:        emoji,
+			OriginalKind: kind,
+			Protocol:     model.ProtocolKnotia,
+			CreatedAt:    now,
+		}
+		stored, created := r.store.AddReaction(&rec)
+		if created {
+			r.notifyInteraction(target, account.ID, author, kind, emoji, now)
+		}
+		return &InteractionResult{Reaction: stored}, nil
+	}
+
+	// Remote target: delegate to the target's protocol adapter.
+	protocol := target.Source.Protocol
+	ref := r.mapper.RemoteRef(target)
+	effectiveKind := kind
+	lossy := false
+	capability := adapter.CapLike
+	switch kind {
+	case model.ReactionKindEmoji:
+		capability = adapter.CapEmojiReaction
+	case model.ReactionKindRepost:
+		capability = adapter.CapRepost
+	}
+
+	d := &model.Delivery{
+		ID:         model.NewID("delivery"),
+		AccountID:  accountID,
+		Protocol:   protocol,
+		Capability: string(capability),
+		Target:     ref.Identifier,
+		CreatedAt:  now,
+	}
+	if err := r.caps.Require(ctx, protocol, capability, target.Visibility); err != nil {
+		// Lossy fallback: emoji reaction → like when the protocol supports like.
+		if kind == model.ReactionKindEmoji {
+			if likeErr := r.caps.Require(ctx, protocol, adapter.CapLike, target.Visibility); likeErr == nil {
+				effectiveKind = model.ReactionKindLike
+				lossy = true
+				capability = adapter.CapLike
+				d.Capability = string(capability)
+				d.Lossy = true
+			} else {
+				d.Status = model.DeliveryRefused
+				d.Reason = err.Error()
+				r.store.AddDelivery(*d)
+				return nil, err
+			}
+		} else {
+			d.Status = model.DeliveryRefused
+			d.Reason = err.Error()
+			r.store.AddDelivery(*d)
+			return nil, err
+		}
+	}
+
+	a, ok := r.registry.Get(protocol)
+	if !ok {
+		d.Status = model.DeliveryRefused
+		d.Reason = "no adapter registered for this protocol"
+		r.store.AddDelivery(*d)
+		return nil, &CapabilityError{Protocol: protocol, Capability: capability, Reason: d.Reason}
+	}
+
+	var res *adapter.DeliveryResult
+	switch effectiveKind {
+	case model.ReactionKindLike:
+		res, err = a.Like(ctx, adapter.LikeRequest{Actor: author, Target: ref})
+	case model.ReactionKindEmoji:
+		res, err = a.React(ctx, adapter.ReactRequest{Actor: author, Target: ref, Emoji: emoji})
+	case model.ReactionKindRepost:
+		res, err = a.Repost(ctx, adapter.RepostRequest{Actor: author, Target: ref})
+	default:
+		err = fmt.Errorf("%w: unknown reaction kind %q", ErrInvalidInput, kind)
+	}
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		r.store.AddDelivery(*d)
+		return nil, err
+	}
+	applyDeliveryResult(d, res)
+	r.store.AddDelivery(*d)
+
+	originalKind := kind
+	if emoji != "" {
+		originalKind = kind + ":" + emoji
+	}
+	rec := model.Reaction{
+		ID:             model.NewID("reaction"),
+		PostID:         target.ID,
+		Actor:          author,
+		Kind:           effectiveKind,
+		Emoji:          emoji,
+		OriginalKind:   originalKind,
+		Protocol:       protocol,
+		SourceObjectID: res.ObjectID,
+		Delegated:      true,
+		Lossy:          lossy,
+		CreatedAt:      now,
+	}
+	stored, _ := r.store.AddReaction(&rec)
+	dCopy := *d
+	return &InteractionResult{Reaction: stored, Delivery: &dCopy}, nil
+}
+
+func (r *Router) notifyInteraction(target *model.Post, actorAccountID string, actor model.Author, kind, emoji string, now time.Time) {
+	recipient := target.Author.LocalAccountID
+	if recipient == "" || recipient == actorAccountID {
+		return
+	}
+	notifType := model.NotificationLike
+	summary := "liked your post"
+	switch kind {
+	case model.ReactionKindEmoji:
+		notifType = model.NotificationReaction
+		summary = "reacted " + emoji + " to your post"
+	case model.ReactionKindRepost:
+		notifType = model.NotificationRepost
+		summary = "reposted your post"
+	}
+	r.store.AddNotification(&model.Notification{
+		ID:        model.NewID("notif"),
+		AccountID: recipient,
+		Type:      notifType,
+		PostID:    target.ID,
+		Actor:     actor,
+		Summary:   summary,
+		CreatedAt: now,
+	})
+}
+
+// Follow follows a local account (by handle or URN) or a remote actor
+// identified by any supported identifier.
+func (r *Router) Follow(ctx context.Context, accountID, rawTarget string) (*FollowResult, error) {
+	account, err := r.account(accountID)
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := r.resolver.Parse(rawTarget)
+	if err != nil {
+		return nil, err
+	}
+	now := r.clock()
+	author := r.mapper.AuthorFromAccount(account)
+
+	if parsed.Protocol == model.ProtocolKnotia {
+		var target *model.Account
+		if strings.HasPrefix(parsed.Identifier, "urn:knotia:") {
+			target, err = r.store.GetAccount(parsed.Identifier)
+		} else {
+			h := parsed.Handle
+			if h == "" {
+				h = parsed.Identifier
+			}
+			target, err = r.store.GetAccountByHandle(h)
+		}
+		if err != nil {
+			return nil, mapStoreErr(err)
+		}
+		if target.ID == account.ID {
+			return nil, fmt.Errorf("%w: cannot follow yourself", ErrInvalidInput)
+		}
+		rec := model.Follow{
+			ID:        model.NewID("follow"),
+			Follower:  author,
+			Followee:  r.mapper.AuthorFromAccount(target),
+			Protocol:  model.ProtocolKnotia,
+			CreatedAt: now,
+		}
+		stored, created := r.store.AddFollow(&rec)
+		if created {
+			r.store.AddNotification(&model.Notification{
+				ID:        model.NewID("notif"),
+				AccountID: target.ID,
+				Type:      model.NotificationFollow,
+				Actor:     author,
+				Summary:   "followed you",
+				CreatedAt: now,
+			})
+		}
+		return &FollowResult{Follow: stored}, nil
+	}
+
+	protocol := parsed.Protocol
+	d := &model.Delivery{
+		ID:         model.NewID("delivery"),
+		AccountID:  accountID,
+		Protocol:   protocol,
+		Capability: string(adapter.CapFollow),
+		Target:     parsed.Identifier,
+		CreatedAt:  now,
+	}
+	if err := r.caps.Require(ctx, protocol, adapter.CapFollow, ""); err != nil {
+		d.Status = model.DeliveryRefused
+		d.Reason = err.Error()
+		r.store.AddDelivery(*d)
+		return nil, err
+	}
+	a, ok := r.registry.Get(protocol)
+	if !ok {
+		d.Status = model.DeliveryRefused
+		d.Reason = "no adapter registered for this protocol"
+		r.store.AddDelivery(*d)
+		return nil, &CapabilityError{Protocol: protocol, Capability: adapter.CapFollow, Reason: d.Reason}
+	}
+	profile, err := a.FetchProfile(ctx, parsed.Identifier)
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		r.store.AddDelivery(*d)
+		return nil, err
+	}
+	ref := adapter.ExternalRef{Protocol: protocol, Identifier: profile.ID, Instance: parsed.Instance}
+	if ref.Identifier == "" {
+		ref.Identifier = parsed.Identifier
+	}
+	res, err := a.Follow(ctx, adapter.FollowRequest{Actor: author, Target: ref})
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		r.store.AddDelivery(*d)
+		return nil, err
+	}
+	applyDeliveryResult(d, res)
+	r.store.AddDelivery(*d)
+
+	followee := r.mapper.AuthorFromProfile(profile)
+	if followee.ID == "" {
+		followee.ID = ref.Identifier
+	}
+	if followee.Handle == "" {
+		followee.Handle = parsed.Handle
+		if followee.Handle == "" {
+			followee.Handle = parsed.Identifier
+		}
+	}
+	rec := model.Follow{
+		ID:        model.NewID("follow"),
+		Follower:  author,
+		Followee:  followee,
+		Protocol:  protocol,
+		CreatedAt: now,
+	}
+	stored, _ := r.store.AddFollow(&rec)
+	dCopy := *d
+	return &FollowResult{Follow: stored, Delivery: &dCopy}, nil
+}
+
+// DeletePost soft-deletes a native post owned by accountID.
+func (r *Router) DeletePost(ctx context.Context, accountID, postID string) error {
+	if _, err := r.account(accountID); err != nil {
+		return err
+	}
+	if err := r.store.DeletePost(postID, accountID, r.clock()); err != nil {
+		return mapStoreErr(err)
+	}
+	return nil
+}
+
+func (r *Router) account(accountID string) (*model.Account, error) {
+	if strings.TrimSpace(accountID) == "" {
+		return nil, fmt.Errorf("%w: account_id is required", ErrInvalidInput)
+	}
+	a, err := r.store.GetAccount(accountID)
+	if err != nil {
+		return nil, mapStoreErr(err)
+	}
+	return a, nil
+}
+
+func applyDeliveryResult(d *model.Delivery, res *adapter.DeliveryResult) {
+	if res == nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = "adapter returned no result"
+		return
+	}
+	d.RemoteObjectID = res.ObjectID
+	if res.Note != "" {
+		d.Reason = res.Note
+	}
+	if res.Delivered && !res.Partial {
+		d.Status = model.DeliveryDelivered
+	} else if res.Delivered || res.Partial {
+		d.Status = model.DeliveryPartial
+	} else {
+		d.Status = model.DeliveryFailed
+		if d.Reason == "" {
+			d.Reason = "adapter reported delivery failure"
+		}
+	}
+}
+
+func mapStoreErr(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, store.ErrNotFound):
+		return ErrNotFound
+	case errors.Is(err, store.ErrConflict):
+		return ErrConflict
+	case errors.Is(err, store.ErrForbidden):
+		return ErrForbidden
+	default:
+		return err
+	}
+}

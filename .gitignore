@@ -1,0 +1,34 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Go
+/server/bin/
+/knotia
+*.exe
+*.test
+*.out
+coverage.out
+
+# Node / TypeScript
+node_modules/
+dist/
+build/
+.svelte-kit/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+
+# Local runtime state (work directory only, never published)
+/var/
+/data/
+*.db
+*.sqlite
+*.sqlite3
+*.pem
+*.key

@@ -1,0 +1,214 @@
+# KNOTIA Architecture
+
+> Status: v0.1 foundation. This document describes the target architecture and the subset currently implemented.
+
+## 1. Overview
+
+KNOTIA is a **modular monolith** written in Go, with a TypeScript/SvelteKit web client. The architecture separates three layers:
+
+1. **KNOTIA Core** — native social network: identity, social graph, posts, interactions, notifications, media, moderation.
+2. **Federation Protocol (KNP)** — KNOTIA's own instance-to-instance protocol.
+3. **Protocol Adapters** — bridges to external protocols, behind a common contract and an interoperability layer.
+
+```
+Clients (Web / Desktop / Mobile / Third-party Clients)
+        │
+        ▼
+KNOTIA API — REST + WebSocket (WebSocket planned)
+        │
+        ▼
+KNOTIA Core
+  Identity Service · Social Graph · Post Service · Interaction Service
+  Notification Service · Media Service · Moderation Service · Federation Manager
+        │
+        ▼  (KNP: instance-to-instance)
+Interoperability Layer
+  Identity Resolver · Object Mapper · Activity Router · Capability Manager · Delivery Queue
+        │
+        ├── ActivityPub Adapter
+        ├── Nostr Adapter
+        └── AT Protocol Adapter
+```
+
+The core never depends on an external protocol. External protocols are reachable only through adapters.
+
+## 2. Technology Choices
+
+| Area | Choice |
+| --- | --- |
+| Backend | Go |
+| Frontend | TypeScript + SvelteKit |
+| Database | PostgreSQL (v0.1 uses an in-memory store behind a store package) |
+| Cache / Queue | Redis or NATS |
+| Search | PostgreSQL FTS / OpenSearch |
+| API | REST + WebSocket |
+| Media | S3-compatible storage |
+| Deployment | Docker / OCI |
+
+**Why Go:** strong concurrency, good fit for network services, single-binary distribution, easy self-hosting on Linux. The project starts as a modular monolith; federation, media and adapters can be split out later if needed.
+
+## 3. Repository Structure
+
+```
+knotia/
+├── docs/                        project documents
+├── specifications/              core, federation (KNP), interoperability
+├── server/                      Go module packages
+│   ├── cmd/knotia/              entrypoint
+│   ├── model/                   domain model (protocol-agnostic)
+│   ├── store/                   persistence (in-memory for v0.1)
+│   ├── adapter/                 adapter contract, registry, capability types
+│   ├── interop/                 compatibility + interop layer
+│   ├── api/                     HTTP API
+│   └── demo/                    simulated demo data
+├── adapters/                    protocol adapters (separate Go packages)
+│   ├── activitypub/
+│   ├── nostr/
+│   └── atproto/
+├── web/                         SvelteKit client
+├── sdk/                         TypeScript SDK
+└── scripts/                     development helpers
+```
+
+A single Go module at the repository root lets `adapters/` import the shared contract in `server/adapter` and the domain model in `server/model` without publishing separate modules.
+
+## 4. Domain Model
+
+All objects are protocol-agnostic. Protocol-specific origin is preserved in `Source`.
+
+### 4.1 Identity
+
+- **Account** — native KNOTIA account: `id` (`urn:knotia:user:…`), `username`, `handle` (`@user@domain`), profile fields, optional public identity key.
+- **LinkedIdentity** — a verified association between a KNOTIA account and an external identity:
+  - `protocol`, `identifier` (e.g. `@user@mastodon.social`, `npub1…`, `did:plc:…`),
+  - `proof` (verification method, challenge, signature) and `verified_at`.
+- A linked identity is **not** an alias of the KNOTIA account. It is an independent identity related through proof of ownership.
+
+### 4.2 Posts
+
+A post carries:
+
+- `id` (canonical KNOTIA URN), `author`, `content`, `visibility`, timestamps,
+- `in_reply_to`, `quoted_post_id`, `attachments`, `tags`, `mentions`,
+- `source`:
+  - `protocol`, `canonical_object_id`, `source_object_id`, `source_author_id`,
+  - `source_instance`, `original_timestamp`, `received_timestamp`, `signature_reference`.
+
+The raw original payload is kept internally (not exposed by the API) so that external posts are never rewritten as if they were native. `Source.Protocol == "knotia"` marks a native object.
+
+### 4.3 Visibility
+
+Ordered from broadest to narrowest:
+
+```
+public < unlisted < followers < mentioned < private
+```
+
+**Privacy rule:** an operation may only target a visibility that is *at least as narrow* as the source visibility. If the target protocol does not list that visibility in its capabilities, the operation is refused with a privacy error — never widened.
+
+### 4.4 Interactions
+
+- **Reaction** — unified record for `like`, `emoji` and `repost`.
+  - `original_kind` keeps the source-format kind.
+  - `lossy` is set when conversion lost information (e.g. emoji reaction sent as a plain Like because the target only supports Like).
+  - `delegated` marks reactions delivered to an external network.
+- **Follow** — directed edge between actors, with the protocol over which it was established.
+- **Notification** — unified per-account inbox (follow, reply, like, reaction, repost, mention).
+- **Delivery** — audit record of every outbound adapter operation (status: delivered, partial, failed, refused).
+
+## 5. Interoperability Layer
+
+Implemented in `server/interop`:
+
+| Component | Responsibility |
+| --- | --- |
+| **Identity Resolver** | Parses identifiers (`@user@host`, `urn:knotia:…`, `npub1…`, `did:…`, URLs) into protocol + identifier + instance; fetches remote profiles via adapters. |
+| **Object Mapper** | Converts remote objects to the common model; preserves canonical/source identifiers, timestamps, signature reference and raw payload; builds external refs for outbound operations. |
+| **Activity Router** | Routes user operations (post, reply, like, react, repost, follow) to local storage or the right adapter, enforcing capability and privacy checks, recording deliveries. |
+| **Capability Manager** | Answers "can this protocol/server do X at visibility V?" from adapter capability declarations. Treats undeclared capabilities as unsupported. |
+| **Delivery Queue** | Planned (v0.2). v0.1 records deliveries synchronously. |
+
+### Capability Model
+
+Each adapter reports a `CapabilitySet`:
+
+- `supports`: map of capability → `full` | `partial` | `unsupported`,
+- `visibilities`: the visibilities the protocol can faithfully represent,
+- `notes`: human-readable limitations shown in the UI/API.
+
+Capabilities include: `fetch_profile`, `fetch_post`, `publish`, `reply`, `follow`, `like`, `emoji_reaction`, `repost`, `quote`, `edit`, `delete`, `search`, `poll`.
+
+Capabilities are **declared per adapter**, not guaranteed per server. A future Capability Registry will cache server-level observations (e.g. a Mastodon instance without EmojiReact support).
+
+## 6. Adapters
+
+Adapters live under `adapters/` and implement `server/adapter.Adapter`.
+
+### ActivityPub (priority 1)
+
+- Target: Mastodon, Pleroma, Misskey, and other fediverse servers.
+- v0.1: identifier resolution, WebFinger discovery, actor/note fetch (read).
+- Planned: HTTP Signatures, inbox delivery, Like/EmojiReact/Announce/Follow/Delete activities.
+
+### Nostr (priority 1)
+
+- Target: relays, public-key identity.
+- v0.1: contract and capability declaration; identifier helpers.
+- Planned: relay pool, event fetch (kinds 0/1/6/7), event signing. External signing is preferred so the server does not have to hold nsec keys.
+
+### AT Protocol (phase 2)
+
+- Target: Bluesky and other PDS/AppView services.
+- v0.1: profile and post fetch via public AppView endpoints.
+- Planned: DID/handle verification, repository record writes, Lexicon-aware mapping.
+
+### Matrix / RSS / Atom (future)
+
+Matrix is a messaging protocol, not an SNS protocol; integration will focus on public rooms, communities and events. RSS/Atom feeds are read-only timeline sources. Both fit behind the same adapter contract.
+
+## 7. KNP — KNOTIA Network Protocol
+
+KNOTIA's own federation protocol. KNP handles:
+
+- instance-to-instance communication,
+- user/profile distribution,
+- post, reply and reaction delivery,
+- follow relationship synchronization,
+- delete/update notifications,
+- server-to-server authentication,
+- retries on delivery failure.
+
+Transport: HTTPS. Payload: JSON. Signatures: standard public-key cryptography. KNP is specified in `specifications/federation/`. It is intentionally separate from external protocol adapters so changes to external protocols do not affect the core.
+
+## 8. Identity & Data Integrity
+
+- Linking requires **proof of ownership**:
+  - ActivityPub: verifiable response from the target account,
+  - Nostr: signature by the account's public key,
+  - AT Protocol: DID / handle verification.
+- KNOTIA verifies the proof before marking a linked identity verified.
+- Imported posts keep original provenance fields; KNOTIA does not rewrite external content.
+- Deletion and editing are propagated where the source protocol permits; limitations are surfaced to users.
+
+## 9. Security & Privacy
+
+- **Visibility is never widened.** Non-representable visibilities are refused.
+- **Private keys are not required to be held by the server.** External signing is the preferred model, especially for Nostr.
+- Secrets (tokens, relay credentials, keys) are not converted or copied across protocols.
+- Delivery failures never fall back to a broader audience.
+
+## 10. Current Implementation Status (v0.1)
+
+Implemented:
+
+- Domain model for accounts, linked identities, posts, reactions, follows, notifications, deliveries.
+- In-memory store with timeline, search, reactions summary, follows, notifications, deliveries.
+- Capability Manager with native KNOTIA capability set and privacy refusal.
+- Identity Resolver identifier parsing and profile fetch via adapters.
+- Object Mapper with provenance preservation and deterministic canonical IDs for remote objects.
+- Activity Router: native posting with fan-out to linked identities, replies (local + cross-protocol), likes, emoji reactions with lossy fallback, reposts, follows, deletion.
+- HTTP API (REST) + CORS + JSON error codes.
+- Adapter contract and registry; adapters for ActivityPub (read), AT Protocol (read), Nostr (contract + helpers).
+- Demo seed flag (`-demo`) simulating a unified timeline.
+
+Not yet implemented (see roadmap): PostgreSQL persistence, authentication/sessions, WebSocket streaming, KNP federation, outbound adapter writes, delivery queue/retries, media upload, moderation.

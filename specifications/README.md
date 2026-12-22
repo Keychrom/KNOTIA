@@ -1,0 +1,31 @@
+# KNOTIA Specifications
+
+Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and the interoperability layer.
+
+## Index
+
+### Core
+- [core/identity.md](core/identity.md) — identifiers, keys, identity model
+- [core/accounts.md](core/accounts.md) — accounts, handles, account linking, migration
+- [core/objects.md](core/objects.md) — posts, provenance, visibility
+- [core/interactions.md](core/interactions.md) — reactions, follows, notifications, deliveries
+
+### Federation
+- [federation/knp-0001.md](federation/knp-0001.md) — KNOTIA Network Protocol overview
+- [federation/authentication.md](federation/authentication.md) — instance and request authentication
+- [federation/delivery.md](federation/delivery.md) — delivery, retries, deletion and updates
+
+### Interoperability
+- [interoperability/adapter-interface.md](interoperability/adapter-interface.md) — adapter contract and capability model
+- [interoperability/activitypub.md](interoperability/activitypub.md) — ActivityPub adapter
+- [interoperability/nostr.md](interoperability/nostr.md) — Nostr adapter
+- [interoperability/atproto.md](interoperability/atproto.md) — AT Protocol adapter
+
+## Versioning
+
+Specifications use `Major.Minor` versions recorded in each document's header.
+
+- **Minor** changes add clarification, optional fields or new capabilities; they must not break existing implementations.
+- **Major** changes may remove fields, change semantics or change wire formats. A new major version is published as a new document (e.g. `knp-0002.md`), and the previous version remains available.
+- Breaking changes must be listed in a `## Changelog` section of the affected document.
+- External protocols evolve independently (e.g. Nostr NIPs are optional; AT Protocol extends via Lexicons). Adapters therefore declare capabilities explicitly instead of assuming protocol-wide support.

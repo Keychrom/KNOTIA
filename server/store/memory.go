@@ -1,0 +1,505 @@
+// Package store provides persistence for the KNOTIA core. v0.1 ships an
+// in-memory implementation behind a concrete type; a PostgreSQL implementation
+// with the same surface is planned for v0.2.
+package store
+
+import (
+	"errors"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/knotia-project/knotia/server/model"
+)
+
+// Errors returned by the store.
+var (
+	ErrNotFound  = errors.New("store: not found")
+	ErrConflict  = errors.New("store: conflict")
+	ErrForbidden = errors.New("store: forbidden")
+)
+
+// Memory is a thread-safe in-memory store.
+type Memory struct {
+	mu            sync.RWMutex
+	accounts      map[string]*model.Account
+	identities    map[string]*model.LinkedIdentity
+	identityOrder []string
+	posts         map[string]*model.Post
+	postOrder     []string
+	reactions     map[string]*model.Reaction
+	reactionOrder []string
+	follows       map[string]*model.Follow
+	followOrder   []string
+	notifications map[string]*model.Notification
+	notifOrder    []string
+	deliveries    []model.Delivery
+}
+
+// NewMemory creates an empty in-memory store.
+func NewMemory() *Memory {
+	return &Memory{
+		accounts:      make(map[string]*model.Account),
+		identities:    make(map[string]*model.LinkedIdentity),
+		posts:         make(map[string]*model.Post),
+		reactions:     make(map[string]*model.Reaction),
+		follows:       make(map[string]*model.Follow),
+		notifications: make(map[string]*model.Notification),
+	}
+}
+
+// ---- Accounts ----
+
+// CreateAccount stores a new account, rejecting duplicate usernames/handles.
+func (m *Memory) CreateAccount(a *model.Account) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, existing := range m.accounts {
+		if strings.EqualFold(existing.Username, a.Username) || strings.EqualFold(existing.Handle, a.Handle) {
+			return ErrConflict
+		}
+	}
+	cp := *a
+	m.accounts[cp.ID] = &cp
+	return nil
+}
+
+// GetAccount returns the account with the given ID.
+func (m *Memory) GetAccount(id string) (*model.Account, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	a, ok := m.accounts[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	cp := *a
+	return &cp, nil
+}
+
+// GetAccountByHandle finds an account by handle (case-insensitive). Handles
+// may be given with or without a leading '@'.
+func (m *Memory) GetAccountByHandle(handle string) (*model.Account, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	h := strings.TrimPrefix(strings.TrimSpace(handle), "@")
+	for _, a := range m.accounts {
+		if strings.EqualFold(strings.TrimPrefix(a.Handle, "@"), h) {
+			cp := *a
+			return &cp, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+// GetAccountByUsername finds an account by username (case-insensitive).
+func (m *Memory) GetAccountByUsername(username string) (*model.Account, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, a := range m.accounts {
+		if strings.EqualFold(a.Username, username) {
+			cp := *a
+			return &cp, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+// ListAccounts returns all accounts ordered by creation time.
+func (m *Memory) ListAccounts() []model.Account {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.Account, 0, len(m.accounts))
+	for _, a := range m.accounts {
+		out = append(out, *a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out
+}
+
+// ---- Linked identities ----
+
+// AddIdentity stores a linked identity. A remote identity may be linked to at
+// most one KNOTIA account.
+func (m *Memory) AddIdentity(li *model.LinkedIdentity) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, existing := range m.identities {
+		if existing.Protocol == li.Protocol && strings.EqualFold(existing.Identifier, li.Identifier) {
+			return ErrConflict
+		}
+	}
+	cp := *li
+	m.identities[cp.ID] = &cp
+	m.identityOrder = append(m.identityOrder, cp.ID)
+	return nil
+}
+
+// ListIdentities returns the linked identities of an account.
+func (m *Memory) ListIdentities(accountID string) []model.LinkedIdentity {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.LinkedIdentity, 0)
+	for _, id := range m.identityOrder {
+		li := m.identities[id]
+		if li != nil && li.AccountID == accountID {
+			out = append(out, *li)
+		}
+	}
+	return out
+}
+
+// VerifyIdentity marks a linked identity as verified with the given proof.
+func (m *Memory) VerifyIdentity(id string, proof model.Proof, at time.Time) (*model.LinkedIdentity, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	li, ok := m.identities[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	li.Proof = proof
+	li.Verified = true
+	t := at
+	li.VerifiedAt = &t
+	cp := *li
+	return &cp, nil
+}
+
+// ---- Posts ----
+
+// CreatePost stores a new post.
+func (m *Memory) CreatePost(p *model.Post) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.posts[p.ID]; exists {
+		return ErrConflict
+	}
+	cp := clonePost(p)
+	m.posts[cp.ID] = cp
+	m.postOrder = append(m.postOrder, cp.ID)
+	return nil
+}
+
+// SavePost replaces an existing post.
+func (m *Memory) SavePost(p *model.Post) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.posts[p.ID]; !exists {
+		return ErrNotFound
+	}
+	m.posts[p.ID] = clonePost(p)
+	return nil
+}
+
+// GetPost returns the post with the given ID (soft-deleted posts included).
+func (m *Memory) GetPost(id string) (*model.Post, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	p, ok := m.posts[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	return clonePost(p), nil
+}
+
+// DeletePost soft-deletes a post owned by accountID.
+func (m *Memory) DeletePost(id, accountID string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.posts[id]
+	if !ok || p.Deleted {
+		return ErrNotFound
+	}
+	if p.Author.LocalAccountID != accountID {
+		return ErrForbidden
+	}
+	t := at
+	p.Deleted = true
+	p.DeletedAt = &t
+	return nil
+}
+
+// ListTimeline returns non-deleted posts newest first. An empty protocol
+// returns all protocols.
+func (m *Memory) ListTimeline(limit int, protocol model.Protocol) []model.Post {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.Post, 0, len(m.postOrder))
+	for _, id := range m.postOrder {
+		p := m.posts[id]
+		if p == nil || p.Deleted {
+			continue
+		}
+		if protocol != "" && p.Source.Protocol != protocol {
+			continue
+		}
+		out = append(out, *clonePost(p))
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+// ListPostsByAuthor returns non-deleted posts by a canonical author ID.
+func (m *Memory) ListPostsByAuthor(authorID string, limit int) []model.Post {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.Post, 0)
+	for _, id := range m.postOrder {
+		p := m.posts[id]
+		if p == nil || p.Deleted || p.Author.ID != authorID {
+			continue
+		}
+		out = append(out, *clonePost(p))
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+// SearchPosts performs a case-insensitive substring search over content,
+// author handle/display name, and tag names.
+func (m *Memory) SearchPosts(query string, limit int) []model.Post {
+	q := strings.ToLower(strings.TrimSpace(query))
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.Post, 0)
+	if q == "" {
+		return out
+	}
+	for _, id := range m.postOrder {
+		p := m.posts[id]
+		if p == nil || p.Deleted {
+			continue
+		}
+		if postMatches(p, q) {
+			out = append(out, *clonePost(p))
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+func postMatches(p *model.Post, q string) bool {
+	if strings.Contains(strings.ToLower(p.Content), q) ||
+		strings.Contains(strings.ToLower(p.Author.Handle), q) ||
+		strings.Contains(strings.ToLower(p.Author.DisplayName), q) {
+		return true
+	}
+	for _, tag := range p.Tags {
+		if strings.Contains(strings.ToLower(tag.Name), q) {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- Reactions ----
+
+// AddReaction stores a reaction. One active reaction per (actor, post, kind,
+// emoji) is kept; adding a duplicate returns the existing record with
+// created=false.
+func (m *Memory) AddReaction(r *model.Reaction) (stored *model.Reaction, created bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, existing := range m.reactions {
+		if existing.PostID == r.PostID && existing.Actor.ID == r.Actor.ID &&
+			existing.Kind == r.Kind && existing.Emoji == r.Emoji {
+			cp := *existing
+			return &cp, false
+		}
+	}
+	cp := *r
+	m.reactions[cp.ID] = &cp
+	m.reactionOrder = append(m.reactionOrder, cp.ID)
+	return &cp, true
+}
+
+// ListReactions returns reactions for a post.
+func (m *Memory) ListReactions(postID string) []model.Reaction {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.Reaction, 0)
+	for _, id := range m.reactionOrder {
+		r := m.reactions[id]
+		if r != nil && r.PostID == postID {
+			out = append(out, *r)
+		}
+	}
+	return out
+}
+
+// SummarizeReactions aggregates reactions for a post.
+func (m *Memory) SummarizeReactions(postID string) model.ReactionSummary {
+	summary := model.ReactionSummary{}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, r := range m.reactions {
+		if r.PostID != postID {
+			continue
+		}
+		switch r.Kind {
+		case model.ReactionKindLike:
+			summary.Likes++
+		case model.ReactionKindRepost:
+			summary.Reposts++
+		case model.ReactionKindEmoji:
+			if summary.Emojis == nil {
+				summary.Emojis = make(map[string]int)
+			}
+			summary.Emojis[r.Emoji]++
+		}
+	}
+	return summary
+}
+
+// ---- Follows ----
+
+// AddFollow stores a follow edge, ignoring duplicates.
+func (m *Memory) AddFollow(f *model.Follow) (stored *model.Follow, created bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, existing := range m.follows {
+		if existing.Follower.ID == f.Follower.ID && existing.Followee.ID == f.Followee.ID {
+			cp := *existing
+			return &cp, false
+		}
+	}
+	cp := *f
+	m.follows[cp.ID] = &cp
+	m.followOrder = append(m.followOrder, cp.ID)
+	return &cp, true
+}
+
+// IsFollowing reports whether followerID follows followeeID.
+func (m *Memory) IsFollowing(followerID, followeeID string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, f := range m.follows {
+		if f.Follower.ID == followerID && f.Followee.ID == followeeID {
+			return true
+		}
+	}
+	return false
+}
+
+// ListFollowing returns follows where actorID is the follower.
+func (m *Memory) ListFollowing(actorID string) []model.Follow {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.Follow, 0)
+	for _, id := range m.followOrder {
+		f := m.follows[id]
+		if f != nil && f.Follower.ID == actorID {
+			out = append(out, *f)
+		}
+	}
+	return out
+}
+
+// ListFollowers returns follows where actorID is the followee.
+func (m *Memory) ListFollowers(actorID string) []model.Follow {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.Follow, 0)
+	for _, id := range m.followOrder {
+		f := m.follows[id]
+		if f != nil && f.Followee.ID == actorID {
+			out = append(out, *f)
+		}
+	}
+	return out
+}
+
+// ---- Notifications ----
+
+// AddNotification stores a notification.
+func (m *Memory) AddNotification(n *model.Notification) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := *n
+	m.notifications[cp.ID] = &cp
+	m.notifOrder = append(m.notifOrder, cp.ID)
+}
+
+// ListNotifications returns notifications for an account, newest first.
+func (m *Memory) ListNotifications(accountID string) []model.Notification {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.Notification, 0)
+	for _, id := range m.notifOrder {
+		n := m.notifications[id]
+		if n != nil && n.AccountID == accountID {
+			out = append(out, *n)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out
+}
+
+// MarkNotificationsRead marks all notifications of an account as read.
+func (m *Memory) MarkNotificationsRead(accountID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, n := range m.notifications {
+		if n.AccountID == accountID {
+			n.Read = true
+		}
+	}
+}
+
+// ---- Deliveries ----
+
+// AddDelivery records an outbound delivery.
+func (m *Memory) AddDelivery(d model.Delivery) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.deliveries = append(m.deliveries, d)
+}
+
+// ListDeliveries returns deliveries, newest first. An empty accountID returns
+// all deliveries.
+func (m *Memory) ListDeliveries(accountID string) []model.Delivery {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.Delivery, 0, len(m.deliveries))
+	for i := len(m.deliveries) - 1; i >= 0; i-- {
+		d := m.deliveries[i]
+		if accountID == "" || d.AccountID == accountID {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func clonePost(p *model.Post) *model.Post {
+	cp := *p
+	if p.Attachments != nil {
+		cp.Attachments = append([]model.Attachment(nil), p.Attachments...)
+	}
+	if p.Tags != nil {
+		cp.Tags = append([]model.Tag(nil), p.Tags...)
+	}
+	if p.Mentions != nil {
+		cp.Mentions = append([]string(nil), p.Mentions...)
+	}
+	if p.Original != nil {
+		cp.Original = append([]byte(nil), p.Original...)
+	}
+	if p.UpdatedAt != nil {
+		t := *p.UpdatedAt
+		cp.UpdatedAt = &t
+	}
+	if p.DeletedAt != nil {
+		t := *p.DeletedAt
+		cp.DeletedAt = &t
+	}
+	return &cp
+}

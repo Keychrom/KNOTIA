@@ -79,7 +79,7 @@ cp .env.example .env
 # Edit .env: set KNOTIA_DOMAIN, KNOTIA_INSTANCE_URL and KNOTIA_CORS_ORIGIN
 # to your public hostname (for example knotia.example.com)
 docker compose up -d --build
-# → http://localhost:8080 (put Cloudflare Tunnel or a reverse proxy in front for HTTPS)
+# → http://localhost:8787 (put Cloudflare Tunnel or a reverse proxy in front for HTTPS)
 ```
 
 See [docs/self-hosting.md](docs/self-hosting.md) for Cloudflare Tunnel / Caddy / Nginx setup, upgrading, backups and federation between two local instances.
@@ -91,9 +91,9 @@ Requirements: Go 1.24+ and Node.js 20+.
 ```bash
 # 1. Run the API server with demo content (simulated federation data)
 go run ./server/cmd/knotia -demo
-# → API on http://127.0.0.1:8080
+# → API on http://127.0.0.1:8787
 
-# 2. Run the web client dev server (proxies /api, /knp, /.well-known to :8080)
+# 2. Run the web client dev server (proxies /api, /knp, /.well-known to :8787)
 cd web
 npm install
 npm run dev
@@ -105,26 +105,26 @@ To serve the web UI directly from the Go binary (single service), build it first
 ```bash
 cd web && npm install && npm run build && cd ..
 go run ./server/cmd/knotia -demo
-# → web UI + API on http://127.0.0.1:8080
+# → web UI + API on http://127.0.0.1:8787
 ```
 
 Useful endpoints:
 
 ```bash
-curl http://127.0.0.1:8080/healthz
-curl http://127.0.0.1:8080/api/v1/capabilities
-curl http://127.0.0.1:8080/api/v1/timeline
+curl http://127.0.0.1:8787/healthz
+curl http://127.0.0.1:8787/api/v1/capabilities
+curl http://127.0.0.1:8787/api/v1/timeline
 
 # KNP (KNOTIA Network Protocol)
-curl http://127.0.0.1:8080/.well-known/knotia
-curl http://127.0.0.1:8080/knp/v1/keys/main
+curl http://127.0.0.1:8787/.well-known/knotia
+curl http://127.0.0.1:8787/knp/v1/keys/main
 ```
 
 ### Configuration
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `KNOTIA_LISTEN_ADDR` | `127.0.0.1:8080` | HTTP listen address |
+| `KNOTIA_LISTEN_ADDR` | `127.0.0.1:8787` | HTTP listen address |
 | `KNOTIA_DOMAIN` | `social.example` | Domain used for local handles (`@user@domain`) |
 | `KNOTIA_INSTANCE_URL` | `http://<listen-addr>` | Public base URL advertised in KNP discovery (set to `https://<domain>` in production) |
 | `KNOTIA_WEB_DIR` | `web/build` if present | Directory of the built web client served by the Go server |
@@ -144,10 +144,12 @@ KNP is KNOTIA's native federation protocol (see [specifications/federation/knp-0
 To federate two local instances, run them on different ports and set `KNOTIA_DOMAIN`, `KNOTIA_LISTEN_ADDR` and `KNOTIA_INSTANCE_URL` for each. Follow a user on another instance with an explicit KNOTIA identifier:
 
 ```bash
-curl -X POST http://127.0.0.1:8081/api/v1/follows \
+curl -X POST http://127.0.0.1:8788/api/v1/follows \
   -H 'Content-Type: application/json' \
-  -d '{"account_id":"<your account id>","target":"knotia:@alice@127.0.0.1:8080"}'
+  -d '{"account_id":"<your account id>","target":"knotia:@alice@127.0.0.1:8787"}'
 ```
+
+> **Choose your domain carefully.** Handles (`@user@domain`), KNP key IDs and ActivityPub actor IDs are all tied to the instance domain. ActivityPub does not allow an actor's domain to change, so decide your permanent domain before you federate — treat a test domain as disposable.
 
 ## Documentation
 

@@ -31,14 +31,14 @@ COPY --from=web /src/web/build /app/web
 USER knotia
 WORKDIR /data
 
-ENV KNOTIA_LISTEN_ADDR=0.0.0.0:8080 \
+ENV KNOTIA_LISTEN_ADDR=0.0.0.0:8787 \
     KNOTIA_WEB_DIR=/app/web \
     KNOTIA_KNP_KEY_FILE=/data/knp-key.json
 
-EXPOSE 8080
+EXPOSE 8787
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD wget -q -O- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || exit 1
+    CMD wget -q -O- http://127.0.0.1:8787/healthz >/dev/null 2>&1 || exit 1
 
 ENTRYPOINT ["knotia"]

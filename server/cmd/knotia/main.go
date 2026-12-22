@@ -29,7 +29,7 @@ func main() {
 	demoFlag := flag.Bool("demo", envOr("KNOTIA_DEMO", "") == "1", "seed simulated demo data")
 	flag.Parse()
 
-	addr := envOr("KNOTIA_LISTEN_ADDR", "127.0.0.1:8080")
+	addr := envOr("KNOTIA_LISTEN_ADDR", "127.0.0.1:8787")
 	domain := envOr("KNOTIA_DOMAIN", "social.example")
 	corsOrigin := envOr("KNOTIA_CORS_ORIGIN", "http://127.0.0.1:5173")
 	instanceURL := strings.TrimRight(envOr("KNOTIA_INSTANCE_URL", defaultInstanceURL(addr)), "/")

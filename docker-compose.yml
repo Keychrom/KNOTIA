@@ -4,21 +4,21 @@ services:
     image: knotia:latest
     restart: unless-stopped
     ports:
-      # Host port mapped to the container's 8080. Put a reverse proxy or
+      # Host port mapped to the container's 8787. Put a reverse proxy or
       # Cloudflare Tunnel in front for HTTPS.
-      - "${KNOTIA_PORT:-8080}:8080"
+      - "${KNOTIA_PORT:-8787}:8787"
     env_file:
       - .env
     environment:
       # Fixed for the container layout; override domain/instance URL in .env.
-      KNOTIA_LISTEN_ADDR: 0.0.0.0:8080
+      KNOTIA_LISTEN_ADDR: 0.0.0.0:8787
       KNOTIA_WEB_DIR: /app/web
       KNOTIA_KNP_KEY_FILE: /data/knp-key.json
     volumes:
       # Persists the KNP instance key (and future state) across restarts.
       - knotia-data:/data
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:8080/healthz"]
+      test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:8787/healthz"]
       interval: 30s
       timeout: 3s
       retries: 3

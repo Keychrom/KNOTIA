@@ -7,7 +7,7 @@ Internet (HTTPS)
    │  knotia.example.com
    ▼
 Cloudflare Tunnel / Caddy / Nginx
-   │  http://127.0.0.1:8080
+   │  http://127.0.0.1:8787
    ▼
 KNOTIA container
    ├── Web UI (SvelteKit static build)
@@ -28,7 +28,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-- コンテナは `0.0.0.0:8080` で待ち受け、ホスト側の `${KNOTIA_PORT:-8080}` に公開されます。
+- コンテナは `0.0.0.0:8787` で待ち受け、ホスト側の `${KNOTIA_PORT:-8787}` に公開されます。
 - `knotia-data` ボリュームに `/data/knp-key.json`（KNP インスタンス鍵）が保存されます。
 - ヘルスチェック: `GET /healthz`。
 - ログ: `docker compose logs -f knotia`。
@@ -46,7 +46,7 @@ tunnel: <TUNNEL_ID>
 credentials-file: /etc/cloudflared/<TUNNEL_ID>.json
 ingress:
   - hostname: knotia.example.com
-    service: http://127.0.0.1:8080
+    service: http://127.0.0.1:8787
   - service: http_status:404
 ```
 
@@ -73,7 +73,7 @@ Caddy の例（自動で HTTPS 証明書を取得します）:
 
 ```
 knotia.example.com {
-    reverse_proxy 127.0.0.1:8080
+    reverse_proxy 127.0.0.1:8787
 }
 ```
 
@@ -88,7 +88,7 @@ server {
     client_max_body_size 8m;
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:8787;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -125,7 +125,7 @@ KNOTIA_KNP_KEY_FILE=var/knp-key.json \
 go run ./server/cmd/knotia -demo
 
 # ターミナル 2: SvelteKit dev server（/api, /knp, /.well-known, /healthz を
-# http://127.0.0.1:8080 にプロキシ）
+# http://127.0.0.1:8787 にプロキシ）
 cd web && npm install && npm run dev
 # → http://127.0.0.1:5173
 ```
@@ -136,75 +136,68 @@ API のポートを変えた場合は `web/vite.config.ts` の `API_TARGET` を�
 
 | 変数 | 既定値 | 説明 |
 | --- | --- | --- |
-| `KNOTIA_LISTEN_ADDR` | `127.0.0.1:8080` | HTTP 待ち受けアドレス（Docker では `0.0.0.0:8080`） |
+| `KNOTIA_LISTEN_ADDR` | `127.0.0.1:8787` | HTTP 待ち受けアドレス（Docker では `0.0.0.0:8787`） |
 | `KNOTIA_DOMAIN` | `social.example` | ローカルハンドルのドメイン（`@user@<domain>`） |
 | `KNOTIA_INSTANCE_URL` | `http://<listen-addr>` | KNP Discovery で広告する公開ベース URL。本番では `https://<domain>` |
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | 許可するブラウザー Origin（`*` で全許可） |
 | `KNOTIA_WEB_DIR` | `web/build`（存在する場合） | 配信する SvelteKit ビルドのディレクトリ |
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 インスタンス鍵ファイル。初回起動時に 0600 で生成 |
 | `KNOTIA_DEMO` | 未設定 | `1` でデモデータを投入（Docker では `.env` に記載） |
-| `KNOTIA_PORT` | `8080` | docker compose のホスト公開ポート（Compose 専用） |
+| `KNOTIA_PORT` | `8787` | docker compose のホスト公開ポート（Compose 専用） |
 
 ## 6. 2 インスタンスをローカルで連携させる
 
 同じマシンで 2 つの KNOTIA インスタンスを起動し、KNP で実際に投稿・フォロー・リアクションを交換できます。ローカル（`127.0.0.1` / `localhost`）宛ては自動的に `http://` で接続します。
 
 ```bash
-# インスタンス A（ポート 8080）
-KNOTIA_LISTEN_ADDR=127.0.0.1:8080 \
-KNOTIA_DOMAIN=127.0.0.1:8080 \
-KNOTIA_INSTANCE_URL=http://127.0.0.1:8080 \
+# インスタンス A（ポート 8787）
+KNOTIA_LISTEN_ADDR=127.0.0.1:8787 \
+KNOTIA_DOMAIN=127.0.0.1:8787 \
+KNOTIA_INSTANCE_URL=http://127.0.0.1:8787 \
 KNOTIA_KNP_KEY_FILE=var/key-a.json \
 go run ./server/cmd/knotia
 
-# インスタンス B（ポート 8081、別ターミナル）
-KNOTIA_LISTEN_ADDR=127.0.0.1:8081 \
-KNOTIA_DOMAIN=127.0.0.1:8081 \
-KNOTIA_INSTANCE_URL=http://127.0.0.1:8081 \
+# インスタンス B（ポート 8788、別ターミナル）
+KNOTIA_LISTEN_ADDR=127.0.0.1:8788 \
+KNOTIA_DOMAIN=127.0.0.1:8788 \
+KNOTIA_INSTANCE_URL=http://127.0.0.1:8788 \
 KNOTIA_KNP_KEY_FILE=var/key-b.json \
 go run ./server/cmd/knotia
 ```
 
 ```bash
 # アカウント作成
-curl -X POST http://127.0.0.1:8080/api/v1/accounts -H 'Content-Type: application/json' \
+curl -X POST http://127.0.0.1:8787/api/v1/accounts -H 'Content-Type: application/json' \
   -d '{"username":"alice","display_name":"Alice"}'
-curl -X POST http://127.0.0.1:8081/api/v1/accounts -H 'Content-Type: application/json' \
+curl -X POST http://127.0.0.1:8788/api/v1/accounts -H 'Content-Type: application/json' \
   -d '{"username":"bob","display_name":"Bob"}'
 
 # B の Bob が A の Alice をフォロー（knotia: プレフィックスで KNP を使う）
-curl -X POST http://127.0.0.1:8081/api/v1/follows -H 'Content-Type: application/json' \
-  -d '{"account_id":"<bob のアカウント ID>","target":"knotia:@alice@127.0.0.1:8080"}'
+curl -X POST http://127.0.0.1:8788/api/v1/follows -H 'Content-Type: application/json' \
+  -d '{"account_id":"<bob のアカウント ID>","target":"knotia:@alice@127.0.0.1:8787"}'
 
 # A の Alice が投稿すると B のタイムラインに届く
-curl -X POST http://127.0.0.1:8080/api/v1/posts -H 'Content-Type: application/json' \
+curl -X POST http://127.0.0.1:8787/api/v1/posts -H 'Content-Type: application/json' \
   -d '{"account_id":"<alice のアカウント ID>","content":"Hello from instance A!"}'
-curl http://127.0.0.1:8081/api/v1/timeline
+curl http://127.0.0.1:8788/api/v1/timeline
 ```
 
-Docker で 2 インスタンス目を立てる場合は、別ポートと別ボリューム・別ドメインを指定します:
-
-```bash
-docker run -d --name knotia-b -p 8081:8080 \
-  -e KNOTIA_DOMAIN=127.0.0.1:8081 \
-  -e KNOTIA_INSTANCE_URL=http://127.0.0.1:8081 \
-  -e KNOTIA_CORS_ORIGIN=http://127.0.0.1:8081 \
-  knotia:latest
-```
+Docker で同じホストに 2 インスタンス目を立てる場合、コンテナ内の `127.0.0.1` はコンテナ自身を指すため、ループバック URL での相互連携には向きません。ローカル連携テストは上記のようにホスト上で Go バイナリを直接起動するのが確実です（Docker 同士で連携させる場合は、同じ Docker ネットワークに入れてサービス名で相互到達させてください）。
 
 ## 7. 運用メモ
 
+- **ドメインは最初に決める:** ハンドル（`@user@domain`）、KNP の keyId（`https://<domain>/knp/v1/keys/main`）、将来の ActivityPub の Actor ID / WebFinger はすべてドメインに紐づきます。ActivityPub では Actor のドメインを後から変更できない（フォロー関係や投稿の参照が壊れる）ため、本番で使うドメインは連合を始める前に確定してください。テスト用ドメインで作ったアカウントや連合関係は、本番ドメインへそのまま移行できません。ドメインを変更した場合は KNP 鍵も作り直し（`KNOTIA_KNP_KEY_FILE` を新しいファイルに）、相手インスタンスからは新しいインスタンスとして見えます。
 - **鍵の管理:** `knp-key.json` はインスタンスの署名鍵です。バックアップし、公開しないでください。再生成すると、他のインスタンスから見た署名検証が一時的に失敗します。
 - **`KNOTIA_INSTANCE_URL` と `KNOTIA_DOMAIN`:** 公開 URL と一致させてください。ずれていると、相手インスタンスからの署名検証や返信の配送先解決に失敗します。
 - **タイム同期:** KNP は HTTP Signature の `Date` を 5 分以内に制限します。サーバーの時計を NTP で同期してください。
 - **認証について:** v0.1 にはまだユーザー認証（パスキー / パスワード）がありません。API は誰でも呼べる状態なので、**公開テスト用として使うか、信頼できるネットワーク内に限定してください**。認証は v0.2 で実装予定です。
-- **ファイアウォール:** 公開するのは前段の HTTPS（443）のみにし、`127.0.0.1:8080` を直接インターネットに晒さないでください。
+- **ファイアウォール:** 公開するのは前段の HTTPS（443）のみにし、`127.0.0.1:8787` を直接インターネットに晒さないでください。
 
 ## 8. トラブルシューティング
 
 | 症状 | 確認すること |
 | --- | --- |
-| `/.well-known/knotia` の `instance` が `http://127.0.0.1:8080` になる | `.env` の `KNOTIA_INSTANCE_URL` が未設定。公開 HTTPS URL を設定して再起動 |
+| `/.well-known/knotia` の `instance` が `http://127.0.0.1:8787` になる | `.env` の `KNOTIA_INSTANCE_URL` が未設定。公開 HTTPS URL を設定して再起動 |
 | Inbox が `401 invalid_signature` | 相手・自分の時計ずれ（5 分超）、`Host` ヘッダーを書き換えるプロキシ、`KNOTIA_INSTANCE_URL` の不一致 |
 | Web UI が真っ白 / API エラー | `KNOTIA_WEB_DIR` のパス、または dev 時は Vite プロキシ先（`API_TARGET`）が正しいか |
 | Docker で鍵が消える | `knotia-data` ボリュームが `/data` にマウントされているか、`KNOTIA_KNP_KEY_FILE=/data/knp-key.json` か |

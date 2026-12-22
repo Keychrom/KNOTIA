@@ -153,7 +153,7 @@ export class KnotiaClient {
 	private readonly headers: Record<string, string>;
 
 	constructor(options: KnotiaClientOptions = {}) {
-		this.baseUrl = (options.baseUrl ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
+		this.baseUrl = (options.baseUrl ?? 'http://127.0.0.1:8787').replace(/\/$/, '');
 		this.headers = { 'Content-Type': 'application/json', ...(options.headers ?? {}) };
 	}
 

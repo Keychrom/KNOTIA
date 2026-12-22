@@ -77,7 +77,7 @@ cp .env.example .env
 # .env を編集: KNOTIA_DOMAIN / KNOTIA_INSTANCE_URL / KNOTIA_CORS_ORIGIN を
 # 公開ホスト名に合わせる（例: knotia.example.com）
 docker compose up -d --build
-# → http://localhost:8080（HTTPS は Cloudflare Tunnel やリバースプロキシで終端）
+# → http://localhost:8787（HTTPS は Cloudflare Tunnel やリバースプロキシで終端）
 ```
 
 Cloudflare Tunnel / Caddy / Nginx の設定、アップグレード、バックアップ、2 インスタンス連携の手順は [docs/self-hosting.md](docs/self-hosting.md) を参照してください。
@@ -89,9 +89,9 @@ Cloudflare Tunnel / Caddy / Nginx の設定、アップグレード、バック�
 ```bash
 # 1. API サーバーをデモデータ付きで起動（シミュレートされた連合データ）
 go run ./server/cmd/knotia -demo
-# → API は http://127.0.0.1:8080
+# → API は http://127.0.0.1:8787
 
-# 2. Web クライアントの dev server を起動（/api, /knp, /.well-known を :8080 にプロキシ）
+# 2. Web クライアントの dev server を起動（/api, /knp, /.well-known を :8787 にプロキシ）
 cd web
 npm install
 npm run dev
@@ -103,26 +103,26 @@ Go バイナリから Web UI も直接配信する（単一サービス）場合
 ```bash
 cd web && npm install && npm run build && cd ..
 go run ./server/cmd/knotia -demo
-# → Web UI + API を http://127.0.0.1:8080 で配信
+# → Web UI + API を http://127.0.0.1:8787 で配信
 ```
 
 主なエンドポイント:
 
 ```bash
-curl http://127.0.0.1:8080/healthz
-curl http://127.0.0.1:8080/api/v1/capabilities
-curl http://127.0.0.1:8080/api/v1/timeline
+curl http://127.0.0.1:8787/healthz
+curl http://127.0.0.1:8787/api/v1/capabilities
+curl http://127.0.0.1:8787/api/v1/timeline
 
 # KNP（KNOTIA Network Protocol）
-curl http://127.0.0.1:8080/.well-known/knotia
-curl http://127.0.0.1:8080/knp/v1/keys/main
+curl http://127.0.0.1:8787/.well-known/knotia
+curl http://127.0.0.1:8787/knp/v1/keys/main
 ```
 
 ### 設定（環境変数）
 
 | 変数 | 既定値 | 説明 |
 | --- | --- | --- |
-| `KNOTIA_LISTEN_ADDR` | `127.0.0.1:8080` | HTTP 待ち受けアドレス |
+| `KNOTIA_LISTEN_ADDR` | `127.0.0.1:8787` | HTTP 待ち受けアドレス |
 | `KNOTIA_DOMAIN` | `social.example` | ローカルハンドルのドメイン（`@user@domain`） |
 | `KNOTIA_INSTANCE_URL` | `http://<listen-addr>` | KNP Discovery で広告する公開ベース URL（本番では `https://<domain>` を指定） |
 | `KNOTIA_WEB_DIR` | `web/build`（存在する場合） | Go サーバーが配信する Web クライアントのビルドディレクトリ |
@@ -142,10 +142,12 @@ KNP は KNOTIA 独自のフェデレーションプロトコルです（[specifi
 2 つのローカルインスタンスを連携させるには、それぞれ別ポート・別 `KNOTIA_DOMAIN` で起動し、`KNOTIA_LISTEN_ADDR` と `KNOTIA_INSTANCE_URL` を設定します。別インスタンスのユーザーをフォローするには `knotia:` プレフィックス付きの識別子を使います:
 
 ```bash
-curl -X POST http://127.0.0.1:8081/api/v1/follows \
+curl -X POST http://127.0.0.1:8788/api/v1/follows \
   -H 'Content-Type: application/json' \
-  -d '{"account_id":"<your account id>","target":"knotia:@alice@127.0.0.1:8080"}'
+  -d '{"account_id":"<your account id>","target":"knotia:@alice@127.0.0.1:8787"}'
 ```
+
+> **ドメインは最初に決める。** ハンドル（`@user@domain`）、KNP の keyId、ActivityPub の Actor ID はすべてインスタンスのドメインに紐づきます。ActivityPub では Actor のドメインを後から変更できないため、本番ドメインは連合を始める前に確定してください。テスト用ドメインは使い捨てとして扱うのが安全です。
 
 ## ドキュメント
 

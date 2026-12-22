@@ -123,6 +123,20 @@ export interface NotificationItem {
 	created_at: string;
 }
 
+export interface FeedInfo {
+	id: string;
+	account_id: string;
+	url: string;
+	title?: string;
+	site_url?: string;
+	protocol: Protocol;
+	last_fetched_at?: string;
+	last_success_at?: string;
+	last_status?: 'ok' | 'error' | string;
+	last_error?: string;
+	created_at: string;
+}
+
 export interface Delivery {
 	id: string;
 	account_id?: string;
@@ -461,6 +475,21 @@ export const api = {
 			tags: { name: string; count: number }[];
 		}>(`/api/v1/search?${query.toString()}`);
 	},
+	feeds: () => request<{ feeds: FeedInfo[]; count: number }>('/api/v1/feeds'),
+	addFeed: (url: string) =>
+		request<{ feed: FeedInfo }>('/api/v1/feeds', {
+			method: 'POST',
+			body: JSON.stringify({ url })
+		}),
+	deleteFeed: (id: string) =>
+		request<void>(`/api/v1/feeds/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	refreshFeed: (id: string) =>
+		request<{ feed: FeedInfo; new_posts: number }>(
+			`/api/v1/feeds/${encodeURIComponent(id)}/refresh`,
+			{ method: 'POST' }
+		),
+	feedItems: (limit = 50) =>
+		request<{ posts: PostView[]; count: number }>(`/api/v1/feeds/items?limit=${limit}`),
 	notifications: () =>
 		request<{ notifications: NotificationItem[]; count: number }>('/api/v1/notifications'),
 	notificationsRead: () =>

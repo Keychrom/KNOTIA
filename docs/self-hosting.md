@@ -73,6 +73,15 @@ KNOTIA アカウントは ActivityPub の Actor としても公開されます�
 - WebFinger: `https://knotia.example.com/.well-known/webfinger?resource=acct:username@knotia.example.com`
 - Actor: `https://knotia.example.com/users/username`（inbox は `/users/username/inbox`）
 
+### RSS / Atom フィード
+
+公開投稿は RSS 2.0 / Atom 1.0 として配信されます（public のみ。unlisted・followers・private は含みません）:
+
+- インスタンス全体: `https://knotia.example.com/feed.xml`（RSS） / `https://knotia.example.com/atom.xml`（Atom）
+- ユーザー別: `https://knotia.example.com/users/username/feed.xml` / `.../atom.xml`
+
+Web UI の「フィード」から任意の RSS / Atom フィードを購読できます。プライベートアドレス宛ての購読は既定でブロックされます（ローカルのフィードを購読する場合のみ `KNOTIA_FEEDS_ALLOW_PRIVATE=1`）。
+
 ## 3. Caddy / Nginx などのリバースプロキシ
 
 Caddy の例（自動で HTTPS 証明書を取得します）:
@@ -150,6 +159,7 @@ API のポートを変えた場合は `web/vite.config.ts` の `API_TARGET` を�
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 インスタンス鍵ファイル。初回起動時に 0600 で生成 |
 | `KNOTIA_STATE_FILE` | `var/state.json` | 永続化スナップショットのパス。空文字で無効化（Docker では `/data/state.json`） |
 | `KNOTIA_MEDIA_DIR` | `var/media` | アップロード画像（アバター・投稿添付）の保存先（Docker では `/data/media`）。バックアップ対象に含める |
+| `KNOTIA_FEEDS_ALLOW_PRIVATE` | 未設定 | `1` でローカル/プライベートネットワークの RSS/Atom フィード購読を許可（既定は SSRF 防止のためブロック） |
 | `KNOTIA_NOSTR_RELAYS` | 既定の公開リレー | Nostr のリレー URL（カンマ区切り）。読み取りと署名済みイベント配信に使用 |
 | `KNOTIA_RPID` | `KNOTIA_DOMAIN` | パスキー（WebAuthn）の RP ID。公開ドメインに合わせる |
 | `KNOTIA_RP_ORIGINS` | `KNOTIA_INSTANCE_URL` | 許可する WebAuthn Origin（カンマ区切り、例: `https://knotia.example.com`） |

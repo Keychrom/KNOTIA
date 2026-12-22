@@ -17,6 +17,7 @@
 		type AuditEntry,
 		type CapabilitySet,
 		type Delivery,
+		type FeedInfo,
 		type NotificationItem,
 		type PasskeyInfo,
 		type PostView,
@@ -43,7 +44,9 @@
 		{ value: 'knotia', label: 'KNOTIA' },
 		{ value: 'activitypub', label: 'ActivityPub' },
 		{ value: 'nostr', label: 'Nostr' },
-		{ value: 'atproto', label: 'AT Protocol' }
+		{ value: 'atproto', label: 'AT Protocol' },
+		{ value: 'rss', label: 'RSS' },
+		{ value: 'atom', label: 'Atom' }
 	];
 	const VISIBILITIES = ['public', 'unlisted', 'followers', 'mentioned', 'private'];
 	const EMOJIS = ['👏', '🔥', '🎉', '❤️', '👍', '😊'];
@@ -88,7 +91,7 @@
 	let authDisplayName = $state('');
 	let authBusy = $state(false);
 
-	let view = $state<'home' | 'notifications' | 'search' | 'profile' | 'settings' | 'admin'>('home');
+	let view = $state<'home' | 'notifications' | 'search' | 'feeds' | 'profile' | 'settings' | 'admin'>('home');
 	let scope = $state<'home' | 'local' | 'global'>('home');
 	let filterProtocol = $state('');
 	let timeline = $state<PostView[]>([]);
@@ -106,6 +109,10 @@
 	let passkeys = $state<PasskeyInfo[]>([]);
 	let passkeysEnabled = $state(false);
 	let passkeyBusy = $state(false);
+	let feeds = $state<FeedInfo[]>([]);
+	let feedPosts = $state<PostView[]>([]);
+	let feedUrl = $state('');
+	let feedBusy = $state(false);
 
 	// Nostr signing material stays in the browser (localStorage) or in a
 	// NIP-07 extension; it is never sent to the KNOTIA server.
@@ -183,11 +190,13 @@
 				? '通知'
 				: view === 'search'
 					? '検索'
-					: view === 'profile'
-						? 'プロフィール'
-						: view === 'admin'
-							? '管理'
-							: '設定'
+					: view === 'feeds'
+						? 'フィード'
+						: view === 'profile'
+							? 'プロフィール'
+							: view === 'admin'
+								? '管理'
+								: '設定'
 	);
 	let displayedNotifications = $derived(notifications.slice(0, 4));
 	let visibleNotifications = $derived(
@@ -925,6 +934,7 @@
 			if (view === 'home') await loadTimeline();
 			if (view === 'profile') await loadProfilePosts();
 			if (view === 'notifications') await loadNotifications();
+			if (view === 'feeds') await loadFeeds();
 			if (view === 'settings') await loadTokens();
 		} catch (e) {
 			error = describeError(e);
@@ -956,6 +966,73 @@
 		profilePosts = res.posts ?? [];
 	}
 
+	async function loadFeeds() {
+		try {
+			const [list, items] = await Promise.all([api.feeds(), api.feedItems(50)]);
+			feeds = list.feeds ?? [];
+			feedPosts = items.posts ?? [];
+		} catch {
+			feeds = [];
+			feedPosts = [];
+		}
+	}
+
+	async function addFeed() {
+		if (!me || feedBusy || !feedUrl.trim()) return;
+		feedBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.addFeed(feedUrl.trim());
+			feedUrl = '';
+			await loadFeeds();
+			await loadTimeline();
+			await loadTrends();
+			notice = `フィードを購読しました: ${res.feed.title || res.feed.url}`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			feedBusy = false;
+		}
+	}
+
+	async function refreshFeed(feed: FeedInfo) {
+		if (feedBusy) return;
+		feedBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.refreshFeed(feed.id);
+			await loadFeeds();
+			if (res.new_posts > 0) {
+				await loadTimeline();
+				await loadTrends();
+			}
+			notice = `${feed.title || feed.url}: ${res.new_posts} 件の新着を取り込みました`;
+		} catch (e) {
+			error = describeError(e);
+			await loadFeeds();
+		} finally {
+			feedBusy = false;
+		}
+	}
+
+	async function deleteFeed(id: string) {
+		if (feedBusy) return;
+		feedBusy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.deleteFeed(id);
+			await loadFeeds();
+			notice = 'フィードを削除しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			feedBusy = false;
+		}
+	}
+
 	async function loadTokens() {
 		try {
 			const res = await api.listTokens();
@@ -965,7 +1042,7 @@
 		}
 	}
 
-	async function switchView(target: 'home' | 'notifications' | 'search' | 'profile' | 'settings' | 'admin') {
+	async function switchView(target: 'home' | 'notifications' | 'search' | 'feeds' | 'profile' | 'settings' | 'admin') {
 		view = target;
 		error = '';
 		notice = '';
@@ -974,6 +1051,8 @@
 				await loadTimeline();
 			} else if (target === 'notifications') {
 				await loadNotifications();
+			} else if (target === 'feeds') {
+				await loadFeeds();
 			} else if (target === 'profile') {
 				await loadProfilePosts();
 				me = await api.me();
@@ -1746,6 +1825,9 @@
 				<button class="nav-item {view === 'search' ? 'active' : ''}" onclick={() => switchView('search')}>
 					<Icon name="search" /><span>検索</span>
 				</button>
+				<button class="nav-item {view === 'feeds' ? 'active' : ''}" onclick={() => switchView('feeds')}>
+					<Icon name="globe" /><span>フィード</span>
+				</button>
 				<button class="nav-item {view === 'profile' ? 'active' : ''}" onclick={() => switchView('profile')}>
 					<Icon name="user" /><span>プロフィール</span>
 				</button>
@@ -1972,6 +2054,62 @@
 						{/if}
 					{:else}
 						<p class="empty">キーワードを入力して検索してください。</p>
+					{/if}
+				</section>
+			{:else if view === 'feeds'}
+				<section class="list-page">
+					<div class="settings-card">
+						<h2><Icon name="globe" size={16} /> RSS / Atom フィード</h2>
+						<p class="muted small">
+							サイトの URL またはフィード URL を入力すると購読できます（RSS 2.0 / Atom 1.0、自動検出対応）。
+							取得した投稿はタイムラインに取り込まれます。
+						</p>
+						<form
+							class="token-form"
+							onsubmit={(e) => {
+								e.preventDefault();
+								void addFeed();
+							}}>
+							<input
+								bind:value={feedUrl}
+								placeholder="https://example.com/feed.xml またはサイト URL"
+								autocomplete="off" />
+							<button class="primary sm" type="submit" disabled={feedBusy || !feedUrl.trim()}>
+								{feedBusy ? '処理中…' : '購読'}
+							</button>
+						</form>
+						{#each feeds as feed (feed.id)}
+							<div class="admin-row">
+								<div class="admin-row-main">
+									<div>
+										<span class="proto-pill proto-{feed.protocol}">{protocolLabel(feed.protocol)}</span>
+										<strong>{feed.title || feed.url}</strong>
+									</div>
+									<div class="muted small">
+										{feed.url} · 最終取得: {feed.last_fetched_at ? timeAgo(feed.last_fetched_at) : '未取得'}
+									</div>
+									{#if feed.last_status === 'error' && feed.last_error}
+										<div class="delivery-reason">↳ {feed.last_error}</div>
+									{/if}
+								</div>
+								<button class="ghost sm" onclick={() => refreshFeed(feed)} disabled={feedBusy}>更新</button>
+								<button class="ghost sm" onclick={() => deleteFeed(feed.id)} disabled={feedBusy}>削除</button>
+							</div>
+						{/each}
+						{#if feeds.length === 0}
+							<p class="muted small">購読中のフィードはまだありません。</p>
+						{/if}
+					</div>
+					<div class="section-bar">
+						<span>最新のフィード投稿</span>
+						<span class="spacer"></span>
+						<span>{feedPosts.length} 件</span>
+					</div>
+					{#each feedPosts as post (post.id)}
+						{@render postCard(post)}
+					{/each}
+					{#if feedPosts.length === 0}
+						<p class="empty">フィードの投稿はまだありません。</p>
 					{/if}
 				</section>
 			{:else if view === 'profile'}
@@ -2519,8 +2657,10 @@
 			</section>
 
 			<div class="right-footer">
-				KNOTIA v0.3 · AGPL-3.0<br />
+				KNOTIA v0.8 · AGPL-3.0<br />
 				<button class="link-btn" onclick={() => switchView('settings')}>設定</button> ·
+				<a class="link-btn" href="/feed.xml">RSS</a> ·
+				<a class="link-btn" href="/atom.xml">Atom</a><br />
 				<span>{apiBaseLabel()}</span>
 			</div>
 		</aside>

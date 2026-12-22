@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/knotia-project/knotia/server/adapter"
+	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/model"
 	"github.com/knotia-project/knotia/server/store"
@@ -65,11 +66,23 @@ type Server struct {
 	loginLimiter    *rateLimiter
 	registerLimiter *rateLimiter
 	mediaDir        string
+	feeds           *feedssvc.Service
+	instanceURL     string
 }
 
 // SetMediaDir sets the directory where uploaded media files are stored.
 func (s *Server) SetMediaDir(dir string) {
 	s.mediaDir = dir
+}
+
+// SetFeeds enables RSS/Atom feed subscriptions and outbound feeds.
+func (s *Server) SetFeeds(service *feedssvc.Service) {
+	s.feeds = service
+}
+
+// SetInstanceURL sets the public base URL used in outbound feed links.
+func (s *Server) SetInstanceURL(instanceURL string) {
+	s.instanceURL = strings.TrimRight(strings.TrimSpace(instanceURL), "/")
 }
 
 // SetNostrPublisher enables client-signed Nostr event broadcasting via
@@ -155,6 +168,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/auth/passkeys/{id}", s.handleDeletePasskey)
 	mux.HandleFunc("DELETE /api/v1/auth/tokens/{id}", s.handleRevokeToken)
 	mux.HandleFunc("GET /api/v1/stream", s.handleStream)
+	mux.HandleFunc("GET /api/v1/feeds", s.handleListFeeds)
+	mux.HandleFunc("POST /api/v1/feeds", s.handleAddFeed)
+	mux.HandleFunc("GET /api/v1/feeds/items", s.handleFeedItems)
+	mux.HandleFunc("DELETE /api/v1/feeds/{id}", s.handleDeleteFeed)
+	mux.HandleFunc("POST /api/v1/feeds/{id}/refresh", s.handleRefreshFeed)
+	mux.HandleFunc("GET /feed.xml", s.handleRSSFeed)
+	mux.HandleFunc("GET /atom.xml", s.handleAtomFeed)
+	mux.HandleFunc("GET /users/{username}/feed.xml", s.handleRSSFeed)
+	mux.HandleFunc("GET /users/{username}/atom.xml", s.handleAtomFeed)
 
 	mux.HandleFunc("GET /api/v1/accounts", s.handleListAccounts)
 	mux.HandleFunc("POST /api/v1/accounts", s.handleRegister)

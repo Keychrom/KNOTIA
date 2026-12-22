@@ -17,11 +17,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/knotia-project/knotia/adapters/activitypub"
 	"github.com/knotia-project/knotia/adapters/atproto"
+	feedsadapter "github.com/knotia-project/knotia/adapters/feeds"
 	"github.com/knotia-project/knotia/adapters/nostr"
 	"github.com/knotia-project/knotia/server/adapter"
 	"github.com/knotia-project/knotia/server/api"
 	"github.com/knotia-project/knotia/server/apub"
 	"github.com/knotia-project/knotia/server/demo"
+	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
 	nostrsync "github.com/knotia-project/knotia/server/nostr"
@@ -85,6 +87,8 @@ func main() {
 		activitypub.New(),
 		nostrAdapter,
 		atprotoAdapter,
+		feedsadapter.NewRSS(),
+		feedsadapter.NewAtom(),
 	)
 	caps := interop.NewCapabilityManager(registry)
 	resolver := interop.NewIdentityResolver(registry, domain)
@@ -105,6 +109,12 @@ func main() {
 	apubService := apub.NewService(st, instanceURL, domain, clock, logger)
 	router.SetActivityPubFederation(apubService)
 
+	// RSS / Atom feed subscriptions (inbound) and outbound feeds.
+	feedService := feedssvc.NewService(st, clock, logger)
+	if envOr("KNOTIA_FEEDS_ALLOW_PRIVATE", "") == "1" {
+		feedService.SetAllowPrivate(true)
+	}
+
 	if *demoFlag {
 		if err := demo.Seed(st, mapper, domain, clock()); err != nil {
 			logger.Error("failed to seed demo data", "err", err)
@@ -119,6 +129,8 @@ func main() {
 	apiServer.SetNostrPublisher(nostrAdapter)
 	apiServer.SetATProtoSessionManager(atprotoAdapter)
 	apiServer.SetMediaDir(mediaDir)
+	apiServer.SetFeeds(feedService)
+	apiServer.SetInstanceURL(instanceURL)
 	rpID := envOr("KNOTIA_RPID", domain)
 	rpOrigins := splitRelays(envOr("KNOTIA_RP_ORIGINS", instanceURL))
 	if err := apiServer.EnablePasskeys(rpID, "KNOTIA", rpOrigins); err != nil {
@@ -145,6 +157,9 @@ func main() {
 
 	// KNP delivery retry worker (dead-letter after exhausted backoff).
 	go knpService.Start(ctx)
+
+	// RSS/Atom feed polling worker.
+	go feedService.Run(ctx)
 
 	saveState := func(saveCtx context.Context) {
 		if pgPool != nil {

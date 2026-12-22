@@ -112,6 +112,18 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [ ] Media storage backends (S3-compatible), video/audio uploads, image dimension probing
 - [ ] Post edit history and edit-window policy
 
+## v0.8 — RSS / Atom feeds (current)
+
+- [x] RSS 2.0 and Atom 1.0 parser (title, link/guid, author, published/updated, categories, enclosures/images, HTML stripped to text)
+- [x] Feed subscriptions: `GET/POST /api/v1/feeds`, `DELETE /api/v1/feeds/{id}`, `POST /api/v1/feeds/{id}/refresh`; site-URL autodiscovery, ETag / Last-Modified conditional GET, per-feed status and error visibility
+- [x] Periodic background refresh (15 minutes) and `GET /api/v1/feeds/items` for ingested posts; entries keep rss/atom provenance and are de-duplicated per feed
+- [x] SSRF guard: only publicly routable hosts by default (dial-time IP check, redirect limit), 2 MiB limit; `KNOTIA_FEEDS_ALLOW_PRIVATE=1` opt-in for local feeds
+- [x] Outbound feeds: `/feed.xml`, `/atom.xml`, `/users/{username}/feed.xml`, `/users/{username}/atom.xml` (public local posts only)
+- [x] Capability matrix entries for RSS and Atom (read-only feed sources)
+- [x] Web UI: Feeds view (subscribe, refresh, delete, status, ingested posts), RSS/Atom timeline filters and footer links
+- [ ] OPML import/export, WebSub/PubSubHubbub push, per-feed filtering and mute rules
+- [ ] Podcast enclosures / audio and video players
+
 ## Later
 
 - [ ] Account migration

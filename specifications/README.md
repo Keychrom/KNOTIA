@@ -20,6 +20,7 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [interoperability/activitypub.md](interoperability/activitypub.md) — ActivityPub adapter
 - [interoperability/nostr.md](interoperability/nostr.md) — Nostr adapter
 - [interoperability/atproto.md](interoperability/atproto.md) — AT Protocol adapter
+- [interoperability/rss-atom.md](interoperability/rss-atom.md) — RSS / Atom feed subscriptions and outbound feeds
 
 ## Versioning
 

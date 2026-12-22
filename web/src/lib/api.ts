@@ -283,6 +283,21 @@ export interface Account {
 	created_at: string;
 	linked_identities: LinkedIdentity[];
 	stats?: { posts: number; following: number; followers: number };
+	is_following?: boolean;
+	follow_id?: string;
+}
+
+export interface FollowInfo {
+	id: string;
+	follower: Author;
+	followee: Author;
+	protocol: Protocol;
+	created_at: string;
+}
+
+export interface ThreadReply {
+	post: PostView;
+	depth: number;
 }
 
 export interface TrendTag {
@@ -585,6 +600,43 @@ export const api = {
 		request<{ posts: PostView[]; count: number }>(
 			`/api/v1/accounts/${encodeURIComponent(idOrHandle)}/posts?limit=${limit}`
 		),
+	thread: (postId: string) =>
+		request<{ ancestors: PostView[]; post: PostView; replies: ThreadReply[]; count: number }>(
+			`/api/v1/posts/${encodeURIComponent(postId)}/thread`
+		),
+	following: () => request<{ following: FollowInfo[]; count: number }>('/api/v1/accounts/me/following'),
+	followers: () => request<{ followers: FollowInfo[]; count: number }>('/api/v1/accounts/me/followers'),
+	unfollow: (followId: string) =>
+		request<void>(`/api/v1/follows/${encodeURIComponent(followId)}`, { method: 'DELETE' }),
+	actorPosts: (params: {
+		protocol?: string;
+		id?: string;
+		handle?: string;
+		local_account_id?: string;
+		limit?: number;
+	}) => {
+		const query = new URLSearchParams();
+		if (params.protocol) query.set('protocol', params.protocol);
+		if (params.id) query.set('id', params.id);
+		if (params.handle) query.set('handle', params.handle);
+		if (params.local_account_id) query.set('local_account_id', params.local_account_id);
+		query.set('limit', String(params.limit ?? 50));
+		return request<{ posts: PostView[]; count: number; is_following?: boolean; follow_id?: string }>(
+			`/api/v1/actors/posts?${query.toString()}`
+		);
+	},
+	remoteProfile: (identifier: string) =>
+		request<{
+			profile: {
+				protocol: Protocol;
+				id: string;
+				handle?: string;
+				display_name?: string;
+				bio?: string;
+				avatar_url?: string;
+				instance?: string;
+			};
+		}>(`/api/v1/remote/profile?identifier=${encodeURIComponent(identifier)}`),
 	trends: (limit = 10) =>
 		request<{ tags: TrendTag[]; count: number }>(`/api/v1/trends?limit=${limit}`),
 	updateProfile: (body: { display_name?: string; bio?: string; avatar_url?: string }) =>

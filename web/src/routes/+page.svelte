@@ -25,9 +25,11 @@
 		type DraftInfo,
 		type FeedbackInfo,
 		type FeedInfo,
+		type FollowInfo,
 		type ListMemberInfo,
 		type MuteInfo,
 		type SavedSearchInfo,
+		type ThreadReply,
 		type UserListInfo,
 		type NotificationItem,
 		type PasskeyInfo,
@@ -124,6 +126,8 @@
 		| 'lists'
 		| 'drafts'
 		| 'feedback'
+		| 'thread'
+		| 'user'
 		| 'profile'
 		| 'settings'
 		| 'admin'
@@ -166,6 +170,59 @@
 	let visibleAnnouncements = $derived(
 		announcements.filter((a) => !dismissedAnnouncementIds.includes(a.id))
 	);
+	let threadPost = $state<PostView | null>(null);
+	let threadAncestors = $state<PostView[]>([]);
+	let threadReplies = $state<ThreadReply[]>([]);
+	let threadLoading = $state(false);
+	let threadReturnView = $state<
+		| 'home'
+		| 'notifications'
+		| 'messages'
+		| 'search'
+		| 'feeds'
+		| 'bookmarks'
+		| 'lists'
+		| 'drafts'
+		| 'feedback'
+		| 'profile'
+		| 'user'
+		| 'updates'
+	>('home');
+	interface UserProfileState {
+		id: string;
+		protocol?: string;
+		username?: string;
+		handle?: string;
+		display_name?: string;
+		bio?: string;
+		avatar_url?: string;
+		instance?: string;
+		local_account_id?: string;
+		stats?: { posts: number; following: number; followers: number };
+		is_following?: boolean;
+		follow_id?: string;
+		is_remote?: boolean;
+	}
+	let userProfile = $state<UserProfileState | null>(null);
+	let userProfilePosts = $state<PostView[]>([]);
+	let userProfileLoading = $state(false);
+	let userProfileReturnView = $state<
+		| 'home'
+		| 'notifications'
+		| 'messages'
+		| 'search'
+		| 'feeds'
+		| 'bookmarks'
+		| 'lists'
+		| 'drafts'
+		| 'feedback'
+		| 'profile'
+		| 'thread'
+		| 'updates'
+	>('home');
+	let followListModal = $state<'following' | 'followers' | null>(null);
+	let followListItems = $state<FollowInfo[]>([]);
+	let followListLoading = $state(false);
 	let dmConversations = $state<DMConversation[]>([]);
 	let dmUnreadCount = $state(0);
 	let activeDMId = $state<string | null>(null);
@@ -206,6 +263,8 @@
 		| 'lists'
 		| 'drafts'
 		| 'feedback'
+		| 'thread'
+		| 'user'
 		| 'profile'
 	>('home');
 	let latestUpdate = $derived(updates[0] ?? null);
@@ -375,7 +434,11 @@
 										? '下書き・予約'
 										: view === 'feedback'
 											? 'フィードバック'
-											: view === 'profile'
+											: view === 'thread'
+												? 'スレッド'
+												: view === 'user'
+													? 'プロフィール'
+													: view === 'profile'
 												? 'プロフィール'
 												: view === 'updates'
 													? '更新履歴'
@@ -1368,6 +1431,13 @@
 		adminFeedback = [];
 		adminAnnouncements = [];
 		announcementFormOpen = false;
+		threadPost = null;
+		threadAncestors = [];
+		threadReplies = [];
+		userProfile = null;
+		userProfilePosts = [];
+		followListModal = null;
+		followListItems = [];
 		mutedAccounts = [];
 		mutedKeywords = [];
 		blockedAccounts = [];
@@ -1441,6 +1511,12 @@
 			await loadAnnouncements();
 			if (view === 'lists' && activeListId) await loadActiveList();
 			if (view === 'feedback') await loadMyFeedback();
+			if (view === 'thread' && threadPost) {
+				const threadRes = await api.thread(threadPost.id);
+				threadPost = threadRes.post;
+				threadAncestors = threadRes.ancestors ?? [];
+				threadReplies = threadRes.replies ?? [];
+			}
 			if (settingsOpen) await loadTokens();
 		} catch (e) {
 			error = describeError(e);
@@ -2297,7 +2373,9 @@
 
 	function handleWindowKeydown(e: KeyboardEvent) {
 		if (e.key !== 'Escape') return;
-		if (listFormOpen) {
+		if (followListModal) {
+			closeFollowList();
+		} else if (listFormOpen) {
 			closeListForm();
 		} else if (listMemberModalAuthor) {
 			closeListMembership();
@@ -3330,6 +3408,250 @@
 		}
 	}
 
+	async function openThread(post: PostView) {
+		if (!me) return;
+		if (view === 'user') {
+			threadReturnView = 'user';
+		} else if (view !== 'thread' && view !== 'settings' && view !== 'admin') {
+			threadReturnView = view;
+		}
+		view = 'thread';
+		settingsOpen = false;
+		adminOpen = false;
+		error = '';
+		notice = '';
+		threadPost = post;
+		threadAncestors = [];
+		threadReplies = [];
+		threadLoading = true;
+		try {
+			const res = await api.thread(post.id);
+			threadPost = res.post;
+			threadAncestors = res.ancestors ?? [];
+			threadReplies = res.replies ?? [];
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			threadLoading = false;
+		}
+	}
+
+	function closeThread() {
+		view = threadReturnView;
+		threadPost = null;
+		threadAncestors = [];
+		threadReplies = [];
+	}
+
+	async function openUserProfile(author: Author) {
+		if (!me) return;
+		if (author.local_account_id && author.local_account_id === me.id) {
+			await switchView('profile');
+			return;
+		}
+		if (view !== 'thread' && view !== 'user' && view !== 'settings' && view !== 'admin') {
+			userProfileReturnView = view;
+		}
+		if (view === 'thread') {
+			userProfileReturnView = threadReturnView === 'user' ? userProfileReturnView : threadReturnView;
+		}
+		view = 'user';
+		settingsOpen = false;
+		adminOpen = false;
+		error = '';
+		notice = '';
+		userProfileLoading = true;
+		userProfilePosts = [];
+		if (author.local_account_id) {
+			userProfile = {
+				id: author.local_account_id,
+				protocol: 'knotia',
+				handle: author.handle,
+				display_name: author.display_name,
+				avatar_url: author.avatar_url,
+				local_account_id: author.local_account_id,
+				is_remote: false
+			};
+			try {
+				const [acct, postsRes] = await Promise.all([
+					api.account(author.local_account_id),
+					api.accountPosts(author.local_account_id, 50)
+				]);
+				userProfile = {
+					id: acct.id,
+					protocol: 'knotia',
+					username: acct.username,
+					handle: acct.handle,
+					display_name: acct.display_name,
+					bio: acct.bio,
+					avatar_url: acct.avatar_url,
+					local_account_id: acct.id,
+					stats: acct.stats,
+					is_following: acct.is_following,
+					follow_id: acct.follow_id,
+					is_remote: false
+				};
+				userProfilePosts = postsRes.posts ?? [];
+			} catch (e) {
+				error = describeError(e);
+			}
+		} else {
+			userProfile = {
+				id: author.id,
+				protocol: author.protocol,
+				handle: author.handle,
+				display_name: author.display_name,
+				avatar_url: author.avatar_url,
+				instance: author.instance,
+				is_remote: true,
+				is_following: false
+			};
+			try {
+				const res = await api.actorPosts({
+					protocol: author.protocol,
+					id: author.id,
+					handle: author.handle,
+					limit: 50
+				});
+				userProfilePosts = res.posts ?? [];
+				if (userProfile) {
+					userProfile = {
+						...userProfile,
+						is_following: !!res.is_following,
+						follow_id: res.follow_id
+					};
+				}
+			} catch (e) {
+				error = describeError(e);
+			}
+			const identifier =
+				author.protocol === 'knotia'
+					? 'knotia:' + (author.handle || author.id)
+					: author.protocol + ':' + (author.handle || author.id);
+			try {
+				const prof = await api.remoteProfile(identifier);
+				if (userProfile && prof.profile) {
+					userProfile = {
+						...userProfile,
+						display_name: prof.profile.display_name || userProfile.display_name,
+						bio: prof.profile.bio || userProfile.bio,
+						avatar_url: prof.profile.avatar_url || userProfile.avatar_url,
+						handle: prof.profile.handle || userProfile.handle
+					};
+				}
+			} catch {
+				// keep the author snapshot from the post
+			}
+		}
+		userProfileLoading = false;
+	}
+
+	function closeUserProfile() {
+		view = userProfileReturnView;
+		userProfile = null;
+		userProfilePosts = [];
+	}
+
+	async function toggleUserFollow() {
+		if (!userProfile || busy) return;
+		busy = true;
+		error = '';
+		notice = '';
+		lastDeliveries = [];
+		try {
+			if (userProfile.is_following && userProfile.follow_id) {
+				await api.unfollow(userProfile.follow_id);
+				userProfile = { ...userProfile, is_following: false, follow_id: undefined };
+				notice = 'フォローを解除しました';
+			} else {
+				const raw = userProfile.handle || userProfile.id;
+				const target =
+					userProfile.protocol === 'knotia' &&
+					!userProfile.local_account_id &&
+					!raw.startsWith('knotia:')
+						? 'knotia:' + raw
+						: raw;
+				const res = await api.follow(target);
+				const follow = res.follow as { id?: string } | undefined;
+				userProfile = { ...userProfile, is_following: true, follow_id: follow?.id };
+				if (res.delivery) lastDeliveries = [res.delivery];
+				notice = 'フォローしました';
+			}
+			await refreshMe();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function startDMWithUser() {
+		if (!userProfile?.local_account_id || busy) return;
+		busy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.createDMConversation([userProfile.local_account_id]);
+			await loadDMConversations();
+			await openDM(res.conversation);
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function openFollowList(kind: 'following' | 'followers') {
+		followListModal = kind;
+		followListLoading = true;
+		error = '';
+		try {
+			if (kind === 'following') {
+				const res = await api.following();
+				followListItems = res.following ?? [];
+			} else {
+				const res = await api.followers();
+				followListItems = res.followers ?? [];
+			}
+		} catch (e) {
+			error = describeError(e);
+			followListItems = [];
+		} finally {
+			followListLoading = false;
+		}
+	}
+
+	function closeFollowList() {
+		if (busy) return;
+		followListModal = null;
+		followListItems = [];
+	}
+
+	function followSubject(follow: FollowInfo, kind: 'following' | 'followers'): Author {
+		return kind === 'following' ? follow.followee : follow.follower;
+	}
+
+	function followPerson(follow: FollowInfo): Author {
+		return followListModal === 'followers' ? follow.follower : follow.followee;
+	}
+
+	async function unfollowFromList(follow: FollowInfo) {
+		if (busy) return;
+		busy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.unfollow(follow.id);
+			followListItems = followListItems.filter((item) => item.id !== follow.id);
+			notice = 'フォローを解除しました';
+			await refreshMe();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function createPost() {
 		if (!me || busy || composerUploading) return;
 		const content = composerText.trim();
@@ -3437,6 +3759,22 @@
 			replyText = '';
 			await loadTimeline();
 			if (view === 'profile') await loadProfilePosts();
+			if (view === 'thread' && threadPost) {
+				const threadRes = await api.thread(threadPost.id);
+				threadPost = threadRes.post;
+				threadAncestors = threadRes.ancestors ?? [];
+				threadReplies = threadRes.replies ?? [];
+			}
+			if (view === 'user' && userProfile) {
+				const data = await api.actorPosts({
+					protocol: userProfile.protocol,
+					id: userProfile.id,
+					handle: userProfile.handle,
+					local_account_id: userProfile.local_account_id,
+					limit: 50
+				});
+				userProfilePosts = data.posts ?? [];
+			}
 			await refreshMe();
 		} catch (e) {
 			error = describeError(e);
@@ -3690,11 +4028,21 @@
 
 {#snippet postCard(post: PostView)}
 	<article class="post">
-		{@render avatar(post.author, '', post.source.protocol)}
+		<button
+			class="avatar-btn"
+			onclick={() => openUserProfile(post.author)}
+			title="プロフィールを表示"
+			aria-label="プロフィールを表示">
+			{@render avatar(post.author, '', post.source.protocol)}
+		</button>
 		<div class="post-main">
 			<div class="post-head">
 				<div class="post-ident">
-					<strong>{post.author.display_name || post.author.handle || post.author.id}</strong>
+					<button
+						class="link-btn post-author-btn"
+						onclick={() => openUserProfile(post.author)}>
+						{post.author.display_name || post.author.handle || post.author.id}
+					</button>
 					<span class="post-handle">{post.author.handle || ''}</span>
 					{#if post.source.protocol !== 'knotia'}
 						<span class="proto-pill proto-{post.source.protocol}">{protocolLabel(post.source.protocol)}</span>
@@ -3702,7 +4050,9 @@
 						<span class="proto-pill proto-knotia">KNOTIA</span>
 					{/if}
 				</div>
-				<span class="post-time">{timeAgo(post.created_at)}</span>
+				<button class="link-btn post-time" onclick={() => openThread(post)} title="スレッドを表示">
+					{timeAgo(post.created_at)}
+				</button>
 			</div>
 			{#if post.in_reply_to}
 				<div class="reply-hint">返信</div>
@@ -4113,8 +4463,16 @@
 		<main class="center">
 			<header class="center-header">
 				<div class="center-title-row">
-					{#if view === 'updates'}
-						<button class="icon-btn header-back" onclick={closeUpdates} title="戻る" aria-label="戻る">
+					{#if view === 'updates' || view === 'thread' || view === 'user'}
+						<button
+							class="icon-btn header-back"
+							onclick={() => {
+								if (view === 'updates') closeUpdates();
+								else if (view === 'thread') closeThread();
+								else closeUserProfile();
+							}}
+							title="戻る"
+							aria-label="戻る">
 							<Icon name="arrowLeft" size={18} />
 						</button>
 					{/if}
@@ -4423,6 +4781,56 @@
 						<div class="composer-row">
 							<div class="spacer"></div>
 							<button class="ghost sm" onclick={closeListMembership} disabled={listMemberBusy}>閉じる</button>
+						</div>
+					</div>
+				</div>
+			{/if}
+
+			{#if followListModal}
+				<div
+					class="modal-backdrop"
+					role="presentation"
+					onclick={(e) => {
+						if (e.target === e.currentTarget) closeFollowList();
+					}}>
+					<div class="modal-card follow-list-modal" role="dialog" aria-modal="true" aria-label="フォロー一覧">
+						<h2>{followListModal === 'following' ? 'フォロー中' : 'フォロワー'}</h2>
+						{#if followListLoading}
+							<p class="muted small">読み込み中…</p>
+						{/if}
+						{#if !followListLoading && followListItems.length === 0}
+							<p class="muted small">該当するアカウントはいません。</p>
+						{/if}
+						<div class="follow-list-items">
+							{#each followListItems as f (f.id)}
+								<div class="admin-row">
+									{@render avatar(followPerson(f), 'sm', followPerson(f).protocol)}
+									<div class="admin-row-main">
+										<div>
+											<strong>{followPerson(f).display_name || followPerson(f).handle || followPerson(f).id}</strong>
+										</div>
+										<div class="muted small">{followPerson(f).handle || followPerson(f).id}</div>
+									</div>
+									<button
+										class="ghost sm"
+										onclick={() => {
+											const author = followPerson(f);
+											followListModal = null;
+											void openUserProfile(author);
+										}}>
+										プロフィール
+									</button>
+									{#if followListModal === 'following'}
+										<button class="ghost sm" onclick={() => unfollowFromList(f)} disabled={busy}>
+											フォロー解除
+										</button>
+									{/if}
+								</div>
+							{/each}
+						</div>
+						<div class="composer-row">
+							<div class="spacer"></div>
+							<button class="ghost sm" onclick={closeFollowList} disabled={busy}>閉じる</button>
 						</div>
 					</div>
 				</div>
@@ -5167,6 +5575,85 @@
 						<p class="empty">フィードの投稿はまだありません。</p>
 					{/if}
 				</section>
+			{:else if view === 'thread'}
+				<section class="list-page thread-page">
+					{#if threadLoading}
+						<p class="empty">スレッドを読み込み中…</p>
+					{/if}
+					{#if threadPost}
+						{#each threadAncestors as ancestor (ancestor.id)}
+							<div class="thread-ancestor">{@render postCard(ancestor)}</div>
+						{/each}
+						<div class="thread-focus">{@render postCard(threadPost)}</div>
+						<div class="thread-replies">
+							{#each threadReplies as reply (reply.post.id)}
+								<div
+									class="thread-reply"
+									style="margin-left: {Math.min(reply.depth - 1, 4) * 14}px">
+									{@render postCard(reply.post)}
+								</div>
+							{/each}
+							{#if !threadLoading && threadReplies.length === 0}
+								<p class="empty">返信はまだありません。</p>
+							{/if}
+						</div>
+					{:else if !threadLoading}
+						<p class="empty">投稿を読み込めませんでした。</p>
+					{/if}
+				</section>
+			{:else if view === 'user'}
+				<section class="list-page user-profile-page">
+					{#if userProfile}
+						<div class="profile-hero">
+							<div class="profile-cover"></div>
+							<div class="profile-hero-body">
+								{@render avatar({ display_name: userProfile.display_name || userProfile.handle, avatar_url: userProfile.avatar_url }, 'xl', userProfile.protocol)}
+								<div class="profile-hero-name">
+									<h2>{userProfile.display_name || userProfile.handle || userProfile.id}</h2>
+									<span>{userProfile.handle || userProfile.id}</span>
+								</div>
+								<div class="profile-user-actions">
+									{#if userProfile.is_following}
+										<button class="ghost sm" onclick={toggleUserFollow} disabled={busy}>フォロー解除</button>
+									{:else}
+										<button class="primary sm" onclick={toggleUserFollow} disabled={busy}>フォロー</button>
+									{/if}
+									{#if !userProfile.is_remote && userProfile.local_account_id && userProfile.local_account_id !== me.id}
+										<button class="ghost sm" onclick={startDMWithUser} disabled={busy}>メッセージ</button>
+									{/if}
+								</div>
+								{#if userProfile.bio}<p class="bio">{userProfile.bio}</p>{/if}
+								{#if userProfile.stats}
+									<div class="profile-stats">
+										<div><strong>{userProfile.stats.posts}</strong><span>投稿</span></div>
+										<div><strong>{userProfile.stats.following}</strong><span>フォロー中</span></div>
+										<div><strong>{userProfile.stats.followers}</strong><span>フォロワー</span></div>
+									</div>
+								{/if}
+								<div class="profile-badges">
+									<span class="badge proto-{userProfile.protocol || 'knotia'}">
+										{protocolLabel(userProfile.protocol || 'knotia')}
+									</span>
+									{#if userProfile.is_remote}<span class="vis-tag">リモート</span>{/if}
+								</div>
+							</div>
+						</div>
+					{/if}
+					<div class="section-bar">
+						<span>投稿</span>
+						<span class="spacer"></span>
+						<span>{userProfilePosts.length} 件</span>
+					</div>
+					{#if userProfileLoading}
+						<p class="empty">読み込み中…</p>
+					{/if}
+					{#each userProfilePosts as post (post.id)}
+						{@render postCard(post)}
+					{/each}
+					{#if !userProfileLoading && userProfilePosts.length === 0}
+						<p class="empty">まだ投稿がありません。</p>
+					{/if}
+				</section>
 			{:else if view === 'profile'}
 				<section class="profile-hero">
 					<div class="profile-cover"></div>
@@ -5180,8 +5667,12 @@
 						{#if me.bio}<p class="bio">{me.bio}</p>{/if}
 						<div class="profile-stats">
 							<div><strong>{me.stats?.posts ?? 0}</strong><span>投稿</span></div>
-							<div><strong>{me.stats?.following ?? 0}</strong><span>フォロー中</span></div>
-							<div><strong>{me.stats?.followers ?? 0}</strong><span>フォロワー</span></div>
+							<button class="profile-stat-btn" onclick={() => openFollowList('following')}>
+								<strong>{me.stats?.following ?? 0}</strong><span>フォロー中</span>
+							</button>
+							<button class="profile-stat-btn" onclick={() => openFollowList('followers')}>
+								<strong>{me.stats?.followers ?? 0}</strong><span>フォロワー</span>
+							</button>
 						</div>
 						<div class="profile-badges">
 							<span class="badge proto-knotia">KNOTIA</span>

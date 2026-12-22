@@ -202,6 +202,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerSavedSearchRoutes(mux)
 	s.registerFeedbackRoutes(mux)
 	s.registerAnnouncementRoutes(mux)
+	s.registerSocialRoutes(mux)
 	mux.HandleFunc("PATCH /api/v1/feeds/{id}", s.handleUpdateFeed)
 	mux.HandleFunc("GET /api/v1/updates", s.handleListUpdates)
 	mux.HandleFunc("GET /api/v1/updates/{version}", s.handleGetUpdate)
@@ -339,6 +340,8 @@ type accountView struct {
 	*model.Account
 	LinkedIdentities []model.LinkedIdentity `json:"linked_identities"`
 	Stats            accountStats           `json:"stats"`
+	IsFollowing      bool                   `json:"is_following,omitempty"`
+	FollowID         string                 `json:"follow_id,omitempty"`
 }
 
 type pollView struct {
@@ -397,7 +400,14 @@ func (s *Server) handleGetAccount(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.accountView(account))
+	view := s.accountView(account)
+	if viewerID := s.optionalAccountID(r); viewerID != "" && viewerID != account.ID {
+		if follow := s.findFollow(viewerID, model.AuthorFromAccount(account)); follow != nil {
+			view.IsFollowing = true
+			view.FollowID = follow.ID
+		}
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (s *Server) handleListIdentities(w http.ResponseWriter, r *http.Request) {

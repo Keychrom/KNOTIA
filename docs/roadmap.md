@@ -226,13 +226,21 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Per-feed filters: `Feed.include_keywords`, `Feed.exclude_keywords`, `Feed.require_media` with `PATCH /api/v1/feeds/{id}` validation; applied in ingestion/WebSub push before post creation; Feeds view inline editor and summary badge
 - [x] Specs (`core/lists.md`, `core/saved-searches.md`, `interoperability/rss-atom.md` §5) and release notes `server/release/releases/0.8.6.json`
 
-## v0.8.7 — Major update: feedback corner, admin announcements & notification read (current)
+## v0.8.7 — Major update: feedback corner, admin announcements & notification read
 
 - [x] Feedback corner: authenticated users submit bug/feature/other feedback (optional subject ≤ 80 chars, message 1–2000 chars, 10/hour per-account rate limit); own submission history shows status and admin reply; API `POST/GET /api/v1/feedback`; persisted (`feedback`)
 - [x] Admin feedback inbox: `GET /api/v1/admin/feedback` (status/category filters, reporter info, open_count/total), `PATCH /api/v1/admin/feedback/{id}` (status open/in_progress/resolved/dismissed, admin reply ≤ 2000 chars); audit `feedback.update`; `feedback_update` notification with `feedback_id` for the submitter; admin overview `feedback_open`; admin console フィードバック tab with filters, inline status select and reply editor
 - [x] Single notification read: `POST /api/v1/notifications/{id}/read` (owner only) and 「既読」 action in the notifications list; `feedback_update` notifications have an 「開く」 action to the feedback view
 - [x] Instance announcements: admin CRUD (`GET/POST /api/v1/admin/announcements`, `PATCH/DELETE /api/v1/admin/announcements/{id}`) with title ≤ 80 chars, body ≤ 1000 chars, active flag and optional expiry; audit entries; active endpoint `GET /api/v1/announcements`; SSE refresh; admin console お知らせ tab; dismissible user banners persisted in `localStorage`
 - [x] Specs (`core/feedback.md`, `core/announcements.md`) and release notes `server/release/releases/0.8.7.json`
+
+## v0.8.8 — Major update: threads, user profiles & follow management (current)
+
+- [x] Thread view: `GET /api/v1/posts/{id}/thread` returns ancestors (oldest first, max 50 hops), focused post, and depth-tagged descendant replies (chronological siblings, max depth 20 / 300 replies); viewer mute/block rules applied, blocked target → `403 blocked`, missing/deleted → `404`; Web UI thread view with back navigation and auto-refresh after replies
+- [x] User profile pages: clicking post avatar/author opens a profile view; local accounts show bio/stats/posts with follow/unfollow and 「メッセージ」; remote actors use author snapshot + best-effort `GET /api/v1/remote/profile` + `GET /api/v1/actors/posts` and follow/unfollow
+- [x] Follow management: `GET /api/v1/accounts/me/following`, `GET /api/v1/accounts/me/followers`, `DELETE /api/v1/follows/{id}` (owner only, records removal in follow change log); account view exposes viewer-specific `is_following` / `follow_id`; own profile stats open following/followers modal with profile navigation and unfollow
+- [x] Actor posts API `GET /api/v1/actors/posts` (protocol/id/handle/local_account_id, mute/block filtering, follow state)
+- [x] Specs (`core/threads.md`, `core/follows.md`) and release notes `server/release/releases/0.8.8.json`
 
 ## Later
 

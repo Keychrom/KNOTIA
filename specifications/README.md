@@ -19,6 +19,8 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [core/saved-searches.md](core/saved-searches.md) — reusable saved search queries
 - [core/feedback.md](core/feedback.md) — feedback corner, admin inbox, statuses/replies and notifications
 - [core/announcements.md](core/announcements.md) — admin-created instance announcements and user banners
+- [core/threads.md](core/threads.md) — conversation threads (ancestors, focused post, nested replies)
+- [core/follows.md](core/follows.md) — follow lists, unfollow, user profile pages and actor post lookup
 
 ### Federation
 - [federation/knp-0001.md](federation/knp-0001.md) — KNOTIA Network Protocol overview

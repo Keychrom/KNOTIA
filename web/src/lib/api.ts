@@ -235,6 +235,11 @@ export const api = {
 			'/api/v1/nostr/events',
 			{ method: 'POST', body: JSON.stringify(event) }
 		),
+	createATProtoSession: (identifier: string, appPassword: string) =>
+		request<{ did: string; handle: string; pds: string }>('/api/v1/atproto/session', {
+			method: 'POST',
+			body: JSON.stringify({ identifier, app_password: appPassword })
+		}),
 
 	// ---- Timeline & posts ----
 	timeline: (scope?: string, protocol?: string) => {

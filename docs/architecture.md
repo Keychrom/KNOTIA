@@ -179,7 +179,8 @@ Adapters live under `adapters/` and implement `server/adapter.Adapter`.
 
 - Target: Bluesky and other PDS/AppView services.
 - Adapter (`adapters/atproto`, v0.5): profile and post fetch via public AppView; `atproto-did` ownership proofs (handle ↔ DID document bidirectional check via PLC directory / `did:web`); PDS sessions from app passwords (`POST /api/v1/atproto/session`, tokens kept in memory and never returned, automatic refresh); repository writes for posts (facets for hashtags, root/parent reply refs, `embed.record` quotes, 300-character limit), likes, reposts, follows and deletes; Lexicon-aware inbound mapping of facets and quote embeds.
-- Planned: full OAuth (DPoP/PKCE) flow, Web UI for linking and session setup, record replacement/editing.
+- Web UI (v0.5): Settings AT Protocol card links an identity (DID/handle verification) and creates an app-password PDS session (tokens stay in server memory).
+- Planned: full OAuth (DPoP/PKCE) flow, record replacement/editing.
 
 ### Matrix / RSS / Atom (future)
 

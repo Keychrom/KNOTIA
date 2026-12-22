@@ -65,7 +65,8 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
 - **PDS sessions:** `POST /api/v1/atproto/session` (authenticated) accepts `{identifier, app_password}`, resolves the PDS from the DID document `#atproto_pds` service, calls `com.atproto.server.createSession`, keeps `accessJwt`/`refreshJwt` in memory only (never returned or persisted), and is accepted only if the resulting DID/handle matches a verified linked AT Protocol identity. A `401` triggers `com.atproto.server.refreshSession` and one retry.
 - **Repository writes:** posts → `app.bsky.feed.post` (`text`, `createdAt`, hashtag `facets`, `reply.root/parent`, `embed.record` quotes, 300-character limit); likes → `app.bsky.feed.like`; reposts → `app.bsky.feed.repost`; follows → `app.bsky.graph.follow`; deletes → `com.atproto.repo.deleteRecord`. Non-public visibilities and emoji reactions are refused.
 - **Inbound mapping:** posts via `app.bsky.feed.getPosts` including `facets` (hashtag/mention) and `embed.record` quote references.
-- **Not yet:** full OAuth (DPoP/PKCE), Web UI for linking/session setup, record replacement/editing.
+- **Web UI (v0.5):** Settings → AT Protocol card lets users link a handle/DID (public bidirectional verification) and create an app-password PDS session. After the session exists, public posts cross-post to Bluesky and replies/likes/reposts on Bluesky posts are written through the PDS.
+- **Not yet:** full OAuth (DPoP/PKCE) flow, record replacement/editing.
 
 ## 6. Limitations
 

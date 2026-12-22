@@ -110,6 +110,10 @@
 	let nip46Busy = $state(false);
 	let bunkerInput = $state('');
 	let bunkerSigner: BunkerSigner | null = null;
+	let atprotoIdentifier = $state('');
+	let atprotoPassword = $state('');
+	let atprotoBusy = $state(false);
+	let atprotoStatus = $state('');
 
 	let composerText = $state('');
 	let composerVisibility = $state('public');
@@ -130,6 +134,7 @@
 
 	let unreadCount = $derived(notifications.filter((n) => !n.read).length);
 	let linkedNostr = $derived(me?.linked_identities.find((li) => li.protocol === 'nostr') ?? null);
+	let linkedAtproto = $derived(me?.linked_identities.find((li) => li.protocol === 'atproto') ?? null);
 	let nostrReady = $derived((nip07Available || nip46Connected || nostrSecretHex !== '') && nostrPubkey !== '');
 	let headerTitle = $derived(
 		view === 'home'
@@ -411,6 +416,53 @@
 			error = describeError(e);
 		} finally {
 			nostrBusy = false;
+		}
+	}
+
+	async function linkAtprotoIdentity() {
+		if (!me || atprotoBusy) return;
+		const identifier = atprotoIdentifier.trim().replace(/^@/, '');
+		if (!identifier) {
+			error = 'ハンドル（例: alice.bsky.social）または DID を入力してください。';
+			return;
+		}
+		atprotoBusy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.linkIdentity(me.id, {
+				protocol: 'atproto',
+				identifier,
+				proof: { method: 'atproto-did' }
+			});
+			me = await api.me();
+			atprotoStatus = 'AT Protocol Identity を検証してリンクしました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			atprotoBusy = false;
+		}
+	}
+
+	async function createAtprotoSession() {
+		if (!me || atprotoBusy) return;
+		const identifier = atprotoIdentifier.trim().replace(/^@/, '') || linkedAtproto?.identifier || '';
+		if (!identifier || !atprotoPassword) {
+			error = 'ハンドル（または DID）とアプリパスワードを入力してください。';
+			return;
+		}
+		atprotoBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.createATProtoSession(identifier, atprotoPassword);
+			atprotoPassword = '';
+			atprotoStatus = `PDS セッションを作成しました: ${res.handle} (${res.pds})`;
+			notice = 'AT Protocol の PDS セッションを作成しました（トークンはサーバーメモリ内のみ）';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			atprotoBusy = false;
 		}
 	}
 
@@ -1466,6 +1518,40 @@
 						<p class="muted small">
 							公開（public）投稿を作成すると、リンク済みの Nostr 鍵で kind 1
 							イベントに署名してリレーへも配信します。
+						</p>
+					</div>
+
+					<div class="settings-card">
+						<h2><Icon name="globe" size={16} /> AT Protocol（Bluesky）</h2>
+						<p class="muted small">
+							ハンドルまたは DID を公開情報（DNS / DID ドキュメント）で双方向検証してリンクします。
+							PDS への書き込みには Bluesky の「アプリパスワード」でセッションを作成してください。
+							トークンはサーバーメモリ内のみに保持され、再起動で消えます（パスワードは保存されません）。
+						</p>
+						{#if linkedAtproto}
+							<p class="small">
+								リンク済み: <strong>{linkedAtproto.display_handle || linkedAtproto.identifier}</strong>
+							</p>
+						{/if}
+						<div class="token-form">
+							<input
+								bind:value={atprotoIdentifier}
+								placeholder="alice.bsky.social または did:plc:…"
+								autocomplete="off" />
+							<button class="primary sm" onclick={linkAtprotoIdentity} disabled={atprotoBusy}>Identity をリンク</button>
+						</div>
+						<div class="token-form">
+							<input
+								type="password"
+								bind:value={atprotoPassword}
+								placeholder="アプリパスワード（xxxx-xxxx-xxxx-xxxx）"
+								autocomplete="off" />
+							<button class="ghost sm" onclick={createAtprotoSession} disabled={atprotoBusy}>PDS セッション作成</button>
+						</div>
+						{#if atprotoStatus}<p class="muted small">{atprotoStatus}</p>{/if}
+						<p class="muted small">
+							セッション作成後は、公開（public）投稿が Bluesky にもクロスポストされ、Bluesky
+							投稿への返信・いいね・リポストも行えます。
 						</p>
 					</div>
 

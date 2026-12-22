@@ -87,7 +87,8 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] Publish posts, replies (root/parent refs), likes, reposts, follows and deletes as repository records (`com.atproto.repo.createRecord` / `deleteRecord`)
 - [x] Lexicon-aware mapping: `facets` (hashtag/mention) both ways, `embed.record` quotes inbound/outbound, 300-character limit, collections `app.bsky.feed.post|like|repost`, `app.bsky.graph.follow`
 - [x] Quote posts / embeds where supported (`embed.record`)
-- [ ] Full OAuth (DPoP/PKCE) flow and Web UI for AT Protocol linking / session setup
+- [x] Web UI for AT Protocol linking, PDS session setup (app password) and status display in Settings
+- [ ] Full OAuth (DPoP/PKCE) flow (app-password PDS sessions are implemented instead)
 
 ## v0.6 — Search, discovery, admin & trust/safety
 

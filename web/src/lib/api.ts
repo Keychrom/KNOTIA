@@ -81,6 +81,12 @@ export interface Account {
 	role?: string;
 	created_at: string;
 	linked_identities: LinkedIdentity[];
+	stats?: { posts: number; following: number; followers: number };
+}
+
+export interface TrendTag {
+	name: string;
+	count: number;
 }
 
 export interface AuthResponse {
@@ -206,12 +212,22 @@ export const api = {
 	accounts: () => request<{ accounts: Account[]; count: number; domain: string }>('/api/v1/accounts'),
 	account: (idOrHandle: string) =>
 		request<Account>(`/api/v1/accounts/${encodeURIComponent(idOrHandle)}`),
+	accountPosts: (idOrHandle: string, limit = 50) =>
+		request<{ posts: PostView[]; count: number }>(
+			`/api/v1/accounts/${encodeURIComponent(idOrHandle)}/posts?limit=${limit}`
+		),
+	trends: (limit = 10) =>
+		request<{ tags: TrendTag[]; count: number }>(`/api/v1/trends?limit=${limit}`),
 
 	// ---- Timeline & posts ----
-	timeline: (protocol?: string) =>
-		request<{ posts: PostView[]; count: number }>(
-			`/api/v1/timeline?limit=50${protocol ? `&protocol=${encodeURIComponent(protocol)}` : ''}`
-		),
+	timeline: (scope?: string, protocol?: string) => {
+		const params = new URLSearchParams({ limit: '50' });
+		if (scope) params.set('scope', scope);
+		if (protocol) params.set('protocol', protocol);
+		return request<{ posts: PostView[]; count: number; scope: string }>(
+			`/api/v1/timeline?${params.toString()}`
+		);
+	},
 	capabilities: () => request<{ capabilities: CapabilitySet[] }>('/api/v1/capabilities'),
 	createPost: (body: { content: string; visibility: string }) =>
 		request<{ post: PostView; deliveries: Delivery[] }>('/api/v1/posts', {

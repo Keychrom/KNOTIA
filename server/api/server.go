@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -111,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/accounts", s.handleListAccounts)
 	mux.HandleFunc("POST /api/v1/accounts", s.handleRegister)
 	mux.HandleFunc("GET /api/v1/accounts/{id}", s.handleGetAccount)
+	mux.HandleFunc("GET /api/v1/accounts/{id}/posts", s.handleAccountPosts)
 	mux.HandleFunc("GET /api/v1/accounts/{id}/identities", s.handleListIdentities)
 	mux.HandleFunc("POST /api/v1/accounts/{id}/identities", s.handleLinkIdentity)
 
@@ -125,6 +127,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /api/v1/follows", s.handleFollow)
 	mux.HandleFunc("GET /api/v1/search", s.handleSearch)
+	mux.HandleFunc("GET /api/v1/trends", s.handleTrends)
 	mux.HandleFunc("GET /api/v1/notifications", s.handleNotifications)
 	mux.HandleFunc("POST /api/v1/notifications/read", s.handleNotificationsRead)
 	mux.HandleFunc("GET /api/v1/deliveries", s.handleDeliveries)
@@ -166,9 +169,16 @@ type errorResponse struct {
 	Error errorDetail `json:"error"`
 }
 
+type accountStats struct {
+	Posts     int `json:"posts"`
+	Following int `json:"following"`
+	Followers int `json:"followers"`
+}
+
 type accountView struct {
 	*model.Account
 	LinkedIdentities []model.LinkedIdentity `json:"linked_identities"`
+	Stats            accountStats           `json:"stats"`
 }
 
 type postView struct {
@@ -307,9 +317,82 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, fmt.Errorf("%w: unknown protocol %q", interop.ErrInvalidInput, protocol))
 		return
 	}
-	posts := s.store.ListTimeline(limit, protocol)
+	scope := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("scope")))
+	var posts []model.Post
+	switch scope {
+	case "home":
+		current, ok := s.requireAccount(w, r)
+		if !ok {
+			return
+		}
+		posts = s.store.ListHomeTimeline(current.ID, limit, protocol)
+	case "local":
+		posts = s.store.ListLocalTimeline(limit, protocol)
+	case "", "global", "federated":
+		posts = s.store.ListTimeline(limit, protocol)
+	default:
+		s.writeError(w, fmt.Errorf("%w: unknown timeline scope %q", interop.ErrInvalidInput, scope))
+		return
+	}
+	views := s.postViews(posts)
+	writeJSON(w, http.StatusOK, map[string]any{"posts": views, "count": len(views), "scope": scope})
+}
+
+func (s *Server) handleAccountPosts(w http.ResponseWriter, r *http.Request) {
+	account, err := s.findAccount(r.PathValue("id"))
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	limit := queryInt(r, "limit", 50, 1, 200)
+	posts := s.store.ListPostsByAuthor(account.ID, limit)
 	views := s.postViews(posts)
 	writeJSON(w, http.StatusOK, map[string]any{"posts": views, "count": len(views)})
+}
+
+type trendTag struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+func (s *Server) handleTrends(w http.ResponseWriter, r *http.Request) {
+	limit := queryInt(r, "limit", 10, 1, 50)
+	posts := s.store.ListTimeline(300, "")
+	counts := make(map[string]int)
+	names := make(map[string]string)
+	for _, p := range posts {
+		for _, tag := range p.Tags {
+			if tag.Type != "" && tag.Type != "hashtag" {
+				continue
+			}
+			name := strings.TrimSpace(tag.Name)
+			if name == "" {
+				continue
+			}
+			if !strings.HasPrefix(name, "#") {
+				name = "#" + name
+			}
+			key := strings.ToLower(name)
+			counts[key]++
+			if _, ok := names[key]; !ok {
+				names[key] = name
+			}
+		}
+	}
+	tags := make([]trendTag, 0, len(counts))
+	for key, count := range counts {
+		tags = append(tags, trendTag{Name: names[key], Count: count})
+	}
+	sort.Slice(tags, func(i, j int) bool {
+		if tags[i].Count != tags[j].Count {
+			return tags[i].Count > tags[j].Count
+		}
+		return tags[i].Name < tags[j].Name
+	})
+	if len(tags) > limit {
+		tags = tags[:limit]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tags": tags, "count": len(tags)})
 }
 
 func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
@@ -619,7 +702,15 @@ func (s *Server) accountView(a *model.Account) accountView {
 	if identities == nil {
 		identities = []model.LinkedIdentity{}
 	}
-	return accountView{Account: a, LinkedIdentities: identities}
+	return accountView{
+		Account:          a,
+		LinkedIdentities: identities,
+		Stats: accountStats{
+			Posts:     len(s.store.ListPostsByAuthor(a.ID, 0)),
+			Following: len(s.store.ListFollowing(a.ID)),
+			Followers: len(s.store.ListFollowers(a.ID)),
+		},
+	}
 }
 
 func (s *Server) findAccount(idOrHandle string) (*model.Account, error) {

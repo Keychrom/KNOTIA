@@ -252,6 +252,64 @@ func (m *Memory) ListTimeline(limit int, protocol model.Protocol) []model.Post {
 	return out
 }
 
+// ListHomeTimeline returns non-deleted posts authored by viewerID or by
+// accounts followed by viewerID, newest first.
+func (m *Memory) ListHomeTimeline(viewerID string, limit int, protocol model.Protocol) []model.Post {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	following := make(map[string]bool)
+	for _, f := range m.follows {
+		if f.Follower.ID == viewerID {
+			following[f.Followee.ID] = true
+		}
+	}
+	out := make([]model.Post, 0)
+	for _, id := range m.postOrder {
+		p := m.posts[id]
+		if p == nil || p.Deleted {
+			continue
+		}
+		if protocol != "" && p.Source.Protocol != protocol {
+			continue
+		}
+		if p.Author.ID != viewerID && p.Author.LocalAccountID != viewerID && !following[p.Author.ID] {
+			continue
+		}
+		out = append(out, *clonePost(p))
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+// ListLocalTimeline returns non-deleted posts authored by local accounts of
+// this instance, newest first.
+func (m *Memory) ListLocalTimeline(limit int, protocol model.Protocol) []model.Post {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.Post, 0)
+	for _, id := range m.postOrder {
+		p := m.posts[id]
+		if p == nil || p.Deleted {
+			continue
+		}
+		if p.Source.Protocol != model.ProtocolKnotia || p.Author.LocalAccountID == "" {
+			continue
+		}
+		if protocol != "" && p.Source.Protocol != protocol {
+			continue
+		}
+		out = append(out, *clonePost(p))
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
 // ListPostsByAuthor returns non-deleted posts by a canonical author ID.
 func (m *Memory) ListPostsByAuthor(authorID string, limit int) []model.Post {
 	m.mu.RLock()

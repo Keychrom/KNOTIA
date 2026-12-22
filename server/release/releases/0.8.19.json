@@ -1,0 +1,29 @@
+{
+  "version": "0.8.19",
+  "released_at": "2026-12-24T06:00:00+09:00",
+  "title": "大幅アップデート: Matrix プロトコル接続（公開ルーム・プロフィール読み取り／タイムライン取り込み）",
+  "summary": "Matrix を新しい接続先プロトコルとして追加しました。管理画面から Matrix ホームサーバーを登録し、公開ルームのディレクトリ・プロフィール・ルームメッセージを取り込んで連合タイムラインに表示できます（読み取り専用）。",
+  "sections": [
+    {
+      "title": "追加",
+      "items": [
+        "Matrix アダプタ（adapters/matrix）: Client-Server API の公開プロフィール（/_matrix/client/v3/profile）、公開ルーム一覧（/_matrix/client/v3/publicRooms）、ルームメッセージ（/_matrix/client/v3/rooms/{roomId}/messages）を読み取ります。mxc:// のアバター・メディア URL はホームサーバーの media download URL に変換します。",
+        "Matrix メッセージマッピング: m.text / m.notice / m.emote / m.image / m.file / m.video / m.audio、返信（m.in_reply_to）、メンション（m.mentions）、メディア添付（mimetype・ファイル名）を KNOTIA 投稿モデルへ変換します。",
+        "Matrix 取り込みサービス（server/matrix）: ホームサーバーの公開ルーム一覧から world_readable / guest_can_join のルームを選び、最近のメッセージを定期取得して重複排除・返信通知・最新 500 件のキャッシュ上限つきで保存します（起動直後 + 90 秒ごと）。",
+        "Matrix のメッセージ読み取りは Matrix アクセストークン（KNOTIA_MATRIX_ACCESS_TOKEN または管理設定の「Matrix アクセストークン」）を使用します。未設定時はホームサーバーが許可していればゲスト登録（/register?kind=guest）を試行します。",
+        "管理画面のリレー設定に「Matrix（Homeserver URL）」を追加しました（既定: https://matrix.org）。インスタンス設定に「既定 Matrix ホームサーバー」と「Matrix アクセストークン」を追加しました。",
+        "タイムラインフィルター・カスタムタブに Matrix を追加しました。",
+        "ユニットテストを追加: Matrix 公開ルーム・プロフィール・メッセージのモックサーバー取り込み、添付・アバター URL 変換、重複排除。"
+      ]
+    },
+    {
+      "title": "制限",
+      "items": [
+        "今回の Matrix 対応は読み取り専用です。Matrix への投稿・ルーム参加・リアクション等の書き込み、E2EE ルームの復号、フル同期（sync）は未対応です。",
+        "ルームメッセージの読み取りには有効なアクセストークン、またはゲスト登録を許可するホームサーバーが必要です。未設定かつゲスト不可の場合はルーム一覧・プロフィールのみ取得できます。",
+        "非公開ルームおよび world_readable / guest_can_join のないルームは取り込み対象外です。",
+        "バージョンを 0.8.19 に更新しました。"
+      ]
+    }
+  ]
+}

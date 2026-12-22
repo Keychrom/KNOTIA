@@ -33,6 +33,9 @@ snapshot.
   - `concrnt`: `http(s)` Concrnt server base URL (trailing slashes trimmed),
     for example `https://ariake.concrnt.net`, used for public reads and
     community timeline ingestion.
+  - `matrix`: `http(s)` Matrix homeserver base URL (trailing slashes trimmed),
+    for example `https://matrix.org`, used for public room/profile/message
+    reads and room ingestion.
 
 ## 2. Admin API
 
@@ -133,9 +136,22 @@ Every change is recorded in the audit log with action `relay.add`,
   immediately; the admin UI links to the protocol documentation at
   https://square.concrnt.net/protocol/.
 
+### 3.5 Matrix
+
+- Enabled entries are Matrix homeserver base URLs used for public profile
+  lookup, `publicRooms` discovery and room message reads.
+- If no Matrix relay records exist, `KNOTIA_MATRIX_HOMESERVER` (or
+  `https://matrix.org`) is used. The access token comes from
+  `KNOTIA_MATRIX_ACCESS_TOKEN` / the admin setting; when absent, the adapter
+  attempts guest registration on each homeserver (providers may disable it).
+- The background Matrix ingestion service reads world-readable / guest-joinable
+  public rooms, ingests recent room messages into the timeline (protocol
+  `matrix`), dedupes and prunes to the newest 500 cached Matrix posts.
+
 Implementation: `server/api/relays.go`, `server/model/relay.go`,
 `server/store/relays.go`, `server/store/retention.go`, `server/apub/relays.go`,
 `server/nostr/service.go`, `server/atproto/service.go`,
-`server/concrnt/service.go`, `adapters/nostr/adapter.go` (`SetRelays`),
-`adapters/atproto/adapter.go` (`SetBaseURLs`), `adapters/concrnt/concrnt.go`
-(`SetBaseURLs`).
+`server/concrnt/service.go`, `server/matrix/service.go`,
+`adapters/nostr/adapter.go` (`SetRelays`), `adapters/atproto/adapter.go`
+(`SetBaseURLs`), `adapters/concrnt/concrnt.go` (`SetBaseURLs`),
+`adapters/matrix/matrix.go` (`SetBaseURLs`, `SetAccessToken`).

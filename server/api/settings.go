@@ -50,6 +50,8 @@ func adminSettingDefs() []settingDef {
 		{Group: "連合・フィード", Key: "nostr_relays", Env: "KNOTIA_NOSTR_RELAYS", Label: "既定 Nostr リレー", Description: "管理画面のリレーに Nostr が未登録のときに使う WebSocket リレー（カンマ区切り）。空欄で組み込み既定値。", Type: "string", Runtime: true},
 		{Group: "連合・フィード", Key: "atproto_jetstream", Env: "KNOTIA_ATPROTO_JETSTREAM", Label: "既定 AT Protocol Jetstream", Description: "ws/wss の AT Protocol リレー未登録時に使う Jetstream エンドポイント。", Type: "string", Runtime: true},
 		{Group: "連合・フィード", Key: "concrnt_servers", Env: "KNOTIA_CONCRNT_SERVERS", Label: "既定 Concrnt サーバー", Description: "管理画面のリレーに Concrnt サーバーが未登録のときに使うサーバー URL（カンマ区切り、例: https://ariake.concrnt.net）。", Type: "string", Runtime: true},
+		{Group: "連合・フィード", Key: "matrix_homeserver", Env: "KNOTIA_MATRIX_HOMESERVER", Label: "既定 Matrix ホームサーバー", Description: "管理画面のリレーに Matrix ホームサーバーが未登録のときに使う URL（既定: https://matrix.org）。", Type: "string", Runtime: true},
+		{Group: "連合・フィード", Key: "matrix_access_token", Env: "KNOTIA_MATRIX_ACCESS_TOKEN", Label: "Matrix アクセストークン", Description: "Matrix の公開ルームメッセージ読み取りに使うアクセストークン。未設定時はゲスト登録を試行します。", Type: "password", Runtime: true},
 		{Group: "連合・フィード", Key: "feeds_allow_private", Env: "KNOTIA_FEEDS_ALLOW_PRIVATE", Label: "プライベートアドレスの RSS/Atom を許可", Description: "有効にするとローカル・プライベート IP のフィード購読を許可します（SSRF 対策のため既定は無効）。", Type: "bool", Runtime: true},
 		{Group: "連合・フィード", Key: "adapter_plugins", Env: "KNOTIA_ADAPTER_PLUGINS", Label: "アダプタプラグイン設定ファイル", Description: "外部 HTTP アダプタプラグインを定義した JSON ファイルのパス。", Type: "string", Runtime: false, Warning: "再起動後に反映されます。"},
 		{Group: "連合・フィード", Key: "demo", Env: "KNOTIA_DEMO", Label: "デモデータを投入", Description: "起動時にシミュレートされたデモデータを投入します（開発用）。", Type: "bool", Runtime: false, Warning: "再起動後に反映されます。"},

@@ -48,7 +48,7 @@ optional `warning`, effective `value`, `default`, and `source`
 | サーバー・アクセス | `listen_addr`, `domain`, `instance_url`, `cors_origin`, `web_dir`, `knp_key_file` | `cors_origin` only |
 | 永続化 | `state_file`, `database_url` | restart |
 | メディア | `media_storage`, `media_dir`, `s3_endpoint`, `s3_bucket`, `s3_access_key`, `s3_secret_key`, `s3_region`, `s3_prefix` | yes |
-| 連合・フィード | `nostr_relays`, `atproto_jetstream`, `concrnt_servers`, `feeds_allow_private`, `adapter_plugins`, `demo` | except `adapter_plugins`, `demo` |
+| 連合・フィード | `nostr_relays`, `atproto_jetstream`, `concrnt_servers`, `matrix_homeserver`, `matrix_access_token`, `feeds_allow_private`, `adapter_plugins`, `demo` | except `adapter_plugins`, `demo` |
 | 認証・投稿 | `rpid`, `rp_origins`, `edit_window` | yes |
 
 Startup-only values take effect on the next process start (the Web UI marks
@@ -58,8 +58,9 @@ them 要再起動). Runtime values take effect immediately:
 - Media values rebuild the active storage backend (`local` or `s3`).
 - `feeds_allow_private` updates the feed service SSRF policy.
 - `edit_window` updates the post edit deadline policy.
-- `nostr_relays` and `atproto_jetstream` update adapter/service defaults and
-  reapply relay hooks.
+- `nostr_relays`, `atproto_jetstream`, `concrnt_servers`, `matrix_homeserver`
+  and `matrix_access_token` update adapter/service defaults and reapply relay
+  hooks.
 - `rpid` / `rp_origins` reconfigure WebAuthn (existing passkeys may stop
   matching if the RP changes).
 

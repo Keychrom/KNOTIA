@@ -333,7 +333,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: adapter accepts valid subkey proof and rejects foreign-owner key reference; Node verification of mnemonic derivation, subkey CKID, recovered signature
 - [x] Release notes `server/release/releases/0.8.17.json`, spec/README updates
 
-## v0.8.18 — Major update: account migration (Move) across local, KNOTIA & ActivityPub (current)
+## v0.8.18 — Major update: account migration (Move) across local, KNOTIA & ActivityPub
 
 - [x] Account model migration state: `moved_to_handle`, `moved_to_account_id`, `moved_to_actor_url`, `moved_at`, `also_known_as`; migration result DTO
 - [x] `POST /api/v1/accounts/me/move` (password-confirmed, audit `account.move`): target local KNOTIA, remote KNOTIA (`knotia:@user@domain`) or ActivityPub (`@user@domain`), rejecting self/already-moved targets
@@ -344,9 +344,19 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: store redirect/dedupe/moved state, migration service local handover + alias + conflict, API move endpoint/password/moved guard/account view
 - [x] Spec (`core/account-migration.md`), READMEs and release notes `server/release/releases/0.8.18.json`
 
+## v0.8.19 — Major update: Matrix protocol (read-only public rooms, profiles & ingestion) (current)
+
+- [x] Matrix adapter (`adapters/matrix`): Client-Server API profile (`/_matrix/client/v3/profile`), public room directory (`/_matrix/client/v3/publicRooms`), room messages (`/_matrix/client/v3/rooms/{roomId}/messages`); `mxc://` avatar/media URL conversion via media download endpoint
+- [x] Message mapping: `m.text` / `m.notice` / `m.emote` / `m.image` / `m.file` / `m.video` / `m.audio`, replies (`m.in_reply_to`), mentions (`m.mentions`), media attachments with mimetype/filename; capabilities are read-only (writes unsupported)
+- [x] Matrix ingestion service (`server/matrix`): startup + 90s polling of world-readable / guest-joinable public rooms per homeserver, dedupe, reply notifications, newest 500 cached Matrix posts; access token or guest-registration fallback
+- [x] Admin relays support `matrix` homeserver URLs; admin instance settings add `matrix_homeserver` and `matrix_access_token` (runtime); fallback to `KNOTIA_MATRIX_HOMESERVER` or `https://matrix.org`
+- [x] Web UI protocol labels, home filter and custom tab views include Matrix; admin relay option 「Matrix（Homeserver URL）」
+- [x] Tests: mock Matrix server ingestion (text + mxc image, profile, dedupe), relay validation; existing invalid-protocol tests updated for Matrix support
+- [x] Spec (`interoperability/matrix.md`, `interoperability/relays.md` §3.5), settings catalogue, READMEs and release notes `server/release/releases/0.8.19.json`
+
 ## Later
 
 - [ ] Additional migration polish (remote ActivityPub alsoKnownAs setup guidance, moving media/DMs)
-- [ ] Matrix integration (public rooms / communities / events)
+- [ ] Matrix writes / room joining / E2EE decryption and full sync
 - [ ] Custom protocol support via external adapter plugins
 - [ ] Third-party clients using the SDK and public API

@@ -78,6 +78,7 @@ type RelayHooks struct {
 	ActivityPub func(relays []model.Relay)
 	ATProto     func(relays []model.Relay)
 	Concrnt     func(relays []model.Relay)
+	Matrix      func(relays []model.Relay)
 }
 
 // Server wires the HTTP API to the store and interoperability layer.

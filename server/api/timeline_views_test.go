@@ -73,7 +73,7 @@ func TestTimelineMultiProtocolAndViews(t *testing.T) {
 	badBodies := []map[string]any{
 		{"name": "", "protocols": []string{"nostr"}},
 		{"name": "x", "protocols": []string{}},
-		{"name": "x", "protocols": []string{"matrix"}},
+		{"name": "x", "protocols": []string{"bogus"}},
 		{"name": "x", "protocols": []string{"nostr", "bogus"}},
 	}
 	for i, body := range badBodies {

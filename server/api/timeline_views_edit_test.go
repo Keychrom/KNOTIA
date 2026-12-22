@@ -54,7 +54,7 @@ func TestTimelineViewEditAndReorder(t *testing.T) {
 		{},
 		{"name": "   "},
 		{"name": "ok", "protocols": []string{}},
-		{"protocols": []string{"matrix"}},
+		{"protocols": []string{"bogus"}},
 	}
 	for i, body := range bad {
 		rec, _ = doJSON(t, h, http.MethodPatch, "/api/v1/timeline/views/"+a, body, aliceToken)

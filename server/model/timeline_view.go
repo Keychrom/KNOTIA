@@ -17,6 +17,6 @@ type TimelineView struct {
 func TimelineViewProtocols() []Protocol {
 	return []Protocol{
 		ProtocolKnotia, ProtocolActivityPub, ProtocolNostr,
-		ProtocolATProto, ProtocolConcrnt, ProtocolRSS, ProtocolAtom,
+		ProtocolATProto, ProtocolConcrnt, ProtocolMatrix, ProtocolRSS, ProtocolAtom,
 	}
 }

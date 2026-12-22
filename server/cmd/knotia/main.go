@@ -20,6 +20,7 @@ import (
 	"github.com/knotia-project/knotia/adapters/atproto"
 	"github.com/knotia-project/knotia/adapters/concrnt"
 	feedsadapter "github.com/knotia-project/knotia/adapters/feeds"
+	"github.com/knotia-project/knotia/adapters/matrix"
 	"github.com/knotia-project/knotia/adapters/nostr"
 	pluginpkg "github.com/knotia-project/knotia/adapters/plugin"
 	"github.com/knotia-project/knotia/server/adapter"
@@ -31,6 +32,7 @@ import (
 	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
+	matrixsync "github.com/knotia-project/knotia/server/matrix"
 	"github.com/knotia-project/knotia/server/migration"
 	"github.com/knotia-project/knotia/server/model"
 	nostrsync "github.com/knotia-project/knotia/server/nostr"
@@ -94,6 +96,8 @@ func main() {
 		"nostr_relays":        envOr("KNOTIA_NOSTR_RELAYS", ""),
 		"atproto_jetstream":   envOr("KNOTIA_ATPROTO_JETSTREAM", atprotosync.DefaultJetstreamEndpoint),
 		"concrnt_servers":     envOr("KNOTIA_CONCRNT_SERVERS", concrnt.DefaultServerURL),
+		"matrix_homeserver":   envOr("KNOTIA_MATRIX_HOMESERVER", matrix.DefaultHomeserver),
+		"matrix_access_token": envOr("KNOTIA_MATRIX_ACCESS_TOKEN", ""),
 		"feeds_allow_private": boolString(envOr("KNOTIA_FEEDS_ALLOW_PRIVATE", "") == "1"),
 		"adapter_plugins":     envOr("KNOTIA_ADAPTER_PLUGINS", ""),
 		"demo":                boolString(*demoFlag),
@@ -169,11 +173,19 @@ func main() {
 	nostrAdapter := nostr.NewWithOptions(splitRelays(cfg("nostr_relays")), nil, clock)
 	atprotoAdapter := atproto.New()
 	concrntAdapter := concrnt.NewWithBases(nil, splitRelays(cfg("concrnt_servers")))
+	matrixHomeservers := splitRelays(cfg("matrix_homeserver"))
+	if len(matrixHomeservers) == 0 {
+		matrixHomeservers = []string{matrix.DefaultHomeserver}
+	}
+	matrixAdapter := matrix.NewWithOptions(nil, matrixHomeservers[0])
+	matrixAdapter.SetBaseURLs(matrixHomeservers)
+	matrixAdapter.SetAccessToken(cfg("matrix_access_token"))
 	adapterList := []adapter.Adapter{
 		activitypub.New(),
 		nostrAdapter,
 		atprotoAdapter,
 		concrntAdapter,
+		matrixAdapter,
 		feedsadapter.NewRSS(),
 		feedsadapter.NewAtom(),
 	}
@@ -254,6 +266,7 @@ func main() {
 	atprotoSync := atprotosync.NewService(st, atprotoAdapter, mapper, clock, logger)
 	atprotoSync.SetDefaultEndpoint(cfg("atproto_jetstream"))
 	concrntSync := concrntsync.NewService(st, concrntAdapter, mapper, clock, logger)
+	matrixSync := matrixsync.NewService(st, matrixAdapter, mapper, clock, logger)
 	relayHooks := api.RelayHooks{
 		Nostr: func(relays []model.Relay) {
 			if len(relays) == 0 {
@@ -314,6 +327,22 @@ func main() {
 			concrntAdapter.SetBaseURLs(servers)
 			concrntSync.SetServers(servers)
 		},
+		Matrix: func(relays []model.Relay) {
+			servers := make([]string, 0, len(relays))
+			if len(relays) == 0 {
+				servers = splitRelays(cfg("matrix_homeserver"))
+				if len(servers) == 0 {
+					servers = []string{matrix.DefaultHomeserver}
+				}
+			} else {
+				for _, r := range relays {
+					if r.Enabled {
+						servers = append(servers, r.URL)
+					}
+				}
+			}
+			matrixAdapter.SetBaseURLs(servers)
+		},
 		ActivityPub: func(relays []model.Relay) {
 			go apubService.SyncRelays(context.Background(), relays)
 		},
@@ -323,6 +352,7 @@ func main() {
 	relayHooks.Nostr(st.ListRelays(model.ProtocolNostr))
 	relayHooks.ATProto(st.ListRelays(model.ProtocolATProto))
 	relayHooks.Concrnt(st.ListRelays(model.ProtocolConcrnt))
+	relayHooks.Matrix(st.ListRelays(model.ProtocolMatrix))
 	go apubService.SyncRelays(context.Background(), st.ListRelays(model.ProtocolActivityPub))
 	rpID := strings.TrimSpace(cfg("rpid"))
 	if rpID == "" {
@@ -372,9 +402,11 @@ func main() {
 			jetstream = atprotosync.DefaultJetstreamEndpoint
 		}
 		atprotoSync.SetDefaultEndpoint(jetstream)
+		matrixAdapter.SetAccessToken(values["matrix_access_token"])
 		relayHooks.Nostr(st.ListRelays(model.ProtocolNostr))
 		relayHooks.ATProto(st.ListRelays(model.ProtocolATProto))
 		relayHooks.Concrnt(st.ListRelays(model.ProtocolConcrnt))
+		relayHooks.Matrix(st.ListRelays(model.ProtocolMatrix))
 		return nil
 	})
 	if webDir != "" {
@@ -400,6 +432,9 @@ func main() {
 
 	// Concrnt public community timeline ingestion.
 	go concrntSync.Run(ctx)
+
+	// Matrix public room message ingestion.
+	go matrixSync.Run(ctx)
 
 	// KNP delivery retry worker (dead-letter after exhausted backoff).
 	go knpService.Start(ctx)

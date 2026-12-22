@@ -58,7 +58,7 @@ func TestAdminRelayManagement(t *testing.T) {
 	}
 
 	badRequests := []map[string]any{
-		{"protocol": "matrix", "url": "https://x.example"},
+		{"protocol": "matrix", "url": "wss://matrix.example"},
 		{"protocol": "nostr", "url": "https://relay.example"},
 		{"protocol": "nostr", "url": ""},
 		{"protocol": "activitypub", "url": "ftp://relay.example/actor"},

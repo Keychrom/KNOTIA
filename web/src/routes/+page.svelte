@@ -75,6 +75,7 @@
 		{ value: 'nostr', label: 'Nostr' },
 		{ value: 'atproto', label: 'AT Protocol' },
 		{ value: 'concrnt', label: 'Concrnt' },
+		{ value: 'matrix', label: 'Matrix' },
 		{ value: 'rss', label: 'RSS' },
 		{ value: 'atom', label: 'Atom' }
 	];
@@ -84,6 +85,7 @@
 		{ value: 'nostr', label: 'Nostr' },
 		{ value: 'atproto', label: 'AT Protocol' },
 		{ value: 'concrnt', label: 'Concrnt' },
+		{ value: 'matrix', label: 'Matrix' },
 		{ value: 'rss', label: 'RSS' },
 		{ value: 'atom', label: 'Atom' }
 	];
@@ -7199,6 +7201,7 @@
 								<strong>ActivityPub</strong>: Mastodon / Misskey 形式のリレー Inbox URL（例: <code>https://relay.example/inbox</code>）。公開投稿のみ送信し、Actor URL を入力した場合は Inbox URL に自動変換します。
 								<strong>AT Protocol</strong>: AppView（http/https）はプロフィール・投稿の読み取り、Jetstream（ws/wss）は公開投稿のリアルタイム受信に使用します（Jetstream 未登録時は公式 Jetstream）。
 								<strong>Concrnt</strong>: 公開コミュニティタイムラインの読み取りに使う Concrnt サーバー URL（例: <code>https://ariake.concrnt.net</code>）。読み取り専用で、プロフィール・投稿・コミュニティを定期取り込みします。仕様: <a href="https://square.concrnt.net/protocol/" target="_blank" rel="noopener">Concrnt Protocol (CIP)</a>。
+								<strong>Matrix</strong>: 公開ルーム一覧・メッセージ読み取りに使う Matrix ホームサーバー URL（例: <code>https://matrix.org</code>）。メッセージ読み取りには設定の Matrix アクセストークン（またはホームサーバーが許可するゲスト登録）を使用します（読み取り専用）。
 							</p>
 							<div class="composer-row" style="align-items: flex-end; flex-wrap: wrap">
 								<label class="vis">
@@ -7208,6 +7211,7 @@
 										<option value="activitypub">ActivityPub（リレー Inbox URL）</option>
 										<option value="atproto">AT Protocol（AppView / Jetstream URL）</option>
 										<option value="concrnt">Concrnt（サーバー URL）</option>
+										<option value="matrix">Matrix（Homeserver URL）</option>
 									</select>
 								</label>
 								<label class="field" style="flex: 1; min-width: 220px; margin: 0">
@@ -7220,7 +7224,9 @@
 												? 'https://relay.example/inbox'
 												: relayProtocol === 'concrnt'
 													? 'https://ariake.concrnt.net'
-													: 'https://public.api.bsky.app'}
+													: relayProtocol === 'matrix'
+														? 'https://matrix.org'
+														: 'https://public.api.bsky.app'}
 										autocomplete="off" />
 								</label>
 								<label class="field" style="min-width: 140px; margin: 0">
@@ -7229,7 +7235,7 @@
 								</label>
 								<button class="primary sm" onclick={addRelay} disabled={adminBusy || !relayUrl.trim()}>追加</button>
 							</div>
-								{#each [{ protocol: 'nostr', label: 'Nostr リレー' }, { protocol: 'activitypub', label: 'ActivityPub リレー' }, { protocol: 'atproto', label: 'AT Protocol リレー / AppView / Jetstream' }, { protocol: 'concrnt', label: 'Concrnt サーバー' }] as group (group.protocol)}
+								{#each [{ protocol: 'nostr', label: 'Nostr リレー' }, { protocol: 'activitypub', label: 'ActivityPub リレー' }, { protocol: 'atproto', label: 'AT Protocol リレー / AppView / Jetstream' }, { protocol: 'concrnt', label: 'Concrnt サーバー' }, { protocol: 'matrix', label: 'Matrix ホームサーバー' }] as group (group.protocol)}
 								<h3 style="margin: 18px 0 6px; font-size: 13px">{group.label}</h3>
 								{#each adminRelays.filter((r) => r.protocol === group.protocol) as relay (relay.id)}
 									<div class="admin-row">

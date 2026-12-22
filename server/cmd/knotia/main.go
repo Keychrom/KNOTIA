@@ -104,7 +104,7 @@ func main() {
 	}
 	knpService := knp.NewService(st, key, domain, instanceURL, clock, logger)
 	knpService.SetKeyFile(keyPath)
-	protocols := make([]string, 0)
+	protocols := []string{"knotia"}
 	for _, p := range registry.Protocols() {
 		protocols = append(protocols, string(p))
 	}

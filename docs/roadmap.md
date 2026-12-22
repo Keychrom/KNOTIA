@@ -133,7 +133,8 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Capability matrix entries for RSS and Atom (read-only feed sources)
 - [x] Web UI: Feeds view (subscribe, refresh, delete, status, ingested posts), RSS/Atom timeline filters and footer links
 - [x] OPML import/export (`GET/POST /api/v1/feeds/opml`, Feeds view buttons) (v0.8.2)
-- [ ] WebSub/PubSubHubbub push, per-feed filtering rules (global account/keyword mutes shipped in v0.8.3)
+- [x] WebSub/PubSubHubbub push: hub/self discovery, subscribe with synchronous verification, callback challenge echo, HMAC-SHA256 signed push ingestion, unsubscribe on delete, persisted subscriptions and Feeds UI status (v0.8.5)
+- [ ] Per-feed filtering rules (global account/keyword mutes shipped in v0.8.3)
 - [x] Podcast enclosures / audio and video players: RSS enclosure, Media RSS content and Atom `link rel="enclosure"` mapped to post attachments (image/audio/video, up to 4) rendered with native players (v0.8.3)
 
 ## v0.9 — Polls, quote posts & video
@@ -201,13 +202,21 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Feed enclosures / podcasts: RSS `<enclosure>`, Media RSS `<media:content>`, Atom `<link rel="enclosure">` mapped to up to 4 attachments (image/audio/video, media type inferred from extension when missing/generic); Web UI renders with existing media players
 - [x] Specs (`core/safety.md`, `interoperability/rss-atom.md`) and release notes `server/release/releases/0.8.3.json`
 
-## v0.8.4 — Major update: direct messages (1:1 & group) (current)
+## v0.8.4 — Major update: direct messages (1:1 & group)
 
 - [x] Local direct messages between accounts on the same instance (not federated, server-side storage; E2EE remains future work): conversations (`direct` unique per pair, `group` up to 20 participants with optional title ≤ 80 chars), messages (≤ 4000 chars, up to 4 http(s)/`/media/{id}` attachments), own-message delete, per-participant read markers and unread counts
 - [x] DM API: `GET/POST /api/v1/dm/conversations`, `GET /api/v1/dm/conversations/{id}`, `GET/POST /api/v1/dm/conversations/{id}/messages` (`limit`/`before`), `POST /api/v1/dm/conversations/{id}/read`, `DELETE /api/v1/dm/messages/{id}`; participants-only access (`404` otherwise), block enforcement (`403 blocked`), validation; persisted in the state snapshot (`conversations`, `direct_messages`, `dm_reads`)
 - [x] DM notifications (`type: direct_message` with `conversation_id`) and SSE refresh topics for conversation list, active thread and unread badges
 - [x] Web UI: メッセージ nav with unread badge, conversation list, thread bubbles with group sender names/attachments/media players, auto-scroll and auto-read, composer (Enter to send, Shift+Enter newline, media upload), new message / group modal, notification 「開く」 action
 - [x] Specs (`core/direct-messages.md`) and release notes `server/release/releases/0.8.4.json`
+
+## v0.8.5 — Major update: drafts, scheduled posts & WebSub (current)
+
+- [x] Drafts and scheduled posts: create/update/delete/publish API (`GET/POST /api/v1/drafts`, `GET/PUT/DELETE /api/v1/drafts/{id}`, `POST /api/v1/drafts/{id}/publish`), content/CW/visibility/attachments (≤ 4)/quote/poll (`expires_in` relative to publish time)/`scheduled_at` (future, ≤ 366 days), `draft`/`scheduled`/`failed` statuses, persisted in the snapshot (`drafts`)
+- [x] Background scheduler: `ProcessDueScheduled` at startup and every 30 seconds; publishes due posts via the normal router (federation deliveries included), creates a `scheduled_post` notification, deletes the draft on success; failures keep the draft with status `failed` + error
+- [x] Web UI: composer 予約日時 input + 下書き保存 / 予約投稿 buttons, draft editing mode, 下書き・予約 nav with count badge and list (status, schedule, preview, edit/delete/publish/publish-now), SSE refresh for drafts
+- [x] WebSub: RSS/Atom hub/self discovery, subscribe (sync verification), callback verification GET with challenge echo, HMAC-SHA256 signed push ingestion (no extra GET), unsubscribe on feed delete, persisted subscription secrets, feed `hub_url`/`websub_active`, Feeds view badge and real-time status
+- [x] Specs (`core/drafts.md`, `interoperability/rss-atom.md` §4) and release notes `server/release/releases/0.8.5.json`
 
 ## Later
 

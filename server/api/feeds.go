@@ -81,6 +81,7 @@ func (s *Server) handleDeleteFeed(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	s.feeds.UnsubscribeWebSub(r.Context(), feed.ID)
 	s.hub.publish("refresh", map[string]any{"topic": "feeds", "feed_id": feed.ID})
 	w.WriteHeader(http.StatusNoContent)
 }

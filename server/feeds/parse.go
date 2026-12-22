@@ -89,6 +89,8 @@ type Parsed struct {
 	Protocol model.Protocol
 	Title    string
 	SiteURL  string
+	HubURL   string // WebSub hub link (rel="hub")
+	FeedURL  string // WebSub self link (rel="self" / Atom self)
 	Items    []Item
 }
 
@@ -98,10 +100,14 @@ type rssDoc struct {
 }
 
 type rssChannel struct {
-	Title       string    `xml:"title"`
-	Link        string    `xml:"link"`
-	Description string    `xml:"description"`
-	Items       []rssItem `xml:"item"`
+	Title string `xml:"title"`
+	// AtomLinks must precede Link: Go's encoding/xml resolves the shared
+	// local name "link" by field order, and the namespaced atom:link elements
+	// would otherwise be swallowed by the plain <link> field.
+	AtomLinks   []atomLink `xml:"http://www.w3.org/2005/Atom link"`
+	Link        string     `xml:"link"`
+	Description string     `xml:"description"`
+	Items       []rssItem  `xml:"item"`
 }
 
 type rssEnclosure struct {
@@ -184,6 +190,7 @@ func Parse(data []byte, baseURL string) (*Parsed, error) {
 			Title:    strings.TrimSpace(rss.Channel.Title),
 			SiteURL:  resolveRef(base, strings.TrimSpace(rss.Channel.Link)),
 		}
+		applyFeedLinks(out, rss.Channel.AtomLinks, base)
 		for _, it := range rss.Channel.Items {
 			item := Item{
 				ID:        strings.TrimSpace(it.GUID),
@@ -235,11 +242,11 @@ func Parse(data []byte, baseURL string) (*Parsed, error) {
 		}
 		for _, l := range atom.Links {
 			rel := strings.ToLower(strings.TrimSpace(l.Rel))
-			if (rel == "alternate" || rel == "") && l.Href != "" {
+			if (rel == "alternate" || rel == "") && l.Href != "" && out.SiteURL == "" {
 				out.SiteURL = resolveRef(base, l.Href)
-				break
 			}
 		}
+		applyFeedLinks(out, atom.Links, base)
 		for _, e := range atom.Entries {
 			item := Item{
 				ID:        strings.TrimSpace(e.ID),
@@ -281,6 +288,24 @@ func Parse(data []byte, baseURL string) (*Parsed, error) {
 		return out, nil
 	}
 	return nil, fmt.Errorf("%w: expected an RSS <rss> or Atom <feed> document", errInvalidFeed)
+}
+
+func applyFeedLinks(out *Parsed, links []atomLink, base *url.URL) {
+	for _, l := range links {
+		if strings.TrimSpace(l.Href) == "" {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(l.Rel)) {
+		case "hub":
+			if out.HubURL == "" {
+				out.HubURL = resolveRef(base, strings.TrimSpace(l.Href))
+			}
+		case "self":
+			if out.FeedURL == "" {
+				out.FeedURL = resolveRef(base, strings.TrimSpace(l.Href))
+			}
+		}
+	}
 }
 
 func rssImage(it rssItem) (string, string) {

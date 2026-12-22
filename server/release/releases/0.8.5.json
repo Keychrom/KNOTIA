@@ -1,0 +1,29 @@
+{
+  "version": "0.8.5",
+  "released_at": "2026-12-24T20:00:00+09:00",
+  "title": "大型アップデート：下書き・予約投稿とWebSubリアルタイム更新",
+  "summary": "投稿の下書き保存と予約投稿（スケジューラによる自動公開・失敗記録・管理画面）、および RSS/Atom フィードの WebSub（PubSubHubbub）購読によるリアルタイム更新に対応しました。",
+  "sections": [
+    {
+      "title": "追加",
+      "items": [
+        "投稿画面に「下書き保存」と「予約投稿」（日時指定）を追加しました。下書き・予約投稿は左ナビの「下書き・予約」から一覧・編集・削除・今すぐ公開ができます（件数バッジ付き）。",
+        "下書き・予約投稿は本文・公開範囲・添付メディア・引用投稿・投票に対応しています。予約投稿の投票期限は公開時点からの期間として計算されます。",
+        "サーバーは起動時と30秒ごとに期限到来した予約投稿を自動公開します。公開に成功すると通知（scheduled_post）が作成され、失敗した場合は status=failed とエラー内容を保持して一覧に残します。",
+        "下書き API: GET/POST /api/v1/drafts, GET/PUT/DELETE /api/v1/drafts/{id}, POST /api/v1/drafts/{id}/publish。下書きは状態スナップショットに永続化されます。",
+        "RSS/Atom の WebSub 購読に対応しました。フィードの atom:link / link rel=\"hub\" と rel=\"self\" を検出し、ハブへ subscribe を送信して同期検証（hub.challenge のエコー）を行います。購読状態はフィード一覧に WebSub バッジ／リアルタイム更新受信中として表示されます。",
+        "WebSub ハブからの署名付き配信（X-Hub-Signature: sha256=… の HMAC-SHA256 検証）を受けると、追加の GET なしでフィード本文を解析して新着投稿を取り込みます。署名が不正な配信は 401 で拒否します。",
+        "フィード削除時にはハブへ unsubscribe を送信し、保存済みの WebSub 購読情報を削除します。WebSub の callback token / secret は API には公開されず、状態スナップショットにのみ保存されます。",
+        "API: GET/POST /api/v1/feeds/websub/callback/{token}（ハブ検証・署名付きプッシュ受信）。フィード API のレスポンスに hub_url / websub_active を追加しました。"
+      ]
+    },
+    {
+      "title": "変更",
+      "items": [
+        "Feeds ビューで WebSub の購読状態（WebSub / WebSub 未確認 / リアルタイム更新受信中）を確認できるようにしました。",
+        "WebSub の検証・プッシュ受信で更新があった場合、SSE でフィードと投稿一覧を自動更新します。",
+        "バージョンを 0.8.5 に更新しました。"
+      ]
+    }
+  ]
+}

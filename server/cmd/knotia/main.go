@@ -129,6 +129,7 @@ func main() {
 
 	// RSS / Atom feed subscriptions (inbound) and outbound feeds.
 	feedService := feedssvc.NewService(st, clock, logger)
+	feedService.SetInstanceURL(instanceURL)
 	if envOr("KNOTIA_FEEDS_ALLOW_PRIVATE", "") == "1" {
 		feedService.SetAllowPrivate(true)
 	}
@@ -249,6 +250,21 @@ func main() {
 			}
 		}()
 	}
+
+	// Publish scheduled posts due at startup and every 30 seconds.
+	apiServer.ProcessDueScheduled(ctx)
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				apiServer.ProcessDueScheduled(ctx)
+			}
+		}
+	}()
 
 	go func() {
 		logger.Info("KNOTIA API listening",

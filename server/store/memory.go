@@ -60,6 +60,10 @@ type Memory struct {
 	conversationOrder []string
 	dmMessages        map[string][]*model.DirectMessage // key: conversation ID, oldest first
 	dmReads           map[string]*model.DMReadState     // key: conversationID|accountID
+	drafts            map[string]*model.Draft
+	draftOrder        []string
+	websubSubs        map[string]*model.WebSubSubscription // key: feed ID
+	websubOrder       []string
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -100,6 +104,8 @@ func NewMemory() *Memory {
 		conversations:    make(map[string]*model.Conversation),
 		dmMessages:       make(map[string][]*model.DirectMessage),
 		dmReads:          make(map[string]*model.DMReadState),
+		drafts:           make(map[string]*model.Draft),
+		websubSubs:       make(map[string]*model.WebSubSubscription),
 		federationMode:   FederationModeOpen,
 		blockedInstances: make(map[string]bool),
 		allowedInstances: make(map[string]bool),

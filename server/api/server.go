@@ -195,6 +195,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
 	s.registerSafetyRoutes(mux)
 	s.registerDMRoutes(mux)
+	s.registerDraftRoutes(mux)
 	mux.HandleFunc("GET /api/v1/updates", s.handleListUpdates)
 	mux.HandleFunc("GET /api/v1/updates/{version}", s.handleGetUpdate)
 
@@ -217,6 +218,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/feeds/items", s.handleFeedItems)
 	mux.HandleFunc("GET /api/v1/feeds/opml", s.handleExportOPML)
 	mux.HandleFunc("POST /api/v1/feeds/opml", s.handleImportOPML)
+	mux.HandleFunc("GET /api/v1/feeds/websub/callback/{token}", s.handleWebSubCallbackVerify)
+	mux.HandleFunc("POST /api/v1/feeds/websub/callback/{token}", s.handleWebSubCallbackPush)
 	mux.HandleFunc("DELETE /api/v1/feeds/{id}", s.handleDeleteFeed)
 	mux.HandleFunc("POST /api/v1/feeds/{id}/refresh", s.handleRefreshFeed)
 	mux.HandleFunc("GET /feed.xml", s.handleRSSFeed)

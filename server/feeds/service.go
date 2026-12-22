@@ -44,6 +44,7 @@ type Service struct {
 	interval     time.Duration
 	mu           sync.Mutex // serializes feed refreshes
 	allowPrivate atomic.Bool
+	instanceURL  atomic.Value // public base URL for WebSub callbacks
 }
 
 // NewService creates a feed service with an SSRF-guarded HTTP client.
@@ -60,6 +61,7 @@ func NewService(st *store.Memory, clock func() time.Time, logger *slog.Logger) *
 		logger:   logger,
 		interval: defaultInterval,
 	}
+	s.instanceURL.Store("")
 	dialer := &net.Dialer{
 		Timeout: 10 * time.Second,
 		Control: func(network, address string, _ syscall.RawConn) error {
@@ -293,6 +295,7 @@ func (s *Service) Add(ctx context.Context, accountID, rawURL string) (*model.Fee
 	if _, err := s.ingest(feed, out.parsed.Items); err != nil {
 		s.logger.Warn("feed ingest failed", "feed", feed.URL, "err", err)
 	}
+	s.syncWebSub(ctx, feed, out.parsed)
 	return feed, nil
 }
 
@@ -335,6 +338,7 @@ func (s *Service) Refresh(ctx context.Context, feed *model.Feed) (int, error) {
 	if err := s.store.SaveFeed(feed); err != nil {
 		return newPosts, err
 	}
+	s.syncWebSub(ctx, feed, out.parsed)
 	return newPosts, ingestErr
 }
 

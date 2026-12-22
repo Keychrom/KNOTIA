@@ -13,36 +13,38 @@ import (
 const snapshotVersion = 1
 
 type snapshot struct {
-	Version        int                       `json:"version"`
-	Accounts       []model.Account           `json:"accounts"`
-	Identities     []model.LinkedIdentity    `json:"identities,omitempty"`
-	Posts          []model.Post              `json:"posts,omitempty"`
-	PostRevisions  []model.PostRevision      `json:"post_revisions,omitempty"`
-	Reactions      []model.Reaction          `json:"reactions,omitempty"`
-	Follows        []model.Follow            `json:"follows,omitempty"`
-	Notifications  []model.Notification      `json:"notifications,omitempty"`
-	Deliveries     []model.Delivery          `json:"deliveries,omitempty"`
-	Reports        []model.Report            `json:"reports,omitempty"`
-	Audit          []model.AuditEntry        `json:"audit,omitempty"`
-	Passkeys       []model.Passkey           `json:"passkeys,omitempty"`
-	Media          []model.Media             `json:"media,omitempty"`
-	Feeds          []model.Feed              `json:"feeds,omitempty"`
-	PollBallots    []model.PollBallot        `json:"poll_ballots,omitempty"`
-	RetryJobs      []model.DeliveryRetry     `json:"retry_jobs,omitempty"`
-	FollowChanges  []model.FollowChange      `json:"follow_changes,omitempty"`
-	Relays         []model.Relay             `json:"relays,omitempty"`
-	TimelineViews  []model.TimelineView      `json:"timeline_views,omitempty"`
-	Mutes          []model.Mute              `json:"mutes,omitempty"`
-	Blocks         []model.Block             `json:"blocks,omitempty"`
-	Bookmarks      []model.Bookmark          `json:"bookmarks,omitempty"`
-	Conversations  []model.Conversation      `json:"conversations,omitempty"`
-	DirectMessages []model.DirectMessage     `json:"direct_messages,omitempty"`
-	DMReads        []model.DMReadState       `json:"dm_reads,omitempty"`
-	Passwords      map[string]string         `json:"passwords,omitempty"`
-	Sessions       map[string]model.Session  `json:"sessions,omitempty"`
-	Tokens         map[string]model.APIToken `json:"tokens,omitempty"`
-	TokenOrder     []string                  `json:"token_order,omitempty"`
-	ActorKeys      map[string]model.ActorKey `json:"actor_keys,omitempty"`
+	Version        int                        `json:"version"`
+	Accounts       []model.Account            `json:"accounts"`
+	Identities     []model.LinkedIdentity     `json:"identities,omitempty"`
+	Posts          []model.Post               `json:"posts,omitempty"`
+	PostRevisions  []model.PostRevision       `json:"post_revisions,omitempty"`
+	Reactions      []model.Reaction           `json:"reactions,omitempty"`
+	Follows        []model.Follow             `json:"follows,omitempty"`
+	Notifications  []model.Notification       `json:"notifications,omitempty"`
+	Deliveries     []model.Delivery           `json:"deliveries,omitempty"`
+	Reports        []model.Report             `json:"reports,omitempty"`
+	Audit          []model.AuditEntry         `json:"audit,omitempty"`
+	Passkeys       []model.Passkey            `json:"passkeys,omitempty"`
+	Media          []model.Media              `json:"media,omitempty"`
+	Feeds          []model.Feed               `json:"feeds,omitempty"`
+	PollBallots    []model.PollBallot         `json:"poll_ballots,omitempty"`
+	RetryJobs      []model.DeliveryRetry      `json:"retry_jobs,omitempty"`
+	FollowChanges  []model.FollowChange       `json:"follow_changes,omitempty"`
+	Relays         []model.Relay              `json:"relays,omitempty"`
+	TimelineViews  []model.TimelineView       `json:"timeline_views,omitempty"`
+	Mutes          []model.Mute               `json:"mutes,omitempty"`
+	Blocks         []model.Block              `json:"blocks,omitempty"`
+	Bookmarks      []model.Bookmark           `json:"bookmarks,omitempty"`
+	Conversations  []model.Conversation       `json:"conversations,omitempty"`
+	DirectMessages []model.DirectMessage      `json:"direct_messages,omitempty"`
+	DMReads        []model.DMReadState        `json:"dm_reads,omitempty"`
+	Drafts         []model.Draft              `json:"drafts,omitempty"`
+	WebSubSubs     []model.WebSubSubscription `json:"websub_subscriptions,omitempty"`
+	Passwords      map[string]string          `json:"passwords,omitempty"`
+	Sessions       map[string]model.Session   `json:"sessions,omitempty"`
+	Tokens         map[string]model.APIToken  `json:"tokens,omitempty"`
+	TokenOrder     []string                   `json:"token_order,omitempty"`
+	ActorKeys      map[string]model.ActorKey  `json:"actor_keys,omitempty"`
 
 	FederationMode   string   `json:"federation_mode,omitempty"`
 	BlockedInstances []string `json:"blocked_instances,omitempty"`
@@ -167,6 +169,16 @@ func (m *Memory) SaveToFile(path string) error {
 	for _, rs := range m.dmReads {
 		if rs != nil {
 			snap.DMReads = append(snap.DMReads, *rs)
+		}
+	}
+	for _, id := range m.draftOrder {
+		if d := m.drafts[id]; d != nil {
+			snap.Drafts = append(snap.Drafts, model.CloneDraft(d))
+		}
+	}
+	for _, id := range m.websubOrder {
+		if sub := m.websubSubs[id]; sub != nil {
+			snap.WebSubSubs = append(snap.WebSubSubs, model.CloneWebSubSubscription(sub))
 		}
 	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
@@ -379,6 +391,20 @@ func (m *Memory) LoadFromFile(path string) error {
 		rs := snap.DMReads[i]
 		cp := rs
 		m.dmReads[rs.ConversationID+"|"+rs.AccountID] = &cp
+	}
+	m.drafts = make(map[string]*model.Draft, len(snap.Drafts))
+	m.draftOrder = m.draftOrder[:0]
+	for i := range snap.Drafts {
+		d := model.CloneDraft(&snap.Drafts[i])
+		m.drafts[d.ID] = &d
+		m.draftOrder = append(m.draftOrder, d.ID)
+	}
+	m.websubSubs = make(map[string]*model.WebSubSubscription, len(snap.WebSubSubs))
+	m.websubOrder = m.websubOrder[:0]
+	for i := range snap.WebSubSubs {
+		sub := model.CloneWebSubSubscription(&snap.WebSubSubs[i])
+		m.websubSubs[sub.FeedID] = &sub
+		m.websubOrder = append(m.websubOrder, sub.FeedID)
 	}
 
 	m.passwords = make(map[string]string, len(snap.Passwords))

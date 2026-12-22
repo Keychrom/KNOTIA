@@ -20,6 +20,7 @@
 		type Delivery,
 		type DirectMessage,
 		type DMConversation,
+		type DraftInfo,
 		type FeedInfo,
 		type MuteInfo,
 		type NotificationItem,
@@ -114,11 +115,17 @@
 		| 'search'
 		| 'feeds'
 		| 'bookmarks'
+		| 'drafts'
 		| 'profile'
 		| 'settings'
 		| 'admin'
 		| 'updates'
 	>('home');
+	let drafts = $state<DraftInfo[]>([]);
+	let draftsLoading = $state(false);
+	let editingDraftId = $state<string | null>(null);
+	let scheduleAt = $state('');
+	let draftBusy = $state(false);
 	let dmConversations = $state<DMConversation[]>([]);
 	let dmUnreadCount = $state(0);
 	let activeDMId = $state<string | null>(null);
@@ -150,7 +157,7 @@
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
-		'home' | 'notifications' | 'messages' | 'search' | 'feeds' | 'bookmarks' | 'profile'
+		'home' | 'notifications' | 'messages' | 'search' | 'feeds' | 'bookmarks' | 'drafts' | 'profile'
 	>('home');
 	let latestUpdate = $derived(updates[0] ?? null);
 	let updateDetail = $derived(
@@ -291,13 +298,15 @@
 							? 'フィード'
 							: view === 'bookmarks'
 								? 'ブックマーク'
-								: view === 'profile'
-									? 'プロフィール'
-									: view === 'updates'
-										? '更新履歴'
-										: view === 'admin'
-											? '管理'
-											: '設定'
+								: view === 'drafts'
+									? '下書き・予約'
+									: view === 'profile'
+										? 'プロフィール'
+										: view === 'updates'
+											? '更新履歴'
+											: view === 'admin'
+												? '管理'
+												: '設定'
 	);
 	let displayedNotifications = $derived(notifications.slice(0, 4));
 	let visibleNotifications = $derived(
@@ -819,7 +828,8 @@
 				loadTimeline(),
 				loadNotifications(),
 				loadTrends(),
-				loadDMConversations()
+				loadDMConversations(),
+				loadDrafts()
 			]);
 			connectStream();
 			applyRouteFromLocation();
@@ -1249,6 +1259,9 @@
 		dmText = '';
 		dmAttachments = [];
 		dmComposeOpen = false;
+		drafts = [];
+		editingDraftId = null;
+		scheduleAt = '';
 		mutedAccounts = [];
 		mutedKeywords = [];
 		blockedAccounts = [];
@@ -1317,6 +1330,7 @@
 			}
 			if (view === 'feeds') await loadFeeds();
 			if (view === 'bookmarks') await loadBookmarks();
+			await loadDrafts();
 			if (settingsOpen) await loadTokens();
 		} catch (e) {
 			error = describeError(e);
@@ -1956,6 +1970,7 @@
 			| 'search'
 			| 'feeds'
 			| 'bookmarks'
+			| 'drafts'
 			| 'profile'
 			| 'settings'
 			| 'admin'
@@ -1989,6 +2004,8 @@
 				await loadFeeds();
 			} else if (target === 'bookmarks') {
 				await loadBookmarks();
+			} else if (target === 'drafts') {
+				await loadDrafts();
 			} else if (target === 'profile') {
 				await loadProfilePosts();
 				me = await api.me();
@@ -2439,12 +2456,197 @@
 		}
 	}
 
+	function resetComposer() {
+		composerText = '';
+		composerAttachments = [];
+		composerPollEnabled = false;
+		composerPollOptions = ['', ''];
+		composerPollMultiple = false;
+		composerPollDuration = 0;
+		quotedPost = null;
+		editingDraftId = null;
+		scheduleAt = '';
+	}
+
+	function composerValidation(): string | null {
+		if (composerPollEnabled) {
+			const options = composerPollOptions.map((o) => o.trim()).filter(Boolean);
+			if (options.length < 2) return '投票の選択肢を2つ以上入力してください。';
+			if (options.some((o) => o.length > 80)) return '投票の選択肢は80文字以内にしてください。';
+		}
+		if (
+			!composerText.trim() &&
+			composerAttachments.length === 0 &&
+			!composerPollEnabled &&
+			!quotedPost
+		) {
+			return '投稿内容が空です。';
+		}
+		return null;
+	}
+
+	function composerDraftPayload(scheduledAt?: string) {
+		const pollOptions = composerPollOptions.map((o) => o.trim()).filter(Boolean);
+		return {
+			content: composerText.trim(),
+			visibility: composerVisibility,
+			attachments: composerAttachments.length > 0 ? composerAttachments : undefined,
+			quoted_post_id: quotedPost?.id,
+			poll: composerPollEnabled
+				? { options: pollOptions, multiple: composerPollMultiple, expires_in: composerPollDuration }
+				: undefined,
+			scheduled_at: scheduledAt ?? null
+		};
+	}
+
+	function toDatetimeLocal(iso: string): string {
+		const d = new Date(iso);
+		if (Number.isNaN(d.getTime())) return '';
+		const pad = (n: number) => String(n).padStart(2, '0');
+		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+	}
+
+	async function loadDrafts() {
+		if (!me) return;
+		draftsLoading = true;
+		try {
+			const res = await api.drafts();
+			drafts = res.drafts ?? [];
+		} catch {
+			// keep previous snapshot
+		} finally {
+			draftsLoading = false;
+		}
+	}
+
+	async function saveComposerDraft(scheduled: boolean) {
+		if (!me || draftBusy || busy || composerUploading) return;
+		const validation = composerValidation();
+		if (validation) {
+			error = validation;
+			return;
+		}
+		let scheduledAt: string | undefined;
+		if (scheduled) {
+			if (!scheduleAt) {
+				error = '予約日時を指定してください。';
+				return;
+			}
+			const date = new Date(scheduleAt);
+			if (Number.isNaN(date.getTime()) || date.getTime() <= Date.now()) {
+				error = '予約日時は未来の日時を指定してください。';
+				return;
+			}
+			scheduledAt = date.toISOString();
+		}
+		draftBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const payload = composerDraftPayload(scheduledAt);
+			const res = editingDraftId
+				? await api.updateDraft(editingDraftId, payload)
+				: await api.createDraft(payload);
+			const saved = res.draft;
+			resetComposer();
+			await loadDrafts();
+			notice =
+				saved.status === 'scheduled' && saved.scheduled_at
+					? `予約投稿を登録しました（${new Date(saved.scheduled_at).toLocaleString('ja-JP')}）`
+					: '下書きを保存しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			draftBusy = false;
+		}
+	}
+
+	function cancelDraftEdit() {
+		resetComposer();
+		notice = '下書きの編集をやめました';
+	}
+
+	async function editDraft(draft: DraftInfo) {
+		editingDraftId = draft.id;
+		composerText = draft.content;
+		composerVisibility = draft.visibility;
+		composerAttachments = draft.attachments ?? [];
+		composerPollEnabled = !!draft.poll;
+		composerPollOptions =
+			draft.poll && draft.poll.options.length >= 2 ? [...draft.poll.options] : ['', ''];
+		composerPollMultiple = draft.poll?.multiple ?? false;
+		composerPollDuration = draft.poll?.expires_in ?? 0;
+		scheduleAt = draft.scheduled_at ? toDatetimeLocal(draft.scheduled_at) : '';
+		quotedPost = null;
+		if (draft.quoted_post_id) {
+			try {
+				quotedPost = await api.post(draft.quoted_post_id);
+			} catch {
+				quotedPost = null;
+			}
+		}
+		if (view !== 'home') await switchView('home');
+		error = '';
+		notice = '下書きを編集中です。保存または投稿してください。';
+		if (composerEl) composerEl.focus();
+	}
+
+	async function publishDraftNow(draft: DraftInfo) {
+		if (!me || busy) return;
+		if (
+			draft.scheduled_at &&
+			!window.confirm(
+				`予約投稿「${draft.content.slice(0, 40)}${draft.content.length > 40 ? '…' : ''}」を今すぐ公開しますか？`
+			)
+		) {
+			return;
+		}
+		busy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.publishDraft(draft.id);
+			drafts = drafts.filter((d) => d.id !== draft.id);
+			if (editingDraftId === draft.id) resetComposer();
+			lastDeliveries = res.deliveries ?? [];
+			composerDeliveries = res.deliveries ?? [];
+			await Promise.all([loadTimeline(), loadTrends(), refreshMe()]);
+			if (view === 'profile') await loadProfilePosts();
+			notice = '投稿を公開しました';
+		} catch (e) {
+			error = describeError(e);
+			await loadDrafts();
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function removeDraft(draft: DraftInfo) {
+		if (busy) return;
+		if (!window.confirm('この下書き・予約投稿を削除しますか？')) return;
+		busy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.deleteDraft(draft.id);
+			drafts = drafts.filter((d) => d.id !== draft.id);
+			if (editingDraftId === draft.id) resetComposer();
+			notice = '下書きを削除しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function createPost() {
 		if (!me || busy || composerUploading) return;
 		const content = composerText.trim();
 		const pollEnabled = composerPollEnabled;
 		const pollOptions = composerPollOptions.map((o) => o.trim()).filter(Boolean);
 		const quoted = quotedPost;
+		const visibility = composerVisibility;
+		const draftToDelete = editingDraftId;
 		if (pollEnabled) {
 			if (pollOptions.length < 2) {
 				error = '投票の選択肢を2つ以上入力してください。';
@@ -2463,27 +2665,29 @@
 		try {
 			const res = await api.createPost({
 				content,
-				visibility: composerVisibility,
+				visibility,
 				attachments: composerAttachments.length > 0 ? composerAttachments : undefined,
 				quoted_post_id: quoted?.id,
 				poll: pollEnabled
 					? { options: pollOptions, multiple: composerPollMultiple, expires_in: composerPollDuration }
 					: undefined
 			});
-			composerText = '';
-			composerAttachments = [];
-			composerPollEnabled = false;
-			composerPollOptions = ['', ''];
-			composerPollMultiple = false;
-			composerPollDuration = 0;
-			quotedPost = null;
+			resetComposer();
+			if (draftToDelete) {
+				try {
+					await api.deleteDraft(draftToDelete);
+					await loadDrafts();
+				} catch {
+					// draft cleanup is best-effort
+				}
+			}
 			composerDeliveries = res.deliveries ?? [];
 			lastDeliveries = composerDeliveries;
 			await loadTimeline();
 			await loadTrends();
 			await refreshMe();
 			if (view === 'profile') await loadProfilePosts();
-			if (content && !pollEnabled && !quoted && composerVisibility === 'public' && nostrReady && linkedNostr) {
+			if (content && !pollEnabled && !quoted && visibility === 'public' && nostrReady && linkedNostr) {
 				try {
 					const msg = await mirrorToNostr(content);
 					if (msg) notice = msg;
@@ -3159,6 +3363,10 @@
 				<button class="nav-item {view === 'bookmarks' ? 'active' : ''}" onclick={() => switchView('bookmarks')}>
 					<Icon name="bookmark" /><span>ブックマーク</span>
 				</button>
+				<button class="nav-item {view === 'drafts' ? 'active' : ''}" onclick={() => switchView('drafts')}>
+					<Icon name="clock" /><span>下書き・予約</span>
+					{#if drafts.length > 0}<span class="nav-badge">{drafts.length}</span>{/if}
+				</button>
 				<button class="nav-item {view === 'search' ? 'active' : ''}" onclick={() => switchView('search')}>
 					<Icon name="search" /><span>検索</span>
 				</button>
@@ -3571,6 +3779,33 @@
 							投稿
 						</button>
 					</div>
+					<div class="composer-schedule-row">
+						{#if editingDraftId}
+							<span class="vis-tag">下書きを編集中</span>
+							<button class="link-btn" type="button" onclick={cancelDraftEdit} disabled={draftBusy}>
+								編集をやめる
+							</button>
+						{/if}
+						<label class="vis">
+							予約日時
+							<input type="datetime-local" bind:value={scheduleAt} />
+						</label>
+						<span class="spacer"></span>
+						<button
+							class="ghost sm"
+							type="button"
+							onclick={() => saveComposerDraft(false)}
+							disabled={draftBusy || busy || composerUploading}>
+							下書き保存
+						</button>
+						<button
+							class="ghost sm"
+							type="button"
+							onclick={() => saveComposerDraft(true)}
+							disabled={draftBusy || busy || composerUploading || !scheduleAt}>
+							{draftBusy ? '保存中…' : '予約投稿'}
+						</button>
+					</div>
 					{#if composerDeliveries.length > 0}
 						<div class="deliveries">
 							{#each composerDeliveries as d (d.id)}
@@ -3797,6 +4032,57 @@
 						<p class="empty">ブックマークした投稿はありません。</p>
 					{/if}
 				</section>
+			{:else if view === 'drafts'}
+				<section class="list-page drafts-page">
+					<div class="section-bar">
+						<span>下書き・予約投稿</span>
+						<span class="spacer"></span>
+						<button class="ghost sm" onclick={loadDrafts} disabled={draftsLoading}>更新</button>
+						<span>{drafts.length} 件</span>
+					</div>
+					{#if draftsLoading && drafts.length === 0}
+						<p class="empty">読み込み中…</p>
+					{/if}
+					{#if !draftsLoading && drafts.length === 0}
+						<p class="empty">下書きや予約投稿はありません。ホームの投稿画面から「下書き保存」「予約投稿」で作成できます。</p>
+					{/if}
+					{#each drafts as d (d.id)}
+						<article class="draft-card">
+							<div class="draft-head">
+								<span class="vis-tag">
+									{d.status === 'scheduled' ? '予約済み' : d.status === 'failed' ? '公開失敗' : '下書き'}
+								</span>
+								{#if d.scheduled_at}
+									<span class="muted small">予約: {new Date(d.scheduled_at).toLocaleString('ja-JP')}</span>
+								{/if}
+								<span class="muted small">更新: {timeAgo(d.updated_at)}</span>
+							</div>
+							{#if d.content_warning}<div class="cw">CW: {d.content_warning}</div>{/if}
+							{#if d.content}<p class="draft-content">{d.content}</p>{/if}
+							{#if d.attachments && d.attachments.length > 0}
+								<div class="muted small">添付: {d.attachments.length} 件</div>
+							{/if}
+							{#if d.poll}
+								<div class="muted small">投票: {d.poll.options.join(' / ')}</div>
+							{/if}
+							{#if d.quoted_post_id}
+								<div class="muted small">引用投稿あり</div>
+							{/if}
+							{#if d.error}
+								<div class="delivery-reason">↳ {d.error}</div>
+							{/if}
+							<div class="composer-row">
+								<span class="muted small">公開範囲: {d.visibility}</span>
+								<div class="spacer"></div>
+								<button class="primary sm" onclick={() => publishDraftNow(d)} disabled={busy}>
+									{d.scheduled_at ? '今すぐ公開' : '公開'}
+								</button>
+								<button class="ghost sm" onclick={() => editDraft(d)} disabled={busy}>編集</button>
+								<button class="ghost sm" onclick={() => removeDraft(d)} disabled={busy}>削除</button>
+							</div>
+						</article>
+					{/each}
+				</section>
 			{:else if view === 'search'}
 				<section class="list-page">
 					<form
@@ -3878,9 +4164,15 @@
 									<div>
 										<span class="proto-pill proto-{feed.protocol}">{protocolLabel(feed.protocol)}</span>
 										<strong>{feed.title || feed.url}</strong>
+										{#if feed.websub_active}
+											<span class="vis-tag websub-badge" title={feed.hub_url ? `WebSub hub: ${feed.hub_url}` : 'WebSub'}>WebSub</span>
+										{:else if feed.hub_url}
+											<span class="vis-tag" title="WebSub の検証待ち / 失敗">WebSub 未確認</span>
+										{/if}
 									</div>
 									<div class="muted small">
 										{feed.url} · 最終取得: {feed.last_fetched_at ? timeAgo(feed.last_fetched_at) : '未取得'}
+										{#if feed.websub_active} · リアルタイム更新受信中{/if}
 									</div>
 									{#if feed.last_status === 'error' && feed.last_error}
 										<div class="delivery-reason">↳ {feed.last_error}</div>

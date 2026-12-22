@@ -2703,3 +2703,55 @@ img.avatar {
 		padding: 12px;
 	}
 }
+
+/* ---------- v0.8.5: drafts, scheduled posts & WebSub ---------- */
+
+.composer-schedule-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px dashed var(--border);
+}
+
+.composer-schedule-row input[type='datetime-local'] {
+	background: var(--input-bg);
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	padding: 4px 8px;
+	color: var(--text);
+	font-size: 12px;
+}
+
+.drafts-page .draft-card {
+	margin: 12px 16px 0;
+	padding: 14px 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	border: 1px solid var(--border);
+	border-radius: 14px;
+	background: var(--bg-elev);
+}
+
+.draft-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.draft-content {
+	margin: 0;
+	font-size: 13.5px;
+	line-height: 1.65;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.websub-badge {
+	color: var(--ok);
+	border-color: var(--ok);
+}

@@ -15,6 +15,8 @@ type Feed struct {
 	LastModified  string     `json:"last_modified,omitempty"`
 	LastFetchedAt *time.Time `json:"last_fetched_at,omitempty"`
 	LastSuccessAt *time.Time `json:"last_success_at,omitempty"`
+	HubURL        string     `json:"hub_url,omitempty"`
+	WebSubActive  bool       `json:"websub_active,omitempty"`
 	LastStatus    string     `json:"last_status,omitempty"` // ok | error
 	LastError     string     `json:"last_error,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`

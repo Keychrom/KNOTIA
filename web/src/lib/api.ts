@@ -117,6 +117,38 @@ export interface DMConversation {
 	updated_at: string;
 }
 
+export interface DraftPoll {
+	options: string[];
+	multiple?: boolean;
+	expires_in?: number;
+}
+
+export interface DraftInfo {
+	id: string;
+	account_id: string;
+	content: string;
+	content_warning?: string;
+	visibility: string;
+	attachments?: Attachment[];
+	quoted_post_id?: string;
+	poll?: DraftPoll;
+	scheduled_at?: string;
+	status: 'draft' | 'scheduled' | 'failed' | string;
+	error?: string;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface DraftPayload {
+	content: string;
+	content_warning?: string;
+	visibility: string;
+	attachments?: Attachment[];
+	quoted_post_id?: string;
+	poll?: DraftPoll;
+	scheduled_at?: string | null;
+}
+
 export interface MuteInfo {
 	id: string;
 	account_id: string;
@@ -241,6 +273,8 @@ export interface FeedInfo {
 	protocol: Protocol;
 	last_fetched_at?: string;
 	last_success_at?: string;
+	hub_url?: string;
+	websub_active?: boolean;
 	last_status?: 'ok' | 'error' | string;
 	last_error?: string;
 	created_at: string;
@@ -596,6 +630,25 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ name, protocols })
 		}),
+	drafts: () => request<{ drafts: DraftInfo[]; count: number }>('/api/v1/drafts'),
+	createDraft: (body: DraftPayload) =>
+		request<{ draft: DraftInfo }>('/api/v1/drafts', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	updateDraft: (id: string, body: DraftPayload) =>
+		request<{ draft: DraftInfo }>(`/api/v1/drafts/${encodeURIComponent(id)}`, {
+			method: 'PUT',
+			body: JSON.stringify(body)
+		}),
+	deleteDraft: (id: string) =>
+		request<void>(`/api/v1/drafts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	publishDraft: (id: string) =>
+		request<{ post: PostView; deliveries: Delivery[] }>(
+			`/api/v1/drafts/${encodeURIComponent(id)}/publish`,
+			{ method: 'POST' }
+		),
+	post: (postId: string) => request<PostView>(`/api/v1/posts/${encodeURIComponent(postId)}`),
 	dmConversations: () =>
 		request<{ conversations: DMConversation[]; count: number; total_unread: number }>(
 			'/api/v1/dm/conversations'

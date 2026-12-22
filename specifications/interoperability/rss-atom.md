@@ -82,7 +82,40 @@ emitted as RSS `<enclosure>` elements with absolute URLs.
   feed fetch; already-subscribed URLs are skipped and per-feed failures are
   returned in `errors`. Response: `{ "imported", "skipped", "errors" }`.
 
-## 4. Status
+## 4. WebSub (PubSubHubbub)
 
-Implemented in `server/feeds`, `adapters/feeds`, and `server/api/feeds.go`
-with tests in `server/feeds/service_test.go` and `server/api/feeds_test.go`.
+When a fetched RSS `<atom:link rel="hub">` or Atom `<link rel="hub">` is
+present, the feed service subscribes at the hub:
+
+- Discovery: `rel="hub"` gives the hub URL; `rel="self"` gives the topic
+  (falling back to the fetched feed URL). Feed API responses include
+  `hub_url` and `websub_active`.
+- Subscribe: `POST <hub>` with `application/x-www-form-urlencoded` fields
+  `hub.mode=subscribe`, `hub.topic`, `hub.callback=<instance>/api/v1/feeds/websub/callback/<token>`,
+  `hub.verify=sync`, `hub.secret=<random>`, `hub.lease_seconds=86400`. The
+  callback token and secret are persisted per feed (`websub_subscriptions`)
+  and never exposed by the API.
+- Verification: `GET /api/v1/feeds/websub/callback/{token}` with
+  `hub.mode`, `hub.topic`, `hub.challenge`. The server validates the token,
+  mode and topic (subscribe marks the subscription verified and activates
+  `websub_active`; unsubscribe deactivates it) and echoes the challenge as
+  `text/plain`. Unknown tokens return `404`, mismatches `400`.
+- Push: `POST /api/v1/feeds/websub/callback/{token}` with
+  `X-Hub-Signature: sha256=<hex HMAC-SHA256 of the raw body using the
+  subscription secret>`. Invalid or missing signatures are rejected with
+  `401 invalid_signature`; unknown tokens with `404`. A valid signed feed
+  document (≤ 2 MiB) is parsed and its items are ingested directly (no extra
+  GET), updating the feed's last-fetch fields and `last_push_at`, then
+  returning `204`. SSE refresh events are published for feeds and posts.
+- Unsubscribe: deleting a feed sends a best-effort `hub.mode=unsubscribe`
+  request and removes the stored subscription.
+
+The callback requires a publicly reachable `KNOTIA_INSTANCE_URL`; hubs that
+use asynchronous verification send the verification GET after the subscribe
+POST is accepted, and the subscription becomes active when that GET succeeds.
+
+## 5. Status
+
+Implemented in `server/feeds`, `adapters/feeds`, `server/api/feeds.go`,
+`server/api/feeds_websub.go` with tests in `server/feeds/service_test.go`,
+`server/api/feeds_test.go` and `server/api/feeds_websub_test.go`.

@@ -60,6 +60,17 @@
 3. Server verifies via the adapter's proof verifier.
 4. On success, a verified `LinkedIdentity` is stored and the user is notified.
 
+## 4.1 Authentication (v0.2)
+
+- **Registration:** `POST /api/v1/auth/register` (also `POST /api/v1/accounts`) with `username`, `password`, optional `display_name`. Passwords must be 8–256 characters and are stored as salted PBKDF2-HMAC-SHA256 hashes (`pbkdf2-sha256$210000$<salt>$<hash>`). The first registered account receives role `admin`; later accounts receive `user`.
+- **Login:** `POST /api/v1/auth/login` with `username` and `password` returns `{account, token}` and sets the `knotia_session` cookie (`HttpOnly`, `SameSite=Lax`, `Secure` when the request arrives over HTTPS / `X-Forwarded-Proto: https`).
+- **Sessions:** opaque `ks_…` tokens, stored hashed (SHA-256), 30-day expiry. Accepted as the session cookie or `Authorization: Bearer <session-token>`.
+- **API tokens:** `POST /api/v1/auth/tokens` issues a `knotia_…` token shown once; only its hash is stored. Tokens are listed (`GET /api/v1/auth/tokens`) and revoked (`DELETE /api/v1/auth/tokens/{id}`). Bearer API tokens authenticate third-party clients and the SDK.
+- **Logout:** `POST /api/v1/auth/logout` deletes the current session and clears the cookie.
+- **Identity:** `GET /api/v1/auth/me` returns the authenticated account.
+- **Authorization:** write endpoints (post, reply, delete, like, react, repost, follow, link identity, notifications, deliveries) require authentication; `account_id` defaults to the authenticated account and must match it (admins may act on deliveries/identities where noted). Public read endpoints (timeline, search, profiles, capabilities, KNP discovery/objects) remain unauthenticated.
+- Passkeys (WebAuthn) and rate limiting are planned for a later phase.
+
 ## 5. Account Migration (future)
 
 Migration relies on:

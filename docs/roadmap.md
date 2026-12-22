@@ -2,7 +2,7 @@
 
 This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable and self-hostable.
 
-## v0.1 — Foundation (current)
+## v0.1 — Foundation
 
 - [x] Repository structure, docs and specifications
 - [x] Protocol-agnostic domain model (accounts, linked identities, posts, reactions, follows, notifications, deliveries)
@@ -24,14 +24,20 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] TypeScript SDK
 - [x] Demo seed for simulated federation data
 
-## v0.2 — Native KNOTIA network
+## v0.2 — Accounts, persistence & real-time (current)
 
-- [ ] PostgreSQL persistence (replace in-memory store)
-- [ ] Authentication (passkeys / passwords), sessions
+- [x] Password authentication (PBKDF2-HMAC-SHA256), sessions (HttpOnly cookie + Bearer), API tokens, first account becomes admin
+- [x] Authorization: write endpoints require authentication and account ownership; admin role
+- [x] Persistent state snapshot (`KNOTIA_STATE_FILE`, atomic JSON, periodic + graceful-shutdown save)
+- [x] Real-time updates via Server-Sent Events (`GET /api/v1/stream`)
+- [x] Web login/register, notifications tab, post deletion, live refresh
+- [x] TypeScript SDK auth methods
+- [ ] Passkeys (WebAuthn) login
+- [ ] PostgreSQL persistence (replace JSON snapshot)
 - [ ] KNP v0.2: persistent delivery queue with retries and dead-letter visibility
 - [ ] KNP v0.2: key rotation with grace period, followers collection sync, server-level capability registry
 - [ ] KNP v0.2: remote profile refresh and remote search/fetch of objects on demand
-- [ ] WebSocket streaming for timeline and notifications
+- [ ] Bidirectional WebSocket gateway (SSE covers v0.2 real-time)
 - [ ] Account settings, profile editing, avatar upload (S3-compatible)
 - [ ] Identity key management with client-held keys (no mandatory server custody)
 

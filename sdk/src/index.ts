@@ -90,8 +90,34 @@ export interface Account {
 	bio?: string;
 	avatar_url?: string;
 	public_key?: string;
+	role?: string;
 	created_at: string;
 	linked_identities: LinkedIdentity[];
+}
+
+export interface AuthResponse {
+	account: Account;
+	token: string;
+}
+
+export interface APITokenInfo {
+	id: string;
+	account_id: string;
+	name: string;
+	prefix: string;
+	created_at: string;
+	last_used_at?: string;
+}
+
+export interface NotificationItem {
+	id: string;
+	account_id: string;
+	type: string;
+	post_id?: string;
+	actor: Author;
+	summary?: string;
+	read: boolean;
+	created_at: string;
 }
 
 export interface Delivery {
@@ -160,6 +186,7 @@ export class KnotiaClient {
 	private async request<T>(path: string, init?: RequestInit): Promise<T> {
 		const res = await fetch(`${this.baseUrl}${path}`, {
 			...init,
+			credentials: 'include',
 			headers: { ...this.headers, ...(init?.headers ?? {}) }
 		});
 		if (!res.ok) {
@@ -192,19 +219,52 @@ export class KnotiaClient {
 		return this.request('/api/v1/capabilities');
 	}
 
+	// ---- Authentication ----
+
+	register(input: {
+		username: string;
+		password: string;
+		display_name?: string;
+		bio?: string;
+		avatar_url?: string;
+	}): Promise<AuthResponse> {
+		return this.request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify(input) });
+	}
+
+	login(username: string, password: string): Promise<AuthResponse> {
+		return this.request('/api/v1/auth/login', {
+			method: 'POST',
+			body: JSON.stringify({ username, password })
+		});
+	}
+
+	logout(): Promise<void> {
+		return this.request('/api/v1/auth/logout', { method: 'POST' });
+	}
+
+	me(): Promise<Account> {
+		return this.request('/api/v1/auth/me');
+	}
+
+	listTokens(): Promise<{ tokens: APITokenInfo[]; count: number }> {
+		return this.request('/api/v1/auth/tokens');
+	}
+
+	createToken(name: string): Promise<{ token: string; token_info: APITokenInfo; note: string }> {
+		return this.request('/api/v1/auth/tokens', {
+			method: 'POST',
+			body: JSON.stringify({ name })
+		});
+	}
+
+	revokeToken(tokenId: string): Promise<void> {
+		return this.request(`/api/v1/auth/tokens/${encodeURIComponent(tokenId)}`, { method: 'DELETE' });
+	}
+
 	// ---- Accounts & identities ----
 
 	listAccounts(): Promise<{ accounts: Account[]; count: number; domain: string }> {
 		return this.request('/api/v1/accounts');
-	}
-
-	createAccount(input: {
-		username: string;
-		display_name?: string;
-		bio?: string;
-		avatar_url?: string;
-	}): Promise<Account> {
-		return this.request('/api/v1/accounts', { method: 'POST', body: JSON.stringify(input) });
 	}
 
 	getAccount(idOrHandle: string): Promise<Account> {
@@ -240,7 +300,7 @@ export class KnotiaClient {
 	}
 
 	createPost(input: {
-		account_id: string;
+		account_id?: string;
 		content: string;
 		visibility?: Visibility;
 		content_warning?: string;
@@ -255,7 +315,7 @@ export class KnotiaClient {
 
 	reply(
 		postId: string,
-		input: { account_id: string; content: string; visibility?: Visibility }
+		input: { account_id?: string; content: string; visibility?: Visibility }
 	): Promise<PublishResult> {
 		return this.request(`/api/v1/posts/${encodeURIComponent(postId)}/reply`, {
 			method: 'POST',
@@ -308,8 +368,9 @@ export class KnotiaClient {
 		return this.request(`/api/v1/search?${queryParams.toString()}`);
 	}
 
-	notifications(accountId: string): Promise<{ notifications: Record<string, unknown>[]; count: number }> {
-		return this.request(`/api/v1/notifications?account_id=${encodeURIComponent(accountId)}`);
+	notifications(accountId?: string): Promise<{ notifications: NotificationItem[]; count: number }> {
+		const suffix = accountId ? `?account_id=${encodeURIComponent(accountId)}` : '';
+		return this.request(`/api/v1/notifications${suffix}`);
 	}
 
 	markNotificationsRead(accountId: string): Promise<void> {

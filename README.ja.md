@@ -7,7 +7,7 @@ KNOTIA は、独立した分散型ソーシャルプラットフォームです�
 
 [English README](README.md)
 
-> **ステータス:** 初期基盤フェーズ（v0.1）。コアデータモデル、Capability Manager、HTTP API、Adapter インターフェース、および **KNOTIA Network Protocol（KNP）v0.1** を実装・テスト済みです。KNP はインスタンスディスカバリ、Ed25519 インスタンス鍵、HTTP Signatures、署名付き Activity 配信、リモートフォロー、更新・削除の伝播に対応しています。ActivityPub / AT Protocol の Adapter は公開サーバーに対する読み取り操作に対応しています。外部プロトコルへの書き込み配信（HTTP Signatures、Relay への投稿、PDS への書き込み）、永続的な配信キュー、PostgreSQL 永続化はロードマップ上でこれから実装します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
+> **ステータス:** v0.2（アカウント・永続化・リアルタイム）。コアデータモデル、Capability Manager、HTTP API、Adapter インターフェース、**KNOTIA Network Protocol（KNP）v0.1**、**アカウント認証**（パスワード、セッション、API トークン、最初のアカウント = 管理者）を実装・テスト済みです。JSON スナップショットによる永続化と Server-Sent Events によるリアルタイム更新にも対応しています。KNP はインスタンスディスカバリ、Ed25519 インスタンス鍵、HTTP Signatures、署名付き Activity 配信、リモートフォロー、更新・削除の伝播に対応しています。ActivityPub / AT Protocol の Adapter は公開サーバーに対する読み取り操作に対応しています。外部プロトコルへの書き込み配信、PostgreSQL 永続化、パスキー、配信キュー、レート制限はロードマップ上でこれから実装します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
 
 ---
 
@@ -106,6 +106,8 @@ go run ./server/cmd/knotia -demo
 # → Web UI + API を http://127.0.0.1:8787 で配信
 ```
 
+最初に登録したアカウントがインスタンスの管理者になります。`-demo` では **`suiren` / `knotia-demo`** でログインできます（アカウント等は `var/state.json` に永続化され、書き込み API にはセッション cookie または `Authorization: Bearer <token>` が必要です）。
+
 主なエンドポイント:
 
 ```bash
@@ -127,6 +129,7 @@ curl http://127.0.0.1:8787/knp/v1/keys/main
 | `KNOTIA_INSTANCE_URL` | `http://<listen-addr>` | KNP Discovery で広告する公開ベース URL（本番では `https://<domain>` を指定） |
 | `KNOTIA_WEB_DIR` | `web/build`（存在する場合） | Go サーバーが配信する Web クライアントのビルドディレクトリ |
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 インスタンス鍵ファイル（初回起動時に生成。コミットしないこと） |
+| `KNOTIA_STATE_FILE` | `var/state.json` | 永続化スナップショット（アカウント・投稿・セッション）。空文字で永続化を無効化 |
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | 許可するブラウザー Origin（`*` で全許可） |
 | `KNOTIA_DEMO` | 未設定 | `1` でデモデータを投入 |
 

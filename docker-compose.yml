@@ -14,8 +14,9 @@ services:
       KNOTIA_LISTEN_ADDR: 0.0.0.0:8787
       KNOTIA_WEB_DIR: /app/web
       KNOTIA_KNP_KEY_FILE: /data/knp-key.json
+      KNOTIA_STATE_FILE: /data/state.json
     volumes:
-      # Persists the KNP instance key (and future state) across restarts.
+      # Persists the KNP instance key and state snapshot (accounts, posts, sessions).
       - knotia-data:/data
     healthcheck:
       test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:8787/healthz"]

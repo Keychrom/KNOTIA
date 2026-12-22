@@ -29,13 +29,14 @@ docker compose up -d --build
 ```
 
 - コンテナは `0.0.0.0:8787` で待ち受け、ホスト側の `${KNOTIA_PORT:-8787}` に公開されます。
-- `knotia-data` ボリュームに `/data/knp-key.json`（KNP インスタンス鍵）が保存されます。
+- `knotia-data` ボリュームに `/data/knp-key.json`（KNP インスタンス鍵）と `/data/state.json`（アカウント・投稿・セッション等のスナップショット）が保存されます。
 - ヘルスチェック: `GET /healthz`。
 - ログ: `docker compose logs -f knotia`。
+- 最初にブラウザーで開いて「新規登録」したアカウントが、インスタンスの管理者（admin）になります。
 
 HTTPS は前段で終端してください（次の Cloudflare Tunnel またはリバースプロキシ）。ブラウザーで `https://<KNOTIA_DOMAIN>/` を開くと Web UI が表示されます。
 
-> **v0.1 のデータ永続化について:** 投稿・アカウント等は現在インメモリストアのため、コンテナを再起動すると消えます（デモ・テスト向け）。インスタンス鍵は永続化されます。PostgreSQL 永続化は v0.2 で対応予定です。
+> **永続化について（v0.2）:** 状態は `KNOTIA_STATE_FILE`（既定 `var/state.json`、Docker では `/data/state.json`）に JSON スナップショットとして 5 秒ごと＋終了時に原子的に保存されます。このファイルにはパスワードハッシュとトークンハッシュが含まれるため、0600 で扱い、バックアップを公開しないでください。件数が増える本格運用向けの PostgreSQL 対応は今後のバージョンで予定しています。
 
 ## 2. Cloudflare Tunnel で公開する
 
@@ -142,6 +143,7 @@ API のポートを変えた場合は `web/vite.config.ts` の `API_TARGET` を�
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | 許可するブラウザー Origin（`*` で全許可） |
 | `KNOTIA_WEB_DIR` | `web/build`（存在する場合） | 配信する SvelteKit ビルドのディレクトリ |
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 インスタンス鍵ファイル。初回起動時に 0600 で生成 |
+| `KNOTIA_STATE_FILE` | `var/state.json` | 永続化スナップショットのパス。空文字で無効化（Docker では `/data/state.json`） |
 | `KNOTIA_DEMO` | 未設定 | `1` でデモデータを投入（Docker では `.env` に記載） |
 | `KNOTIA_PORT` | `8787` | docker compose のホスト公開ポート（Compose 専用） |
 
@@ -190,7 +192,8 @@ Docker で同じホストに 2 インスタンス目を立てる場合、コン�
 - **鍵の管理:** `knp-key.json` はインスタンスの署名鍵です。バックアップし、公開しないでください。再生成すると、他のインスタンスから見た署名検証が一時的に失敗します。
 - **`KNOTIA_INSTANCE_URL` と `KNOTIA_DOMAIN`:** 公開 URL と一致させてください。ずれていると、相手インスタンスからの署名検証や返信の配送先解決に失敗します。
 - **タイム同期:** KNP は HTTP Signature の `Date` を 5 分以内に制限します。サーバーの時計を NTP で同期してください。
-- **認証について:** v0.1 にはまだユーザー認証（パスキー / パスワード）がありません。API は誰でも呼べる状態なので、**公開テスト用として使うか、信頼できるネットワーク内に限定してください**。認証は v0.2 で実装予定です。
+- **認証について（v0.2）:** ユーザー名＋パスワード認証、セッション（HttpOnly cookie / Bearer）、API トークン、最初のアカウントの admin 化を実装しました。書き込み API は認証とアカウント所有権が必須です。読み取り系 API（タイムライン・検索・プロフィール・KNP Discovery など）は公開のままです。パスキー（WebAuthn）・ログイン試行のレート制限は今後追加予定です。HTTPS 終端（Cloudflare Tunnel 等）では `X-Forwarded-Proto: https` が届くため、セッション cookie に `Secure` が付きます。
+- **デモデータ:** `KNOTIA_DEMO=1` で起動すると、デモアカウント `suiren` / パスワード `knotia-demo` が作成されます（`state.json` に既にアカウントがある場合は追加されません）。本番では設定しないでください。
 - **ファイアウォール:** 公開するのは前段の HTTPS（443）のみにし、`127.0.0.1:8787` を直接インターネットに晒さないでください。
 
 ## 8. トラブルシューティング

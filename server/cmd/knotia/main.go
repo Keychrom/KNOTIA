@@ -44,6 +44,13 @@ func main() {
 	clock := time.Now
 
 	st := store.NewMemory()
+	statePath := envOr("KNOTIA_STATE_FILE", filepath.Join("var", "state.json"))
+	if statePath != "" {
+		if err := st.LoadFromFile(statePath); err != nil {
+			logger.Error("failed to load persisted state", "path", statePath, "err", err)
+			os.Exit(1)
+		}
+	}
 	registry := adapter.NewRegistry(
 		activitypub.New(),
 		nostr.New(),
@@ -69,7 +76,7 @@ func main() {
 			logger.Error("failed to seed demo data", "err", err)
 			os.Exit(1)
 		}
-		logger.Info("demo data seeded", "account", "@suiren@"+domain)
+		logger.Info("demo data seeded", "account", "@suiren@"+domain, "username", demo.DemoAccount, "password", demo.DemoPassword)
 	}
 
 	apiServer := api.New(st, router, caps, resolver, domain, corsOrigin, logger, clock)
@@ -86,6 +93,23 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if statePath != "" {
+		go func() {
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if err := st.SaveToFile(statePath); err != nil {
+						logger.Error("failed to persist state", "path", statePath, "err", err)
+					}
+				}
+			}
+		}()
+	}
+
 	go func() {
 		logger.Info("KNOTIA API listening",
 			"addr", addr,
@@ -94,6 +118,7 @@ func main() {
 			"knp", knp.ProtocolVersion,
 			"keyId", key.KeyID,
 			"web", webDir,
+			"state", statePath,
 			"demo", *demoFlag,
 		)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -108,6 +133,11 @@ func main() {
 	defer cancel()
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		logger.Error("shutdown error", "err", err)
+	}
+	if statePath != "" {
+		if err := st.SaveToFile(statePath); err != nil {
+			logger.Error("failed to persist state on shutdown", "path", statePath, "err", err)
+		}
 	}
 }
 

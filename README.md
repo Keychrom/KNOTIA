@@ -7,7 +7,7 @@ KNOTIA is an independent, decentralized and interoperable social platform. It ru
 
 [日本語版 README はこちら](README.ja.md)
 
-> **Status:** Early foundation (v0.1). The core domain model, capability manager, HTTP API, adapter contract and **KNOTIA Network Protocol (KNP) v0.1** are implemented and tested. KNP provides instance discovery, Ed25519 instance keys, HTTP Signatures, signed activity delivery between KNOTIA instances, remote follow, updates and deletes. Adapters for ActivityPub and AT Protocol support read operations against public servers; outbound adapter writes (HTTP Signatures to fediverse inboxes, relay publishing, PDS writes), a persistent delivery queue and PostgreSQL persistence are on the roadmap. See [docs/roadmap.md](docs/roadmap.md).
+> **Status:** v0.2 (accounts, persistence & real-time). The core domain model, capability manager, HTTP API, adapter contract, **KNOTIA Network Protocol (KNP) v0.1** and **account authentication** (passwords, sessions, API tokens, first account = admin) are implemented and tested, with a persistent JSON state snapshot and Server-Sent Events live updates. KNP provides instance discovery, Ed25519 instance keys, HTTP Signatures, signed activity delivery between KNOTIA instances, remote follow, updates and deletes. Adapters for ActivityPub and AT Protocol support read operations against public servers; outbound adapter writes, PostgreSQL persistence, passkeys, a delivery queue and rate limiting are on the roadmap. See [docs/roadmap.md](docs/roadmap.md).
 
 ---
 
@@ -108,6 +108,8 @@ go run ./server/cmd/knotia -demo
 # → web UI + API on http://127.0.0.1:8787
 ```
 
+The first account registered becomes the instance admin. With `-demo`, sign in with **`suiren` / `knotia-demo`** (accounts are persisted to `var/state.json`; write API calls require a session cookie or `Authorization: Bearer <token>`).
+
 Useful endpoints:
 
 ```bash
@@ -129,6 +131,7 @@ curl http://127.0.0.1:8787/knp/v1/keys/main
 | `KNOTIA_INSTANCE_URL` | `http://<listen-addr>` | Public base URL advertised in KNP discovery (set to `https://<domain>` in production) |
 | `KNOTIA_WEB_DIR` | `web/build` if present | Directory of the built web client served by the Go server |
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 instance key file (created on first start; never commit it) |
+| `KNOTIA_STATE_FILE` | `var/state.json` | Persistent state snapshot (accounts, posts, sessions); empty disables persistence |
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | Allowed browser origin (`*` to allow all) |
 | `KNOTIA_DEMO` | unset | Set to `1` to seed simulated demo data |
 

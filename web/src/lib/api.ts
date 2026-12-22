@@ -78,8 +78,34 @@ export interface Account {
 	display_name: string;
 	bio?: string;
 	avatar_url?: string;
+	role?: string;
 	created_at: string;
 	linked_identities: LinkedIdentity[];
+}
+
+export interface AuthResponse {
+	account: Account;
+	token: string;
+}
+
+export interface APITokenInfo {
+	id: string;
+	account_id: string;
+	name: string;
+	prefix: string;
+	created_at: string;
+	last_used_at?: string;
+}
+
+export interface NotificationItem {
+	id: string;
+	account_id: string;
+	type: string;
+	post_id?: string;
+	actor: Author;
+	summary?: string;
+	read: boolean;
+	created_at: string;
 }
 
 export interface Delivery {
@@ -130,6 +156,7 @@ export function apiBaseLabel(): string {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(`${API_BASE}${path}`, {
 		...init,
+		credentials: 'include',
 		headers: {
 			'Content-Type': 'application/json',
 			...(init?.headers ?? {})
@@ -156,54 +183,74 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+	// ---- Auth ----
+	register: (body: { username: string; password: string; display_name?: string }) =>
+		request<AuthResponse>('/api/v1/auth/register', { method: 'POST', body: JSON.stringify(body) }),
+	login: (username: string, password: string) =>
+		request<AuthResponse>('/api/v1/auth/login', {
+			method: 'POST',
+			body: JSON.stringify({ username, password })
+		}),
+	logout: () => request<void>('/api/v1/auth/logout', { method: 'POST' }),
+	me: () => request<Account>('/api/v1/auth/me'),
+	listTokens: () => request<{ tokens: APITokenInfo[]; count: number }>('/api/v1/auth/tokens'),
+	createToken: (name: string) =>
+		request<{ token: string; token_info: APITokenInfo; note: string }>('/api/v1/auth/tokens', {
+			method: 'POST',
+			body: JSON.stringify({ name })
+		}),
+	revokeToken: (id: string) =>
+		request<void>(`/api/v1/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+	// ---- Accounts ----
 	accounts: () => request<{ accounts: Account[]; count: number; domain: string }>('/api/v1/accounts'),
-	createAccount: (body: { username: string; display_name?: string; bio?: string }) =>
-		request<Account>('/api/v1/accounts', { method: 'POST', body: JSON.stringify(body) }),
 	account: (idOrHandle: string) =>
 		request<Account>(`/api/v1/accounts/${encodeURIComponent(idOrHandle)}`),
+
+	// ---- Timeline & posts ----
 	timeline: (protocol?: string) =>
 		request<{ posts: PostView[]; count: number }>(
 			`/api/v1/timeline?limit=50${protocol ? `&protocol=${encodeURIComponent(protocol)}` : ''}`
 		),
 	capabilities: () => request<{ capabilities: CapabilitySet[] }>('/api/v1/capabilities'),
-	createPost: (body: { account_id: string; content: string; visibility: string }) =>
+	createPost: (body: { content: string; visibility: string }) =>
 		request<{ post: PostView; deliveries: Delivery[] }>('/api/v1/posts', {
 			method: 'POST',
 			body: JSON.stringify(body)
 		}),
-	reply: (postId: string, body: { account_id: string; content: string; visibility: string }) =>
+	reply: (postId: string, body: { content: string; visibility: string }) =>
 		request<{ post: PostView; deliveries: Delivery[] }>(
 			`/api/v1/posts/${encodeURIComponent(postId)}/reply`,
 			{ method: 'POST', body: JSON.stringify(body) }
 		),
-	like: (postId: string, accountId: string) =>
+	deletePost: (postId: string) =>
+		request<void>(`/api/v1/posts/${encodeURIComponent(postId)}`, { method: 'DELETE' }),
+	like: (postId: string) =>
 		request<{ reaction: unknown; delivery?: Delivery; summary: ReactionSummary }>(
 			`/api/v1/posts/${encodeURIComponent(postId)}/like`,
-			{ method: 'POST', body: JSON.stringify({ account_id: accountId }) }
+			{ method: 'POST' }
 		),
-	react: (postId: string, accountId: string, emoji: string) =>
+	react: (postId: string, emoji: string) =>
 		request<{ reaction: unknown; delivery?: Delivery; summary: ReactionSummary }>(
 			`/api/v1/posts/${encodeURIComponent(postId)}/react`,
-			{ method: 'POST', body: JSON.stringify({ account_id: accountId, emoji }) }
+			{ method: 'POST', body: JSON.stringify({ emoji }) }
 		),
-	repost: (postId: string, accountId: string) =>
+	repost: (postId: string) =>
 		request<{ reaction: unknown; delivery?: Delivery; summary: ReactionSummary }>(
 			`/api/v1/posts/${encodeURIComponent(postId)}/repost`,
-			{ method: 'POST', body: JSON.stringify({ account_id: accountId }) }
+			{ method: 'POST' }
 		),
-	follow: (accountId: string, target: string) =>
+	follow: (target: string) =>
 		request<{ follow: unknown; delivery?: Delivery }>('/api/v1/follows', {
 			method: 'POST',
-			body: JSON.stringify({ account_id: accountId, target })
+			body: JSON.stringify({ target })
 		}),
 	search: (q: string) =>
 		request<{ posts: PostView[]; count: number }>(`/api/v1/search?q=${encodeURIComponent(q)}`),
-	notifications: (accountId: string) =>
-		request<{ notifications: unknown[]; count: number }>(
-			`/api/v1/notifications?account_id=${encodeURIComponent(accountId)}`
-		),
-	deliveries: (accountId?: string) =>
-		request<{ deliveries: Delivery[]; count: number }>(
-			`/api/v1/deliveries${accountId ? `?account_id=${encodeURIComponent(accountId)}` : ''}`
-		)
+	notifications: () =>
+		request<{ notifications: NotificationItem[]; count: number }>('/api/v1/notifications'),
+	notificationsRead: () =>
+		request<void>('/api/v1/notifications/read', { method: 'POST' }),
+	deliveries: () =>
+		request<{ deliveries: Delivery[]; count: number }>('/api/v1/deliveries')
 };

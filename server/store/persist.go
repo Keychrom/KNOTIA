@@ -1,0 +1,181 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/knotia-project/knotia/server/model"
+)
+
+const snapshotVersion = 1
+
+type snapshot struct {
+	Version       int                       `json:"version"`
+	Accounts      []model.Account           `json:"accounts"`
+	Identities    []model.LinkedIdentity    `json:"identities,omitempty"`
+	Posts         []model.Post              `json:"posts,omitempty"`
+	Reactions     []model.Reaction          `json:"reactions,omitempty"`
+	Follows       []model.Follow            `json:"follows,omitempty"`
+	Notifications []model.Notification      `json:"notifications,omitempty"`
+	Deliveries    []model.Delivery          `json:"deliveries,omitempty"`
+	Passwords     map[string]string         `json:"passwords,omitempty"`
+	Sessions      map[string]model.Session  `json:"sessions,omitempty"`
+	Tokens        map[string]model.APIToken `json:"tokens,omitempty"`
+	TokenOrder    []string                  `json:"token_order,omitempty"`
+}
+
+// SaveToFile writes a full snapshot of the store to path atomically (temp
+// file + rename) with mode 0600. The file contains password hashes and token
+// hashes; treat it as sensitive.
+func (m *Memory) SaveToFile(path string) error {
+	m.mu.RLock()
+	snap := snapshot{Version: snapshotVersion}
+	for _, a := range m.accounts {
+		snap.Accounts = append(snap.Accounts, *a)
+	}
+	for _, id := range m.identityOrder {
+		if li := m.identities[id]; li != nil {
+			snap.Identities = append(snap.Identities, *li)
+		}
+	}
+	for _, id := range m.postOrder {
+		if p := m.posts[id]; p != nil {
+			snap.Posts = append(snap.Posts, *p)
+		}
+	}
+	for _, id := range m.reactionOrder {
+		if r := m.reactions[id]; r != nil {
+			snap.Reactions = append(snap.Reactions, *r)
+		}
+	}
+	for _, id := range m.followOrder {
+		if f := m.follows[id]; f != nil {
+			snap.Follows = append(snap.Follows, *f)
+		}
+	}
+	for _, id := range m.notifOrder {
+		if n := m.notifications[id]; n != nil {
+			snap.Notifications = append(snap.Notifications, *n)
+		}
+	}
+	snap.Deliveries = append(snap.Deliveries, m.deliveries...)
+	snap.Passwords = make(map[string]string, len(m.passwords))
+	for k, v := range m.passwords {
+		snap.Passwords[k] = v
+	}
+	snap.Sessions = make(map[string]model.Session, len(m.sessions))
+	for k, v := range m.sessions {
+		if v != nil {
+			snap.Sessions[k] = *v
+		}
+	}
+	snap.Tokens = make(map[string]model.APIToken, len(m.tokens))
+	for k, v := range m.tokens {
+		if v != nil {
+			snap.Tokens[k] = *v
+		}
+	}
+	snap.TokenOrder = append([]string(nil), m.tokenOrder...)
+	m.mu.RUnlock()
+
+	data, err := json.MarshalIndent(snap, "", "  ")
+	if err != nil {
+		return fmt.Errorf("store: encode state: %w", err)
+	}
+	if dir := filepath.Dir(path); dir != "." && dir != "" {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("store: create state directory: %w", err)
+		}
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("store: write state: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("store: replace state file: %w", err)
+	}
+	return nil
+}
+
+// LoadFromFile replaces the store contents with a snapshot from path. A
+// missing file is not an error.
+func (m *Memory) LoadFromFile(path string) error {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("store: read state %s: %w", path, err)
+	}
+	var snap snapshot
+	if err := json.Unmarshal(data, &snap); err != nil {
+		return fmt.Errorf("store: decode state %s: %w", path, err)
+	}
+	if snap.Version != snapshotVersion {
+		return fmt.Errorf("store: unsupported state version %d in %s", snap.Version, path)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.accounts = make(map[string]*model.Account, len(snap.Accounts))
+	for i := range snap.Accounts {
+		a := snap.Accounts[i]
+		m.accounts[a.ID] = &a
+	}
+	m.identities = make(map[string]*model.LinkedIdentity, len(snap.Identities))
+	m.identityOrder = m.identityOrder[:0]
+	for i := range snap.Identities {
+		li := snap.Identities[i]
+		m.identities[li.ID] = &li
+		m.identityOrder = append(m.identityOrder, li.ID)
+	}
+	m.posts = make(map[string]*model.Post, len(snap.Posts))
+	m.postOrder = m.postOrder[:0]
+	for i := range snap.Posts {
+		p := clonePost(&snap.Posts[i])
+		m.posts[p.ID] = p
+		m.postOrder = append(m.postOrder, p.ID)
+	}
+	m.reactions = make(map[string]*model.Reaction, len(snap.Reactions))
+	m.reactionOrder = m.reactionOrder[:0]
+	for i := range snap.Reactions {
+		r := snap.Reactions[i]
+		m.reactions[r.ID] = &r
+		m.reactionOrder = append(m.reactionOrder, r.ID)
+	}
+	m.follows = make(map[string]*model.Follow, len(snap.Follows))
+	m.followOrder = m.followOrder[:0]
+	for i := range snap.Follows {
+		f := snap.Follows[i]
+		m.follows[f.ID] = &f
+		m.followOrder = append(m.followOrder, f.ID)
+	}
+	m.notifications = make(map[string]*model.Notification, len(snap.Notifications))
+	m.notifOrder = m.notifOrder[:0]
+	for i := range snap.Notifications {
+		n := snap.Notifications[i]
+		m.notifications[n.ID] = &n
+		m.notifOrder = append(m.notifOrder, n.ID)
+	}
+	m.deliveries = append([]model.Delivery(nil), snap.Deliveries...)
+
+	m.passwords = make(map[string]string, len(snap.Passwords))
+	for k, v := range snap.Passwords {
+		m.passwords[k] = v
+	}
+	m.sessions = make(map[string]*model.Session, len(snap.Sessions))
+	for k, v := range snap.Sessions {
+		s := v
+		m.sessions[k] = &s
+	}
+	m.tokens = make(map[string]*model.APIToken, len(snap.Tokens))
+	for k, v := range snap.Tokens {
+		t := v
+		m.tokens[k] = &t
+	}
+	m.tokenOrder = append(m.tokenOrder[:0], snap.TokenOrder...)
+	return nil
+}

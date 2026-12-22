@@ -223,8 +223,11 @@ Implemented:
 - Object Mapper with provenance preservation and deterministic canonical IDs for remote objects.
 - Activity Router: native posting with fan-out to linked identities, replies (local + cross-protocol), likes, emoji reactions with lossy fallback, reposts, follows, deletion.
 - KNP v0.1: instance keys, discovery, HTTP + activity signatures, signed inbox, inbound activity application, outbound delivery to remote followers/instances, remote follow, update/delete propagation.
+- Authentication & authorization: PBKDF2-HMAC-SHA256 passwords, sessions (HttpOnly cookie or Bearer), API tokens, first account = admin, account-ownership checks on write endpoints.
+- Persistence: atomic JSON state snapshot (`KNOTIA_STATE_FILE`, default `var/state.json`) saved periodically and on shutdown (contains password/token hashes).
+- Real-time updates: Server-Sent Events at `GET /api/v1/stream` (refresh events after mutations).
 - HTTP API (REST) + CORS + JSON error codes.
 - Adapter contract and registry; adapters for ActivityPub (read), AT Protocol (read), Nostr (contract + helpers).
 - Demo seed flag (`-demo`) simulating a unified timeline.
 
-Not yet implemented (see roadmap): PostgreSQL persistence, authentication/sessions, WebSocket streaming, delivery queue/retries, key rotation grace period, outbound adapter writes, media upload, moderation.
+Not yet implemented (see roadmap): PostgreSQL persistence, passkeys (WebAuthn), rate limiting, delivery queue/retries, key rotation grace period, outbound adapter writes, media upload, moderation.

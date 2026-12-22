@@ -6,15 +6,27 @@ import (
 	"time"
 
 	"github.com/knotia-project/knotia/server/adapter"
+	"github.com/knotia-project/knotia/server/auth"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/model"
 	"github.com/knotia-project/knotia/server/store"
 )
 
+// DemoAccount and DemoPassword are the demo login credentials when -demo is used.
+const (
+	DemoAccount  = "suiren"
+	DemoPassword = "knotia-demo"
+)
+
 // Seed populates st with one native account, its linked identities, and cached
-// posts from simulated ActivityPub, Nostr and AT Protocol actors.
+// posts from simulated ActivityPub, Nostr and AT Protocol actors. It is a
+// no-op when an account with the demo handle already exists (persisted state).
 func Seed(st *store.Memory, mapper *interop.ObjectMapper, domain string, now time.Time) error {
+	if _, err := st.GetAccountByHandle("@suiren@" + domain); err == nil {
+		return nil
+	}
 	suiren := &model.Account{
+		Role:        model.RoleAdmin,
 		ID:          model.NewID("user"),
 		Username:    "suiren",
 		Handle:      "@suiren@" + domain,
@@ -23,6 +35,13 @@ func Seed(st *store.Memory, mapper *interop.ObjectMapper, domain string, now tim
 		CreatedAt:   now.Add(-72 * time.Hour),
 	}
 	if err := st.CreateAccount(suiren); err != nil {
+		return err
+	}
+	hash, err := auth.HashPassword(DemoPassword)
+	if err != nil {
+		return err
+	}
+	if err := st.SetPassword(suiren.ID, hash); err != nil {
 		return err
 	}
 

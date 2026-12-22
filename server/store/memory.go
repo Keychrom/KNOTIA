@@ -35,6 +35,11 @@ type Memory struct {
 	notifications map[string]*model.Notification
 	notifOrder    []string
 	deliveries    []model.Delivery
+
+	passwords  map[string]string
+	sessions   map[string]*model.Session  // key: hash of session token
+	tokens     map[string]*model.APIToken // key: hash of API token
+	tokenOrder []string
 }
 
 // NewMemory creates an empty in-memory store.
@@ -46,6 +51,9 @@ func NewMemory() *Memory {
 		reactions:     make(map[string]*model.Reaction),
 		follows:       make(map[string]*model.Follow),
 		notifications: make(map[string]*model.Notification),
+		passwords:     make(map[string]string),
+		sessions:      make(map[string]*model.Session),
+		tokens:        make(map[string]*model.APIToken),
 	}
 }
 

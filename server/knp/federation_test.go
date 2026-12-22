@@ -93,7 +93,7 @@ func wireTestResolvers(instances ...*testInstance) {
 	}
 }
 
-func callJSON(t *testing.T, h http.Handler, method, path string, body any) (int, map[string]any) {
+func callJSON(t *testing.T, h http.Handler, method, path string, body any, token ...string) (int, map[string]any) {
 	t.Helper()
 	var reader io.Reader
 	if body != nil {
@@ -106,6 +106,9 @@ func callJSON(t *testing.T, h http.Handler, method, path string, body any) (int,
 	req := httptest.NewRequest(method, path, reader)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if len(token) > 0 && token[0] != "" {
+		req.Header.Set("Authorization", "Bearer "+token[0])
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -184,24 +187,28 @@ func TestKNPFederationBetweenTwoInstances(t *testing.T) {
 
 	// Accounts.
 	status, alice := callJSON(t, a.handler, http.MethodPost, "/api/v1/accounts", map[string]any{
-		"username": "alice", "display_name": "Alice",
+		"username": "alice", "display_name": "Alice", "password": "alice-password",
 	})
 	if status != http.StatusCreated {
 		t.Fatalf("create alice: status=%d body=%v", status, alice)
 	}
-	aliceID := alice["id"].(string)
+	aliceAccount := alice["account"].(map[string]any)
+	aliceID := aliceAccount["id"].(string)
+	aliceToken := alice["token"].(string)
 	status, bob := callJSON(t, b.handler, http.MethodPost, "/api/v1/accounts", map[string]any{
-		"username": "bob", "display_name": "Bob",
+		"username": "bob", "display_name": "Bob", "password": "bob-password1",
 	})
 	if status != http.StatusCreated {
 		t.Fatalf("create bob: status=%d body=%v", status, bob)
 	}
-	bobID := bob["id"].(string)
+	bobAccount := bob["account"].(map[string]any)
+	bobID := bobAccount["id"].(string)
+	bobToken := bob["token"].(string)
 
 	// Public objects are served over KNP; non-public posts are not.
 	status, created := callJSON(t, a.handler, http.MethodPost, "/api/v1/posts", map[string]any{
 		"account_id": aliceID, "content": "public hello", "visibility": "public",
-	})
+	}, aliceToken)
 	if status != http.StatusCreated {
 		t.Fatalf("create public post: status=%d body=%v", status, created)
 	}
@@ -217,7 +224,7 @@ func TestKNPFederationBetweenTwoInstances(t *testing.T) {
 
 	status, hidden := callJSON(t, a.handler, http.MethodPost, "/api/v1/posts", map[string]any{
 		"account_id": aliceID, "content": "followers secret", "visibility": "followers",
-	})
+	}, aliceToken)
 	if status != http.StatusCreated {
 		t.Fatalf("create followers post: status=%d body=%v", status, hidden)
 	}
@@ -235,7 +242,7 @@ func TestKNPFederationBetweenTwoInstances(t *testing.T) {
 	status, followRes := callJSON(t, b.handler, http.MethodPost, "/api/v1/follows", map[string]any{
 		"account_id": bobID,
 		"target":     "knotia:@alice@" + a.domain,
-	})
+	}, bobToken)
 	if status != http.StatusCreated {
 		t.Fatalf("follow: status=%d body=%v", status, followRes)
 	}
@@ -261,7 +268,7 @@ func TestKNPFederationBetweenTwoInstances(t *testing.T) {
 	// Alice posts; the Create activity is delivered to B's inbox.
 	status, created = callJSON(t, a.handler, http.MethodPost, "/api/v1/posts", map[string]any{
 		"account_id": aliceID, "content": "Hello from instance A", "visibility": "public",
-	})
+	}, aliceToken)
 	if status != http.StatusCreated {
 		t.Fatalf("alice post: status=%d body=%v", status, created)
 	}
@@ -296,7 +303,7 @@ func TestKNPFederationBetweenTwoInstances(t *testing.T) {
 	// Bob replies to Alice's remote post; A receives the reply and a notification.
 	status, replyRes := callJSON(t, b.handler, http.MethodPost, "/api/v1/posts/"+postID+"/reply", map[string]any{
 		"account_id": bobID, "content": "Hello back from B",
-	})
+	}, bobToken)
 	if status != http.StatusCreated {
 		t.Fatalf("bob reply: status=%d body=%v", status, replyRes)
 	}
@@ -328,7 +335,7 @@ func TestKNPFederationBetweenTwoInstances(t *testing.T) {
 		{"repost", "/api/v1/posts/" + postID + "/repost", map[string]any{"account_id": bobID}},
 	}
 	for _, step := range steps {
-		status, res := callJSON(t, b.handler, http.MethodPost, step.path, step.body)
+		status, res := callJSON(t, b.handler, http.MethodPost, step.path, step.body, bobToken)
 		if status != http.StatusOK {
 			t.Fatalf("%s: status=%d body=%v", step.name, status, res)
 		}
@@ -365,7 +372,7 @@ func TestKNPFederationBetweenTwoInstances(t *testing.T) {
 	}
 
 	// Delete propagates from A to B.
-	status, delBody := callJSON(t, a.handler, http.MethodDelete, "/api/v1/posts/"+postID, map[string]any{"account_id": aliceID})
+	status, delBody := callJSON(t, a.handler, http.MethodDelete, "/api/v1/posts/"+postID, map[string]any{"account_id": aliceID}, aliceToken)
 	if status != http.StatusNoContent {
 		t.Fatalf("delete: status=%d body=%v", status, delBody)
 	}

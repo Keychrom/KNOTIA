@@ -41,6 +41,7 @@ type Server struct {
 	clock      func() time.Time
 	knp        RouteRegistrar
 	webDir     string
+	hub        *eventHub
 }
 
 // SetKNP registers the KNP HTTP endpoints (discovery, keys, inbox, users,
@@ -80,6 +81,7 @@ func New(
 		corsOrigin: corsOrigin,
 		logger:     logger,
 		clock:      clock,
+		hub:        newEventHub(),
 	}
 }
 
@@ -89,8 +91,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
 
+	mux.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
+	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+	mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)
+	mux.HandleFunc("GET /api/v1/auth/tokens", s.handleListTokens)
+	mux.HandleFunc("POST /api/v1/auth/tokens", s.handleCreateToken)
+	mux.HandleFunc("DELETE /api/v1/auth/tokens/{id}", s.handleRevokeToken)
+	mux.HandleFunc("GET /api/v1/stream", s.handleStream)
+
 	mux.HandleFunc("GET /api/v1/accounts", s.handleListAccounts)
-	mux.HandleFunc("POST /api/v1/accounts", s.handleCreateAccount)
+	mux.HandleFunc("POST /api/v1/accounts", s.handleRegister)
 	mux.HandleFunc("GET /api/v1/accounts/{id}", s.handleGetAccount)
 	mux.HandleFunc("GET /api/v1/accounts/{id}/identities", s.handleListIdentities)
 	mux.HandleFunc("POST /api/v1/accounts/{id}/identities", s.handleLinkIdentity)
@@ -177,42 +188,6 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"capabilities": matrix})
 }
 
-func (s *Server) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Username    string `json:"username"`
-		DisplayName string `json:"display_name"`
-		Bio         string `json:"bio"`
-		AvatarURL   string `json:"avatar_url"`
-	}
-	if err := s.decodeJSON(r, &req); err != nil {
-		s.writeError(w, err)
-		return
-	}
-	req.Username = strings.TrimSpace(req.Username)
-	if !usernamePattern.MatchString(req.Username) {
-		s.writeError(w, fmt.Errorf("%w: username must match %s", interop.ErrInvalidInput, usernamePattern.String()))
-		return
-	}
-	display := strings.TrimSpace(req.DisplayName)
-	if display == "" {
-		display = req.Username
-	}
-	account := &model.Account{
-		ID:          model.NewID("user"),
-		Username:    req.Username,
-		Handle:      "@" + strings.ToLower(req.Username) + "@" + s.domain,
-		DisplayName: display,
-		Bio:         req.Bio,
-		AvatarURL:   req.AvatarURL,
-		CreatedAt:   s.clock().UTC(),
-	}
-	if err := s.store.CreateAccount(account); err != nil {
-		s.writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, accountView{Account: account, LinkedIdentities: []model.LinkedIdentity{}})
-}
-
 func (s *Server) handleListAccounts(w http.ResponseWriter, r *http.Request) {
 	accounts := s.store.ListAccounts()
 	views := make([]accountView, 0, len(accounts))
@@ -246,9 +221,17 @@ func (s *Server) handleListIdentities(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLinkIdentity(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
 	account, err := s.findAccount(r.PathValue("id"))
 	if err != nil {
 		s.writeError(w, err)
+		return
+	}
+	if account.ID != current.ID && current.Role != model.RoleAdmin {
+		s.writeError(w, interop.ErrForbidden)
 		return
 	}
 	var req struct {
@@ -305,6 +288,7 @@ func (s *Server) handleLinkIdentity(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	s.hub.publish("refresh", map[string]any{"topic": "identities"})
 	writeJSON(w, http.StatusCreated, li)
 }
 
@@ -321,6 +305,10 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
 	var req struct {
 		AccountID      string             `json:"account_id"`
 		Content        string             `json:"content"`
@@ -332,6 +320,13 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
+		return
+	}
+	if req.AccountID == "" {
+		req.AccountID = current.ID
+	}
+	if req.AccountID != current.ID {
+		s.writeError(w, interop.ErrForbidden)
 		return
 	}
 	res, err := s.router.CreatePost(r.Context(), req.AccountID, interop.PublishInput{
@@ -346,6 +341,7 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	s.hub.publish("refresh", map[string]any{"topic": "posts", "account_id": current.ID})
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"post":       s.postView(res.Post),
 		"deliveries": res.Deliveries,
@@ -366,21 +362,39 @@ func (s *Server) handleGetPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeletePost(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
 	var req struct {
 		AccountID string `json:"account_id"`
 	}
-	if err := s.decodeJSON(r, &req); err != nil {
-		s.writeError(w, err)
+	if r.ContentLength != 0 {
+		if err := s.decodeJSON(r, &req); err != nil {
+			s.writeError(w, err)
+			return
+		}
+	}
+	if req.AccountID == "" {
+		req.AccountID = current.ID
+	}
+	if req.AccountID != current.ID {
+		s.writeError(w, interop.ErrForbidden)
 		return
 	}
 	if err := s.router.DeletePost(r.Context(), req.AccountID, r.PathValue("id")); err != nil {
 		s.writeError(w, err)
 		return
 	}
+	s.hub.publish("refresh", map[string]any{"topic": "posts", "account_id": current.ID})
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleReply(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
 	var req struct {
 		AccountID  string `json:"account_id"`
 		Content    string `json:"content"`
@@ -390,11 +404,19 @@ func (s *Server) handleReply(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	if req.AccountID == "" {
+		req.AccountID = current.ID
+	}
+	if req.AccountID != current.ID {
+		s.writeError(w, interop.ErrForbidden)
+		return
+	}
 	res, err := s.router.Reply(r.Context(), req.AccountID, r.PathValue("id"), req.Content, req.Visibility)
 	if err != nil {
 		s.writeError(w, err)
 		return
 	}
+	s.hub.publish("refresh", map[string]any{"topic": "posts", "account_id": current.ID})
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"post":       s.postView(res.Post),
 		"deliveries": res.Deliveries,
@@ -419,9 +441,22 @@ func (s *Server) handleRepost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleInteraction(w http.ResponseWriter, r *http.Request, kind string) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
 	var req interactionRequest
-	if err := s.decodeJSON(r, &req); err != nil {
-		s.writeError(w, err)
+	if r.ContentLength != 0 {
+		if err := s.decodeJSON(r, &req); err != nil {
+			s.writeError(w, err)
+			return
+		}
+	}
+	if req.AccountID == "" {
+		req.AccountID = current.ID
+	}
+	if req.AccountID != current.ID {
+		s.writeError(w, interop.ErrForbidden)
 		return
 	}
 	postID := r.PathValue("id")
@@ -443,6 +478,7 @@ func (s *Server) handleInteraction(w http.ResponseWriter, r *http.Request, kind 
 		s.writeError(w, err)
 		return
 	}
+	s.hub.publish("refresh", map[string]any{"topic": "interactions", "account_id": current.ID})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"reaction": res.Reaction,
 		"delivery": res.Delivery,
@@ -451,6 +487,10 @@ func (s *Server) handleInteraction(w http.ResponseWriter, r *http.Request, kind 
 }
 
 func (s *Server) handleFollow(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
 	var req struct {
 		AccountID string `json:"account_id"`
 		Target    string `json:"target"`
@@ -459,11 +499,19 @@ func (s *Server) handleFollow(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	if req.AccountID == "" {
+		req.AccountID = current.ID
+	}
+	if req.AccountID != current.ID {
+		s.writeError(w, interop.ErrForbidden)
+		return
+	}
 	res, err := s.router.Follow(r.Context(), req.AccountID, req.Target)
 	if err != nil {
 		s.writeError(w, err)
 		return
 	}
+	s.hub.publish("refresh", map[string]any{"topic": "follows", "account_id": current.ID})
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"follow":   res.Follow,
 		"delivery": res.Delivery,
@@ -484,13 +532,16 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleNotifications(w http.ResponseWriter, r *http.Request) {
-	accountID := strings.TrimSpace(r.URL.Query().Get("account_id"))
-	if accountID == "" {
-		s.writeError(w, fmt.Errorf("%w: account_id query parameter is required", interop.ErrInvalidInput))
+	current, ok := s.requireAccount(w, r)
+	if !ok {
 		return
 	}
-	if _, err := s.store.GetAccount(accountID); err != nil {
-		s.writeError(w, err)
+	accountID := strings.TrimSpace(r.URL.Query().Get("account_id"))
+	if accountID == "" {
+		accountID = current.ID
+	}
+	if accountID != current.ID {
+		s.writeError(w, interop.ErrForbidden)
 		return
 	}
 	notifications := s.store.ListNotifications(accountID)
@@ -501,23 +552,47 @@ func (s *Server) handleNotifications(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleNotificationsRead(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
 	var req struct {
 		AccountID string `json:"account_id"`
 	}
-	if err := s.decodeJSON(r, &req); err != nil {
-		s.writeError(w, err)
-		return
+	if r.ContentLength != 0 {
+		if err := s.decodeJSON(r, &req); err != nil {
+			s.writeError(w, err)
+			return
+		}
 	}
-	if _, err := s.store.GetAccount(req.AccountID); err != nil {
-		s.writeError(w, err)
+	if req.AccountID == "" {
+		req.AccountID = current.ID
+	}
+	if req.AccountID != current.ID {
+		s.writeError(w, interop.ErrForbidden)
 		return
 	}
 	s.store.MarkNotificationsRead(req.AccountID)
+	s.hub.publish("refresh", map[string]any{"topic": "notifications", "account_id": current.ID})
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleDeliveries(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
 	accountID := strings.TrimSpace(r.URL.Query().Get("account_id"))
+	if accountID == "" {
+		if current.Role == model.RoleAdmin {
+			accountID = ""
+		} else {
+			accountID = current.ID
+		}
+	} else if accountID != current.ID && current.Role != model.RoleAdmin {
+		s.writeError(w, interop.ErrForbidden)
+		return
+	}
 	deliveries := s.store.ListDeliveries(accountID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"deliveries": deliveries,
@@ -576,7 +651,12 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 	code := "internal_error"
 
 	var capErr *interop.CapabilityError
+	var apiErr *apiError
 	switch {
+	case errors.As(err, &apiErr):
+		status, code = apiErr.status, apiErr.code
+	case errors.Is(err, errUnauthenticated):
+		status, code = http.StatusUnauthorized, "unauthorized"
 	case errors.Is(err, interop.ErrPrivacy), errors.Is(err, adapter.ErrVisibilityUnsupported):
 		status, code = http.StatusUnprocessableEntity, "privacy_restricted"
 	case errors.As(err, &capErr), errors.Is(err, adapter.ErrCapabilityUnsupported):

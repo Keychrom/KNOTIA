@@ -19,6 +19,7 @@ import (
 	"github.com/knotia-project/knotia/adapters/atproto"
 	feedsadapter "github.com/knotia-project/knotia/adapters/feeds"
 	"github.com/knotia-project/knotia/adapters/nostr"
+	pluginpkg "github.com/knotia-project/knotia/adapters/plugin"
 	"github.com/knotia-project/knotia/server/adapter"
 	"github.com/knotia-project/knotia/server/api"
 	"github.com/knotia-project/knotia/server/apub"
@@ -83,13 +84,23 @@ func main() {
 	}
 	nostrAdapter := nostr.NewWithOptions(splitRelays(envOr("KNOTIA_NOSTR_RELAYS", "")), nil, clock)
 	atprotoAdapter := atproto.New()
-	registry := adapter.NewRegistry(
+	adapterList := []adapter.Adapter{
 		activitypub.New(),
 		nostrAdapter,
 		atprotoAdapter,
 		feedsadapter.NewRSS(),
 		feedsadapter.NewAtom(),
-	)
+	}
+	if pluginPath := envOr("KNOTIA_ADAPTER_PLUGINS", ""); pluginPath != "" {
+		loaded, err := pluginpkg.LoadFile(pluginPath)
+		if err != nil {
+			logger.Error("failed to load external adapter plugins", "path", pluginPath, "err", err)
+			os.Exit(1)
+		}
+		adapterList = append(adapterList, loaded...)
+		logger.Info("external adapter plugins loaded", "count", len(loaded), "path", pluginPath)
+	}
+	registry := adapter.NewRegistry(adapterList...)
 	caps := interop.NewCapabilityManager(registry)
 	resolver := interop.NewIdentityResolver(registry, domain)
 	mapper := interop.NewObjectMapper(clock)
@@ -165,6 +176,9 @@ func main() {
 
 	// KNP delivery retry worker (dead-letter after exhausted backoff).
 	go knpService.Start(ctx)
+
+	// ActivityPub delivery retry worker (persistent queue, dead-letter).
+	go apubService.Start(ctx)
 
 	// RSS/Atom feed polling worker.
 	go feedService.Run(ctx)

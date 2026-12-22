@@ -65,6 +65,19 @@ func (r *IdentityResolver) Parse(raw string) (ParsedIdentity, error) {
 		}
 	}
 
+	// Explicit protocol prefix for custom/plugin adapters registered in the
+	// adapter registry (for example "custom:alice@example.org").
+	if idx := strings.Index(s, ":"); idx > 0 && !strings.Contains(s[:idx], "/") {
+		prefix := model.Protocol(strings.ToLower(s[:idx]))
+		if _, ok := r.registry.Get(prefix); ok {
+			rest := strings.TrimSpace(s[idx+1:])
+			if rest == "" {
+				return ParsedIdentity{}, fmt.Errorf("%w: missing identifier after %q", ErrInvalidInput, s[:idx+1])
+			}
+			return r.parseFor(prefix, rest)
+		}
+	}
+
 	// acct: URI (WebFinger style).
 	if len(low) > 5 && low[:5] == "acct:" {
 		s = s[5:]

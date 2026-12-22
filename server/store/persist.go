@@ -28,6 +28,7 @@ type snapshot struct {
 	Feeds         []model.Feed              `json:"feeds,omitempty"`
 	PollBallots   []model.PollBallot        `json:"poll_ballots,omitempty"`
 	RetryJobs     []model.DeliveryRetry     `json:"retry_jobs,omitempty"`
+	FollowChanges []model.FollowChange      `json:"follow_changes,omitempty"`
 	Passwords     map[string]string         `json:"passwords,omitempty"`
 	Sessions      map[string]model.Session  `json:"sessions,omitempty"`
 	Tokens        map[string]model.APIToken `json:"tokens,omitempty"`
@@ -109,6 +110,7 @@ func (m *Memory) SaveToFile(path string) error {
 			snap.RetryJobs = append(snap.RetryJobs, cp)
 		}
 	}
+	snap.FollowChanges = append([]model.FollowChange(nil), m.followChanges...)
 	snap.Passwords = make(map[string]string, len(m.passwords))
 	for k, v := range m.passwords {
 		snap.Passwords[k] = v
@@ -260,6 +262,7 @@ func (m *Memory) LoadFromFile(path string) error {
 		cp.Activity = append([]byte(nil), job.Activity...)
 		m.retryJobs[job.DeliveryID] = &cp
 	}
+	m.followChanges = append(m.followChanges[:0], snap.FollowChanges...)
 
 	m.passwords = make(map[string]string, len(snap.Passwords))
 	for k, v := range snap.Passwords {

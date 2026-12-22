@@ -32,6 +32,7 @@ type Memory struct {
 	reactionOrder []string
 	follows       map[string]*model.Follow
 	followOrder   []string
+	followChanges []model.FollowChange
 	notifications map[string]*model.Notification
 	notifOrder    []string
 	deliveries    []model.Delivery
@@ -465,6 +466,15 @@ func (m *Memory) AddFollow(f *model.Follow) (stored *model.Follow, created bool)
 	cp := *f
 	m.follows[cp.ID] = &cp
 	m.followOrder = append(m.followOrder, cp.ID)
+	at := cp.CreatedAt
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	m.followChanges = append(m.followChanges, model.FollowChange{
+		AccountID:  followAccountID(&cp),
+		FollowerID: cp.Follower.ID,
+		At:         at,
+	})
 	return &cp, true
 }
 

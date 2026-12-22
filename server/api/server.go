@@ -386,7 +386,7 @@ func (s *Server) handleLinkIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	protocol := model.Protocol(strings.ToLower(strings.TrimSpace(req.Protocol)))
-	if !protocol.Valid() || protocol == model.ProtocolKnotia {
+	if protocol == "" || protocol == model.ProtocolKnotia {
 		s.writeError(w, fmt.Errorf("%w: protocol must be an external protocol", interop.ErrInvalidInput))
 		return
 	}
@@ -438,8 +438,10 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 	limit := queryInt(r, "limit", 50, 1, 200)
 	protocol := model.Protocol(strings.ToLower(strings.TrimSpace(r.URL.Query().Get("protocol"))))
 	if protocol != "" && !protocol.Valid() {
-		s.writeError(w, fmt.Errorf("%w: unknown protocol %q", interop.ErrInvalidInput, protocol))
-		return
+		if _, ok := s.router.Adapter(protocol); !ok {
+			s.writeError(w, fmt.Errorf("%w: unknown protocol %q", interop.ErrInvalidInput, protocol))
+			return
+		}
 	}
 	scope := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("scope")))
 	var posts []model.Post
@@ -756,8 +758,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	limit := queryInt(r, "limit", 50, 1, 200)
 	protocol := model.Protocol(strings.ToLower(strings.TrimSpace(r.URL.Query().Get("protocol"))))
 	if protocol != "" && !protocol.Valid() {
-		s.writeError(w, fmt.Errorf("%w: unknown protocol %q", interop.ErrInvalidInput, protocol))
-		return
+		if _, ok := s.router.Adapter(protocol); !ok {
+			s.writeError(w, fmt.Errorf("%w: unknown protocol %q", interop.ErrInvalidInput, protocol))
+			return
+		}
 	}
 	scope := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("scope")))
 	if scope != "" && scope != "all" && scope != "local" {

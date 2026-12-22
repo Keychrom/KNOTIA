@@ -143,9 +143,11 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] Persistent KNP delivery retry queue: retry jobs (domain, signed activity, attempts, next attempt) are stored in the state snapshot and restored on restart; delivered/dead-lettered jobs are removed
 - [x] Server-level capability advertisement: KNP discovery `protocols` lists the protocols registered in the adapter registry (KNOTIA, ActivityPub, Nostr, AT Protocol, RSS, Atom) alongside KNP activity `capabilities`
 - [x] Followers collection metadata (`type: OrderedCollection`, `totalItems`, live `items`) and on-demand remote fetch APIs: `GET /api/v1/remote/profile?identifier=…`, `GET /api/v1/remote/post?protocol=…&id=…` (KNOTIA objects via `protocol=knotia&domain=…&id=…`)
-- [ ] Persistent retry queue for ActivityPub deliveries
-- [ ] Followers collection pagination and incremental sync
-- [ ] External adapter plugins
+- [x] Persistent retry queue for ActivityPub deliveries: failed AP deliveries are queued with the same backoff/dead-letter semantics, persisted in the state snapshot (protocol-tagged alongside KNP jobs) and resumed on restart; AP retry worker started with the server
+- [x] Followers collection pagination and incremental sync: `/knp/v1/followers/{id}` supports `limit` (1–500), `offset` and stable `next` links; `?since=<RFC3339>` returns `added` / `removed` deltas from a persisted follow change log; KNP client `FetchFollowers` / `FetchFollowerChanges` follow pagination automatically
+- [x] External adapter plugins: `KNOTIA_ADAPTER_PLUGINS` JSON config registers HTTP/JSON plugin adapters for arbitrary custom protocols (capabilities, fetch profile/post, publish/follow/like/react/repost/delete, ownership proof verification), usable in identity linking, capability matrix, publish fan-out and on-demand remote fetch
+- [ ] Persistent retry queue for feeds/other transports (not needed: feed polling retries on next sync)
+- [ ] Plugin adapter sandboxing/isolation beyond HTTP process boundaries
 
 ## Later
 

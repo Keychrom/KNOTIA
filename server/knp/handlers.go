@@ -3,9 +3,14 @@ package knp
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/knotia-project/knotia/server/model"
 )
@@ -173,17 +178,99 @@ func (s *Service) handleFollowers(w http.ResponseWriter, r *http.Request) {
 		writeKNPError(w, http.StatusNotFound, "not_found", "user not found")
 		return
 	}
+	query := r.URL.Query()
+	limit := 100
+	if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 500 {
+			writeKNPError(w, http.StatusBadRequest, "invalid_limit", "limit must be between 1 and 500")
+			return
+		}
+		limit = n
+	}
+	offset := 0
+	if raw := strings.TrimSpace(query.Get("offset")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			writeKNPError(w, http.StatusBadRequest, "invalid_offset", "offset must be a non-negative integer")
+			return
+		}
+		offset = n
+	}
 	follows := s.store.ListFollowers(account.ID)
 	items := make([]string, 0, len(follows))
 	for _, f := range follows {
 		items = append(items, f.Follower.ID)
 	}
-	writeKNPJSON(w, http.StatusOK, map[string]any{
-		"id":         s.instanceURL + "/knp/v1/followers/" + account.ID,
+	sort.Strings(items)
+	base := s.instanceURL + "/knp/v1/followers/" + account.ID
+
+	// Incremental sync: return follower additions/removals since a timestamp.
+	if rawSince := strings.TrimSpace(query.Get("since")); rawSince != "" {
+		since, err := time.Parse(time.RFC3339, rawSince)
+		if err != nil {
+			writeKNPError(w, http.StatusBadRequest, "invalid_since", "since must be an RFC 3339 timestamp")
+			return
+		}
+		changes := s.store.ListFollowChanges(account.ID, since)
+		totalChanges := len(changes)
+		page := make([]model.FollowChange, 0)
+		if offset < len(changes) {
+			end := offset + limit
+			if end > len(changes) {
+				end = len(changes)
+			}
+			page = changes[offset:end]
+		}
+		added := make([]string, 0)
+		removed := make([]string, 0)
+		for _, c := range page {
+			if c.Removed {
+				removed = append(removed, c.FollowerID)
+			} else {
+				added = append(added, c.FollowerID)
+			}
+		}
+		resp := map[string]any{
+			"id":         base,
+			"type":       "OrderedCollection",
+			"totalItems": len(items),
+			"since":      since.UTC().Format(time.RFC3339),
+			"until":      s.clock().UTC().Format(time.RFC3339),
+			"items":      added,
+			"added":      added,
+			"removed":    removed,
+			"offset":     offset,
+			"limit":      limit,
+		}
+		if offset+len(page) < totalChanges {
+			resp["next"] = fmt.Sprintf("%s?since=%s&limit=%d&offset=%d", base, url.QueryEscape(since.UTC().Format(time.RFC3339)), limit, offset+len(page))
+		}
+		writeKNPJSON(w, http.StatusOK, resp)
+		return
+	}
+
+	total := len(items)
+	page := make([]string, 0)
+	if offset < total {
+		end := offset + limit
+		if end > total {
+			end = total
+		}
+		page = items[offset:end]
+	}
+	resp := map[string]any{
+		"id":         base,
 		"type":       "OrderedCollection",
-		"totalItems": len(items),
-		"items":      items,
-	})
+		"totalItems": total,
+		"items":      page,
+		"offset":     offset,
+		"limit":      limit,
+	}
+	if offset+len(page) < total {
+		resp["next"] = fmt.Sprintf("%s?limit=%d&offset=%d", base, limit, offset+len(page))
+	}
+	writeKNPJSON(w, http.StatusOK, resp)
 }
 
 func writeKNPJSON(w http.ResponseWriter, status int, v any) {

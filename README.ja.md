@@ -7,7 +7,7 @@ KNOTIA は、独立した分散型ソーシャルプラットフォームです�
 
 [English README](README.md)
 
-> **ステータス:** v0.10（KNP v0.2 基盤強化: 猶予期間付き鍵ローテーション、永続配信リトライキュー、能力広告、オンデマンドのリモート取得）。v0.9 の機能（投票・引用投稿・動画対応）も含みます。投稿で **投票**（2〜4 選択肢、単一/複数選択、任意の期限、1 アカウント 1 票、投票前の編集・締め切り、ActivityPub `Question` / KNP の `Vote` アクティビティと結果同期に対応）、**引用投稿**（引用元より広い公開範囲にはできず、KNP では引用元スナップショットを同梱、対応プロトコルでは `quote` / `embed.record`）、**最大 25 MiB のメディアアップロード**（JPEG/PNG/GIF/WebP 画像、MP4/WebM 動画、MP3 音声。`/media/{id}` で配信）に対応しています。ベースとして **v0.8 RSS / Atom フィード**（自動検出・条件付き GET・SSRF 対策・定期更新、`/feed.xml`・`/atom.xml`・`/users/{username}/feed.xml|atom.xml` の配信）、**v0.7 プロフィール編集・メディア・投稿編集**、**v0.6 管理コンソール・モデレーション・検索**、**ActivityPub Actor**（WebFinger、署名付き inbox/outbox、HTTP Signatures、Follow / Create / Update / Delete / Accept / Like / Announce / EmojiReact / Reply）、**KNP v0.1**（永続リトライ・dead-letter 表示）、**アカウント認証**（パスワード、セッション、API トークン、パスキー/WebAuthn、最初のアカウント = 管理者）、JSON スナップショットまたは任意の PostgreSQL 永続化、SSE リアルタイム更新、**Nostr**（リレー同期、クライアント署名イベント、NIP-07/NIP-46 署名）、**AT Protocol**（公開 AppView 読み取り + アプリパスワードによる PDS 書き込み）を含みます。実インスタンス（Mastodon / Misskey）・実リレー・実 WebAuthn での検証、正規化された PostgreSQL スキーマ、AT Protocol の本格 OAuth はロードマップ上でこれから対応します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
+> **ステータス:** v0.10（KNP v0.2 基盤強化: 猶予期間付き鍵ローテーション、KNP と ActivityPub 双方の永続配信リトライキュー、能力広告、オンデマンドのリモート取得、フォロワーコレクションのページネーションと増分同期、カスタムプロトコル向けの外部 HTTP アダプタプラグイン）。v0.9 の機能（投票・引用投稿・動画対応）も含みます。投稿で **投票**（2〜4 選択肢、単一/複数選択、任意の期限、1 アカウント 1 票、投票前の編集・締め切り、ActivityPub `Question` / KNP の `Vote` アクティビティと結果同期に対応）、**引用投稿**（引用元より広い公開範囲にはできず、KNP では引用元スナップショットを同梱、対応プロトコルでは `quote` / `embed.record`）、**最大 25 MiB のメディアアップロード**（JPEG/PNG/GIF/WebP 画像、MP4/WebM 動画、MP3 音声。`/media/{id}` で配信）に対応しています。ベースとして **v0.8 RSS / Atom フィード**（自動検出・条件付き GET・SSRF 対策・定期更新、`/feed.xml`・`/atom.xml`・`/users/{username}/feed.xml|atom.xml` の配信）、**v0.7 プロフィール編集・メディア・投稿編集**、**v0.6 管理コンソール・モデレーション・検索**、**ActivityPub Actor**（WebFinger、署名付き inbox/outbox、HTTP Signatures、Follow / Create / Update / Delete / Accept / Like / Announce / EmojiReact / Reply）、**KNP v0.1**（永続リトライ・dead-letter 表示）、**アカウント認証**（パスワード、セッション、API トークン、パスキー/WebAuthn、最初のアカウント = 管理者）、JSON スナップショットまたは任意の PostgreSQL 永続化、SSE リアルタイム更新、**Nostr**（リレー同期、クライアント署名イベント、NIP-07/NIP-46 署名）、**AT Protocol**（公開 AppView 読み取り + アプリパスワードによる PDS 書き込み）を含みます。実インスタンス（Mastodon / Misskey）・実リレー・実 WebAuthn での検証、正規化された PostgreSQL スキーマ、AT Protocol の本格 OAuth はロードマップ上でこれから対応します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
 
 ---
 
@@ -132,6 +132,7 @@ curl http://127.0.0.1:8787/knp/v1/keys/main
 | `KNOTIA_STATE_FILE` | `var/state.json` | 永続化スナップショット（アカウント・投稿・セッション）。空文字で永続化を無効化 |
 | `KNOTIA_MEDIA_DIR` | `var/media` | アップロード画像（アバター・投稿添付）の保存先。`/media/{id}` で配信 |
 | `KNOTIA_FEEDS_ALLOW_PRIVATE` | 未設定 | `1` でループバック・プライベートアドレスの RSS/Atom 購読を許可（SSRF 防止のため既定でブロック） |
+| `KNOTIA_ADAPTER_PLUGINS` | 未設定 | カスタムプロトコル向け外部 HTTP アダプタプラグインを定義した JSON ファイルのパス（specs/interoperability/adapter-plugins.md 参照） |
 | `KNOTIA_NOSTR_RELAYS` | 既定の公開リレー | 読み取りとクライアント署名イベント配信に使う Nostr リレー URL（カンマ区切り） |
 | `KNOTIA_RPID` | `KNOTIA_DOMAIN` | パスキー（WebAuthn）の Relying Party ID |
 | `KNOTIA_RP_ORIGINS` | `KNOTIA_INSTANCE_URL` | 許可する WebAuthn Origin（カンマ区切り） |

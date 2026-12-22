@@ -65,6 +65,7 @@ func (s *Service) persistRetryJob(job *retryJob) {
 	}
 	s.store.SaveDeliveryRetry(&model.DeliveryRetry{
 		DeliveryID:    job.DeliveryID,
+		Protocol:      model.ProtocolKnotia,
 		Domain:        job.Domain,
 		Activity:      raw,
 		Attempts:      job.Attempts,

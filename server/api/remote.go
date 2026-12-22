@@ -36,7 +36,7 @@ func (s *Server) handleRemotePost(w http.ResponseWriter, r *http.Request) {
 	}
 	protocol := model.Protocol(strings.ToLower(strings.TrimSpace(r.URL.Query().Get("protocol"))))
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
-	if protocol == "" || !protocol.Valid() {
+	if protocol == "" {
 		s.writeError(w, newInvalidInput("valid protocol query parameter is required"))
 		return
 	}
@@ -64,6 +64,10 @@ func (s *Server) handleRemotePost(w http.ResponseWriter, r *http.Request) {
 	}
 	a, ok := s.router.Adapter(protocol)
 	if !ok {
+		if !protocol.Valid() {
+			s.writeError(w, newInvalidInput("unknown protocol"))
+			return
+		}
 		s.writeError(w, &interop.CapabilityError{
 			Protocol: protocol,
 			Reason:   "no adapter registered for this protocol",

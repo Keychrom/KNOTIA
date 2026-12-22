@@ -9,6 +9,8 @@ import (
 // pending retries are not lost when the process stops.
 type DeliveryRetry struct {
 	DeliveryID    string          `json:"delivery_id"`
+	Protocol      Protocol        `json:"protocol,omitempty"`
+	AccountID     string          `json:"account_id,omitempty"`
 	Domain        string          `json:"domain"`
 	Activity      json.RawMessage `json:"activity"`
 	Attempts      int             `json:"attempts"`

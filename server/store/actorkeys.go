@@ -1,6 +1,10 @@
 package store
 
-import "github.com/knotia-project/knotia/server/model"
+import (
+	"time"
+
+	"github.com/knotia-project/knotia/server/model"
+)
 
 // SetActorKey stores the ActivityPub key pair for an account.
 func (m *Memory) SetActorKey(accountID string, key model.ActorKey) error {
@@ -24,15 +28,27 @@ func (m *Memory) GetActorKey(accountID string) (model.ActorKey, error) {
 	return key, nil
 }
 
-// RemoveFollow deletes a follow edge between followerID and followeeID.
-// It reports whether an edge was removed.
+// RemoveFollow deletes a follow edge between followerID and followeeID using
+// the current time for the change log. It reports whether an edge was removed.
 func (m *Memory) RemoveFollow(followerID, followeeID string) bool {
+	return m.RemoveFollowAt(followerID, followeeID, time.Now().UTC())
+}
+
+// RemoveFollowAt deletes a follow edge and records a removal in the followers
+// change log at time at.
+func (m *Memory) RemoveFollowAt(followerID, followeeID string, at time.Time) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	removed := false
 	for id, f := range m.follows {
 		if f.Follower.ID == followerID && f.Followee.ID == followeeID {
 			delete(m.follows, id)
+			m.followChanges = append(m.followChanges, model.FollowChange{
+				AccountID:  followAccountID(f),
+				FollowerID: followerID,
+				Removed:    true,
+				At:         at,
+			})
 			removed = true
 		}
 	}

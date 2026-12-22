@@ -42,7 +42,8 @@ Deliveries are returned with the API response and retained for diagnostics (`GET
 - A successful retry marks the delivery `delivered` with a reason such as `delivered after 3 attempts`.
 - Exhausted retries set `dead_letter: true` with `next_attempt_at` cleared; operators can list them via `GET /api/v1/deliveries?dead_letter=1` (or `status=failed`).
 - Refused deliveries are never retried and never fall back to broader visibility.
-- Retry jobs (delivery ID, domain, signed activity, attempts, next attempt time) are persisted in the state snapshot (`retry_jobs`) and restored when the service starts, so pending retries survive restarts. Delivered and dead-lettered jobs are removed from the persisted queue. (ActivityPub deliveries are not queued.)
+- Retry jobs (delivery ID, protocol, account, destination/inbox, activity body, attempts, next attempt time) are persisted in the state snapshot (`retry_jobs`) and restored when the service starts, so pending retries survive restarts. Delivered and dead-lettered jobs are removed from the persisted queue.
+- **ActivityPub deliveries** use the same persistent retry queue and backoff schedule as KNP: a failed signed POST to a remote inbox is retried, tracked on the delivery record (`attempts`, `next_attempt_at`, `dead_letter`), and resumed by the AP worker after a restart. Refused deliveries and inbox deduplication are never retried.
 - **Federation policy:** admins can set `open` or `allowlist` mode and `blocked` / `allowed` instance domains (`/api/v1/admin/federation`). Blocked instances (and non-allowed instances in allowlist mode) are refused on KNP/ActivityPub inbound inbox requests and skipped/refused on outbound delivery.
 
 ## 5. Updates and Deletions

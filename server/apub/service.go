@@ -55,6 +55,11 @@ type Service struct {
 	processed       map[string]time.Time
 	processedOrder  []string
 	allowLocalMedia bool
+
+	retryMu      sync.Mutex
+	retryQueue   []*apRetryJob
+	retryBackoff []time.Duration
+	retryTick    time.Duration
 }
 
 // NewService creates an ActivityPub federation service.
@@ -66,15 +71,18 @@ func NewService(st *store.Memory, instanceURL, domain string, clock func() time.
 		logger = slog.Default()
 	}
 	return &Service{
-		store:       st,
-		instanceURL: strings.TrimRight(instanceURL, "/"),
-		domain:      strings.ToLower(strings.TrimSpace(domain)),
-		clock:       clock,
-		logger:      logger,
-		client:      &http.Client{Timeout: defaultTimeout},
-		mediaClient: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		actors:      make(map[string]actorCacheEntry),
-		processed:   make(map[string]time.Time),
+		store:        st,
+		instanceURL:  strings.TrimRight(instanceURL, "/"),
+		domain:       strings.ToLower(strings.TrimSpace(domain)),
+		clock:        clock,
+		logger:       logger,
+		client:       &http.Client{Timeout: defaultTimeout},
+		mediaClient:  &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		actors:       make(map[string]actorCacheEntry),
+		processed:    make(map[string]time.Time),
+		retryQueue:   loadAPRetryJobs(st),
+		retryBackoff: append([]time.Duration(nil), defaultAPRetryBackoff...),
+		retryTick:    15 * time.Second,
 	}
 }
 
@@ -322,7 +330,7 @@ func (s *Service) FollowRemote(ctx context.Context, account *model.Account, iden
 	if err := s.deliverActivity(ctx, account, inbox, followActivity); err != nil {
 		d.Status = model.DeliveryFailed
 		d.Reason = err.Error()
-		s.store.AddDelivery(*d)
+		s.recordDelivery(account.ID, inbox, followActivity, d)
 		return nil, d, err
 	}
 	d.Status = model.DeliveryDelivered
@@ -397,7 +405,7 @@ func (s *Service) DeliverReply(ctx context.Context, account *model.Account, post
 		d.Status = model.DeliveryDelivered
 		d.RemoteObjectID = activity.ID
 	}
-	s.store.AddDelivery(*d)
+	s.recordDelivery(account.ID, inbox, activity, d)
 	return d
 }
 
@@ -460,7 +468,7 @@ func (s *Service) DeliverReaction(ctx context.Context, account *model.Account, t
 		d.Status = model.DeliveryDelivered
 		d.RemoteObjectID = activity.ID
 	}
-	s.store.AddDelivery(*d)
+	s.recordDelivery(account.ID, inbox, activity, d)
 	return d
 }
 
@@ -648,7 +656,7 @@ func (s *Service) DeliverPost(ctx context.Context, account *model.Account, post 
 			d.Status = model.DeliveryDelivered
 			d.RemoteObjectID = activity.ID
 		}
-		s.store.AddDelivery(d)
+		s.recordDelivery(account.ID, inbox, activity, &d)
 		deliveries = append(deliveries, d)
 	}
 	return deliveries
@@ -715,7 +723,7 @@ func (s *Service) DeliverUpdate(ctx context.Context, account *model.Account, pos
 			d.Status = model.DeliveryDelivered
 			d.RemoteObjectID = activity.ID
 		}
-		s.store.AddDelivery(d)
+		s.recordDelivery(account.ID, inbox, activity, &d)
 		deliveries = append(deliveries, d)
 	}
 	return deliveries
@@ -772,7 +780,7 @@ func (s *Service) DeliverDelete(ctx context.Context, account *model.Account, pos
 			d.Status = model.DeliveryDelivered
 			d.RemoteObjectID = activity.ID
 		}
-		s.store.AddDelivery(d)
+		s.recordDelivery(account.ID, inbox, activity, &d)
 		deliveries = append(deliveries, d)
 	}
 	return deliveries
@@ -935,7 +943,8 @@ func (s *Service) applyFollow(ctx context.Context, act *Activity, remote *Actor)
 		ID: model.NewID("delivery"), AccountID: local.ID, Protocol: model.ProtocolActivityPub,
 		Capability: "accept", Target: HostFromURL(act.Actor), CreatedAt: now,
 	}
-	if inbox := preferredInbox(remote); inbox == "" {
+	inbox := preferredInbox(remote)
+	if inbox == "" {
 		d.Status = model.DeliveryFailed
 		d.Reason = "remote actor has no inbox"
 	} else if err := s.deliverActivity(ctx, local, inbox, accept); err != nil {
@@ -946,7 +955,7 @@ func (s *Service) applyFollow(ctx context.Context, act *Activity, remote *Actor)
 		d.Status = model.DeliveryDelivered
 		d.RemoteObjectID = accept.ID
 	}
-	s.store.AddDelivery(d)
+	s.recordDelivery(local.ID, inbox, accept, &d)
 	return nil
 }
 
@@ -955,7 +964,7 @@ func (s *Service) applyUndo(act *Activity, remote *Actor) error {
 	if refType == "" || refType == "Follow" {
 		for _, account := range s.store.ListAccounts() {
 			if s.store.IsFollowing(remote.ID, account.ID) {
-				s.store.RemoveFollow(remote.ID, account.ID)
+				s.store.RemoveFollowAt(remote.ID, account.ID, s.clock())
 			}
 		}
 	}

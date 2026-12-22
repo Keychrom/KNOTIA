@@ -299,6 +299,124 @@ func (c *Client) SendToInbox(ctx context.Context, inboxURL string, activity *Act
 	return nil
 }
 
+// FollowersPage is a page of a remote followers collection (or an incremental
+// change page when Since is set).
+type FollowersPage struct {
+	ID         string   `json:"id"`
+	Type       string   `json:"type"`
+	TotalItems int      `json:"totalItems"`
+	Items      []string `json:"items"`
+	Added      []string `json:"added,omitempty"`
+	Removed    []string `json:"removed,omitempty"`
+	Offset     int      `json:"offset,omitempty"`
+	Limit      int      `json:"limit,omitempty"`
+	Next       string   `json:"next,omitempty"`
+	Since      string   `json:"since,omitempty"`
+	Until      string   `json:"until,omitempty"`
+}
+
+// FollowerChanges is the accumulated result of an incremental followers sync.
+type FollowerChanges struct {
+	Added      []string
+	Removed    []string
+	TotalItems int
+	Until      time.Time
+}
+
+func (c *Client) followersEndpoint(ctx context.Context, domain, userID string) (string, string, error) {
+	d, err := c.Discover(ctx, domain)
+	if err != nil {
+		return "", "", err
+	}
+	base := strings.TrimRight(d.Instance, "/")
+	return base + "/knp/v1/followers/" + url.PathEscape(userID), base + "/", nil
+}
+
+func validNextURL(next, basePrefix string) error {
+	if !strings.HasPrefix(next, basePrefix) {
+		return fmt.Errorf("knp: follower page next URL outside instance: %s", next)
+	}
+	return nil
+}
+
+// FetchFollowers retrieves a remote account's full followers collection by
+// following pagination links.
+func (c *Client) FetchFollowers(ctx context.Context, domain, userID string) ([]string, error) {
+	endpoint, basePrefix, err := c.followersEndpoint(ctx, domain, userID)
+	if err != nil {
+		return nil, err
+	}
+	endpoint += "?limit=200"
+	seen := make(map[string]bool)
+	out := make([]string, 0)
+	for page := 0; endpoint != "" && page < 1000; page++ {
+		data, err := c.getJSON(ctx, endpoint)
+		if err != nil {
+			return nil, fmt.Errorf("knp: fetch followers %s: %w", userID, err)
+		}
+		var p FollowersPage
+		if err := json.Unmarshal(data, &p); err != nil {
+			return nil, fmt.Errorf("knp: decode followers %s: %w", userID, err)
+		}
+		for _, id := range p.Items {
+			if !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+		next := p.Next
+		if next == "" {
+			if p.TotalItems > p.Offset+len(p.Items) && len(p.Items) > 0 {
+				next = fmt.Sprintf("%s?limit=%d&offset=%d", strings.SplitN(endpoint, "?", 2)[0], 200, p.Offset+len(p.Items))
+			} else {
+				break
+			}
+		}
+		if err := validNextURL(next, basePrefix); err != nil {
+			return nil, err
+		}
+		endpoint = next
+	}
+	return out, nil
+}
+
+// FetchFollowerChanges retrieves follower additions and removals since the
+// given time, following pagination links.
+func (c *Client) FetchFollowerChanges(ctx context.Context, domain, userID string, since time.Time) (*FollowerChanges, error) {
+	endpoint, basePrefix, err := c.followersEndpoint(ctx, domain, userID)
+	if err != nil {
+		return nil, err
+	}
+	endpoint += "?since=" + url.QueryEscape(since.UTC().Format(time.RFC3339)) + "&limit=200"
+	out := &FollowerChanges{}
+	for page := 0; endpoint != "" && page < 1000; page++ {
+		data, err := c.getJSON(ctx, endpoint)
+		if err != nil {
+			return nil, fmt.Errorf("knp: fetch follower changes %s: %w", userID, err)
+		}
+		var p FollowersPage
+		if err := json.Unmarshal(data, &p); err != nil {
+			return nil, fmt.Errorf("knp: decode follower changes %s: %w", userID, err)
+		}
+		out.Added = append(out.Added, p.Added...)
+		out.Removed = append(out.Removed, p.Removed...)
+		out.TotalItems = p.TotalItems
+		if p.Until != "" {
+			if t, err := time.Parse(time.RFC3339, p.Until); err == nil {
+				out.Until = t
+			}
+		}
+		if p.Next == "" {
+			break
+		}
+		if err := validNextURL(p.Next, basePrefix); err != nil {
+			return nil, err
+		}
+		endpoint = p.Next
+	}
+	return out, nil
+}
+
 // FetchUser fetches a remote actor document by URN or handle.
 func (c *Client) FetchUser(ctx context.Context, domain, identifier string) (*ActorDocument, error) {
 	d, err := c.Discover(ctx, domain)

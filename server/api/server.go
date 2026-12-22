@@ -193,6 +193,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
+	s.registerSafetyRoutes(mux)
 	mux.HandleFunc("GET /api/v1/updates", s.handleListUpdates)
 	mux.HandleFunc("GET /api/v1/updates/{version}", s.handleGetUpdate)
 
@@ -340,6 +341,7 @@ type postView struct {
 	Reactions  model.ReactionSummary `json:"reactions"`
 	QuotedPost *postView             `json:"quoted_post,omitempty"`
 	ViewerPoll *pollView             `json:"viewer_poll,omitempty"`
+	Bookmarked bool                  `json:"bookmarked,omitempty"`
 }
 
 // ---- Handlers ----
@@ -503,10 +505,7 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 			protocolFilter = map[model.Protocol]bool{protocol: true}
 		}
 	}
-	fetchLimit := limit
-	if len(protocolFilter) > 0 {
-		fetchLimit = 0
-	}
+	viewerID := s.optionalAccountID(r)
 	scope := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("scope")))
 	var posts []model.Post
 	switch scope {
@@ -515,11 +514,12 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		posts = s.store.ListHomeTimeline(current.ID, fetchLimit, "")
+		viewerID = current.ID
+		posts = s.store.ListHomeTimeline(current.ID, 0, "")
 	case "local":
-		posts = s.store.ListLocalTimeline(fetchLimit, "")
+		posts = s.store.ListLocalTimeline(0, "")
 	case "", "global", "federated":
-		posts = s.store.ListTimeline(fetchLimit, "")
+		posts = s.store.ListTimeline(0, "")
 	default:
 		s.writeError(w, fmt.Errorf("%w: unknown timeline scope %q", interop.ErrInvalidInput, scope))
 		return
@@ -531,12 +531,13 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 				filtered = append(filtered, p)
 			}
 		}
-		if len(filtered) > limit {
-			filtered = filtered[:limit]
-		}
 		posts = filtered
 	}
-	views := s.postViewsForRequest(posts, r)
+	posts = s.filterPostsForViewer(posts, viewerID)
+	if len(posts) > limit {
+		posts = posts[:limit]
+	}
+	views := s.postViewsFor(posts, viewerID)
 	writeJSON(w, http.StatusOK, map[string]any{"posts": views, "count": len(views), "scope": scope})
 }
 
@@ -547,8 +548,13 @@ func (s *Server) handleAccountPosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := queryInt(r, "limit", 50, 1, 200)
-	posts := s.store.ListPostsByAuthor(account.ID, limit)
-	views := s.postViewsForRequest(posts, r)
+	viewerID := s.optionalAccountID(r)
+	posts := s.store.ListPostsByAuthor(account.ID, 0)
+	posts = s.filterPostsForViewer(posts, viewerID)
+	if len(posts) > limit {
+		posts = posts[:limit]
+	}
+	views := s.postViewsFor(posts, viewerID)
 	writeJSON(w, http.StatusOK, map[string]any{"posts": views, "count": len(views)})
 }
 
@@ -559,7 +565,7 @@ type trendTag struct {
 
 func (s *Server) handleTrends(w http.ResponseWriter, r *http.Request) {
 	limit := queryInt(r, "limit", 10, 1, 50)
-	posts := s.store.ListTimeline(300, "")
+	posts := s.filterPostsForViewer(s.store.ListTimeline(300, ""), s.optionalAccountID(r))
 	counts := make(map[string]int)
 	names := make(map[string]string)
 	for _, p := range posts {
@@ -664,7 +670,12 @@ func (s *Server) handleGetPost(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, interop.ErrNotFound)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.postViewForRequest(*post, r))
+	viewerID := s.optionalAccountID(r)
+	if s.isBlockedBetween(viewerID, post.Author) {
+		s.writeBlockedError(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.postViewFor(*post, viewerID))
 }
 
 func (s *Server) handleDeletePost(w http.ResponseWriter, r *http.Request) {
@@ -717,6 +728,10 @@ func (s *Server) handleReply(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, interop.ErrForbidden)
 		return
 	}
+	if parent, err := s.store.GetPost(r.PathValue("id")); err == nil && s.isBlockedBetween(current.ID, parent.Author) {
+		s.writeBlockedError(w)
+		return
+	}
 	res, err := s.router.Reply(r.Context(), req.AccountID, r.PathValue("id"), req.Content, req.Visibility)
 	if err != nil {
 		s.writeError(w, err)
@@ -766,6 +781,10 @@ func (s *Server) handleInteraction(w http.ResponseWriter, r *http.Request, kind 
 		return
 	}
 	postID := r.PathValue("id")
+	if post, err := s.store.GetPost(postID); err == nil && s.isBlockedBetween(current.ID, post.Author) {
+		s.writeBlockedError(w)
+		return
+	}
 	var (
 		res *interop.InteractionResult
 		err error
@@ -812,6 +831,10 @@ func (s *Server) handleFollow(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, interop.ErrForbidden)
 		return
 	}
+	if s.followTargetBlocked(current.ID, req.Target) {
+		s.writeBlockedError(w)
+		return
+	}
 	res, err := s.router.Follow(r.Context(), req.AccountID, req.Target)
 	if err != nil {
 		s.writeError(w, err)
@@ -844,6 +867,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, fmt.Errorf("%w: unknown search scope %q", interop.ErrInvalidInput, scope))
 		return
 	}
+	viewerID := s.optionalAccountID(r)
 	posts := s.store.SearchPosts(q, 0)
 	if protocol != "" || scope == "local" {
 		filtered := make([]model.Post, 0, len(posts))
@@ -858,13 +882,18 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		}
 		posts = filtered
 	}
+	posts = s.filterPostsForViewer(posts, viewerID)
 	if len(posts) > limit {
 		posts = posts[:limit]
 	}
-	views := s.postViewsForRequest(posts, r)
+	views := s.postViewsFor(posts, viewerID)
 	accounts := s.store.SearchAccounts(q, limit)
+	viewerFilter := s.buildViewerFilter(viewerID)
 	accountViews := make([]accountView, 0, len(accounts))
 	for i := range accounts {
+		if viewerFilter.active() && authorMatchesKeys(model.AuthorFromAccount(&accounts[i]), viewerFilter.actorKeys) {
+			continue
+		}
 		accountViews = append(accountViews, s.accountView(&accounts[i]))
 	}
 	tagCounts := make(map[string]int)
@@ -916,7 +945,7 @@ func (s *Server) handleNotifications(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, interop.ErrForbidden)
 		return
 	}
-	all := s.store.ListNotifications(accountID)
+	all := s.filterNotificationsForViewer(s.store.ListNotifications(accountID), accountID)
 	groups := make(map[string]map[string]int)
 	for _, n := range all {
 		key := string(n.Actor.Protocol)
@@ -1054,7 +1083,11 @@ func (s *Server) postView(p model.Post) postView {
 }
 
 func (s *Server) postViewFor(p model.Post, viewerID string) postView {
-	v := postView{Post: p, Reactions: s.store.SummarizeReactions(p.ID)}
+	v := postView{
+		Post:       p,
+		Reactions:  s.store.SummarizeReactions(p.ID),
+		Bookmarked: viewerID != "" && s.store.IsBookmarked(viewerID, p.ID),
+	}
 	if p.QuotedPostID != "" {
 		if qp, err := s.store.GetPost(p.QuotedPostID); err == nil && !qp.Deleted {
 			qv := s.postViewFor(*qp, viewerID)

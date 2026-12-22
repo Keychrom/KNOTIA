@@ -15,9 +15,11 @@
 		type APITokenInfo,
 		type Attachment,
 		type AuditEntry,
+		type BlockInfo,
 		type CapabilitySet,
 		type Delivery,
 		type FeedInfo,
+		type MuteInfo,
 		type NotificationItem,
 		type PasskeyInfo,
 		type PostRevision,
@@ -103,7 +105,16 @@
 	let authDisplayName = $state('');
 	let authBusy = $state(false);
 
-	let view = $state<'home' | 'notifications' | 'search' | 'feeds' | 'profile' | 'settings' | 'admin' | 'updates'>('home');
+	let view = $state<
+		'home' | 'notifications' | 'search' | 'feeds' | 'bookmarks' | 'profile' | 'settings' | 'admin' | 'updates'
+	>('home');
+	let bookmarkedPosts = $state<PostView[]>([]);
+	let bookmarksLoading = $state(false);
+	let mutedAccounts = $state<MuteInfo[]>([]);
+	let mutedKeywords = $state<MuteInfo[]>([]);
+	let blockedAccounts = $state<BlockInfo[]>([]);
+	let safetyBusy = $state(false);
+	let muteKeywordInput = $state('');
 	let updates = $state<UpdateInfo[]>([]);
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
@@ -111,14 +122,14 @@
 	let currentVersion = $state('0.8.1');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
-	let updatesReturnView = $state<'home' | 'notifications' | 'search' | 'feeds' | 'profile'>('home');
+	let updatesReturnView = $state<'home' | 'notifications' | 'search' | 'feeds' | 'bookmarks' | 'profile'>('home');
 	let latestUpdate = $derived(updates[0] ?? null);
 	let updateDetail = $derived(
 		updateDetailVersion ? (updates.find((u) => u.version === updateDetailVersion) ?? null) : null
 	);
 	let settingsOpen = $state(false);
 	let adminOpen = $state(false);
-	let settingsSection = $state<'profile' | 'links' | 'security' | 'protocols' | 'data'>('profile');
+	let settingsSection = $state<'profile' | 'links' | 'security' | 'safety' | 'protocols' | 'data'>('profile');
 	let scope = $state<'home' | 'local' | 'global'>('home');
 	let timelineViews = $state<TimelineViewInfo[]>([]);
 	let activeViewId = $state<string | null>(null);
@@ -245,8 +256,10 @@
 				? '通知'
 				: view === 'search'
 					? '検索'
-					: view === 'feeds'
-						? 'フィード'
+				: view === 'feeds'
+					? 'フィード'
+					: view === 'bookmarks'
+						? 'ブックマーク'
 						: view === 'profile'
 							? 'プロフィール'
 							: view === 'updates'
@@ -872,8 +885,122 @@
 		timeline = timeline.map((p) => (p.id === updated.id ? updated : p));
 		profilePosts = profilePosts.map((p) => (p.id === updated.id ? updated : p));
 		feedPosts = feedPosts.map((p) => (p.id === updated.id ? updated : p));
+		bookmarkedPosts = bookmarkedPosts.map((p) => (p.id === updated.id ? updated : p));
 		if (searchResults !== null) {
 			searchResults = searchResults.map((p) => (p.id === updated.id ? updated : p));
+		}
+	}
+
+	function patchPostEverywhere(postId: string, patch: Partial<PostView>) {
+		const apply = (list: PostView[]) => list.map((p) => (p.id === postId ? { ...p, ...patch } : p));
+		timeline = apply(timeline);
+		profilePosts = apply(profilePosts);
+		feedPosts = apply(feedPosts);
+		bookmarkedPosts = apply(bookmarkedPosts);
+		if (searchResults !== null) searchResults = apply(searchResults);
+		if (quotedPost?.id === postId) quotedPost = { ...quotedPost, ...patch };
+	}
+
+	async function toggleBookmark(post: PostView) {
+		if (!me || busy) return;
+		busy = true;
+		error = '';
+		notice = '';
+		try {
+			if (post.bookmarked) {
+				await api.unbookmarkPost(post.id);
+				patchPostEverywhere(post.id, { bookmarked: false });
+				if (view === 'bookmarks') {
+					bookmarkedPosts = bookmarkedPosts.filter((p) => p.id !== post.id);
+				}
+				notice = 'ブックマークを解除しました';
+			} else {
+				await api.bookmarkPost(post.id);
+				patchPostEverywhere(post.id, { bookmarked: true });
+				if (view === 'bookmarks' && !bookmarkedPosts.some((p) => p.id === post.id)) {
+					bookmarkedPosts = [{ ...post, bookmarked: true }, ...bookmarkedPosts];
+				}
+				notice = 'ブックマークに保存しました';
+			}
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function muteAuthor(post: PostView) {
+		if (!me || busy) return;
+		busy = true;
+		error = '';
+		notice = '';
+		const author = post.author;
+		try {
+			await api.createMute({
+				actor_id: author.id,
+				local_account_id: author.local_account_id,
+				handle: author.handle,
+				display_name: author.display_name,
+				protocol: author.protocol
+			});
+			notice = `${author.display_name || author.handle || author.id} をミュートしました`;
+			await reloadAfterSafetyChange();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function blockAuthor(post: PostView) {
+		if (!me || busy) return;
+		const author = post.author;
+		if (
+			!window.confirm(
+				`${author.display_name || author.handle || author.id} をブロックしますか？投稿が非表示になり、フォロー・返信・リアクションができなくなります。`
+			)
+		) {
+			return;
+		}
+		busy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.createBlock({
+				actor_id: author.id,
+				local_account_id: author.local_account_id,
+				handle: author.handle,
+				display_name: author.display_name,
+				protocol: author.protocol
+			});
+			notice = `${author.display_name || author.handle || author.id} をブロックしました`;
+			await reloadAfterSafetyChange();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function reloadSearchResults() {
+		const q = searchQuery.trim();
+		if (!q) return;
+		const res = await api.search(q);
+		searchResults = res.posts ?? [];
+		searchAccounts = res.accounts ?? [];
+	}
+
+	async function reloadAfterSafetyChange() {
+		try {
+			const tasks: Promise<unknown>[] = [loadNotifications(), loadTrends()];
+			if (view === 'home') tasks.push(loadTimeline());
+			if (view === 'profile') tasks.push(loadProfilePosts());
+			if (view === 'bookmarks') tasks.push(loadBookmarks());
+			if (view === 'feeds') tasks.push(loadFeeds());
+			if (view === 'search' && searchQuery.trim()) tasks.push(reloadSearchResults());
+			await Promise.all(tasks);
+		} catch (e) {
+			error = describeError(e);
 		}
 	}
 
@@ -1076,6 +1203,10 @@
 		notifications = [];
 		trends = [];
 		profilePosts = [];
+		bookmarkedPosts = [];
+		mutedAccounts = [];
+		mutedKeywords = [];
+		blockedAccounts = [];
 		searchResults = null;
 		composerDeliveries = [];
 		composerAttachments = [];
@@ -1134,6 +1265,7 @@
 			if (view === 'profile') await loadProfilePosts();
 			if (view === 'notifications') await loadNotifications();
 			if (view === 'feeds') await loadFeeds();
+			if (view === 'bookmarks') await loadBookmarks();
 			if (settingsOpen) await loadTokens();
 		} catch (e) {
 			error = describeError(e);
@@ -1331,6 +1463,89 @@
 		profilePosts = res.posts ?? [];
 	}
 
+	async function loadBookmarks() {
+		if (!me) return;
+		bookmarksLoading = true;
+		try {
+			const res = await api.bookmarks(100);
+			bookmarkedPosts = res.posts ?? [];
+		} catch (e) {
+			error = describeError(e);
+			bookmarkedPosts = [];
+		} finally {
+			bookmarksLoading = false;
+		}
+	}
+
+	async function loadSafety() {
+		try {
+			const [m, b] = await Promise.all([api.mutes(), api.blocks()]);
+			mutedAccounts = m.accounts ?? [];
+			mutedKeywords = m.keywords ?? [];
+			blockedAccounts = b.blocks ?? [];
+		} catch {
+			mutedAccounts = [];
+			mutedKeywords = [];
+			blockedAccounts = [];
+		}
+	}
+
+	async function addMuteKeyword() {
+		const keyword = muteKeywordInput.trim();
+		if (!keyword || !me || safetyBusy) return;
+		safetyBusy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.createMute({ kind: 'keyword', keyword });
+			muteKeywordInput = '';
+			await loadSafety();
+			notice = `キーワード「${keyword}」をミュートしました`;
+			await reloadAfterSafetyChange();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			safetyBusy = false;
+		}
+	}
+
+	async function removeMute(m: MuteInfo) {
+		if (safetyBusy) return;
+		safetyBusy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.deleteMute(m.id);
+			await loadSafety();
+			notice =
+				m.kind === 'keyword'
+					? `キーワード「${m.keyword}」のミュートを解除しました`
+					: 'アカウントのミュートを解除しました';
+			await reloadAfterSafetyChange();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			safetyBusy = false;
+		}
+	}
+
+	async function removeBlock(b: BlockInfo) {
+		if (safetyBusy) return;
+		safetyBusy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.deleteBlock(b.id);
+			await loadSafety();
+			notice = 'ブロックを解除しました';
+			await reloadAfterSafetyChange();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			safetyBusy = false;
+		}
+	}
+
 	async function loadFeeds() {
 		try {
 			const [list, items] = await Promise.all([api.feeds(), api.feedItems(50)]);
@@ -1518,7 +1733,7 @@
 		}
 	}
 
-	async function switchView(target: 'home' | 'notifications' | 'search' | 'feeds' | 'profile' | 'settings' | 'admin') {
+	async function switchView(target: 'home' | 'notifications' | 'search' | 'feeds' | 'bookmarks' | 'profile' | 'settings' | 'admin') {
 		if (target === 'settings') {
 			await openSettings();
 			return;
@@ -1543,6 +1758,8 @@
 				await loadNotifications();
 			} else if (target === 'feeds') {
 				await loadFeeds();
+			} else if (target === 'bookmarks') {
+				await loadBookmarks();
 			} else if (target === 'profile') {
 				await loadProfilePosts();
 				me = await api.me();
@@ -1675,7 +1892,9 @@
 		return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 	}
 
-	async function openSettings(section?: 'profile' | 'links' | 'security' | 'protocols' | 'data') {
+	async function openSettings(
+		section?: 'profile' | 'links' | 'security' | 'safety' | 'protocols' | 'data'
+	) {
 		if (section) settingsSection = section;
 		settingsOpen = true;
 		adminOpen = false;
@@ -1683,7 +1902,7 @@
 		notice = '';
 		adminNotice = '';
 		try {
-			await Promise.all([loadTokens(), loadPasskeys()]);
+			await Promise.all([loadTokens(), loadPasskeys(), loadSafety()]);
 			me = await api.me();
 			syncProfileForm();
 		} catch (e) {
@@ -2540,12 +2759,27 @@
 					<Icon name="star" size={18} />
 					{#if post.reactions.likes > 0}<span>{post.reactions.likes}</span>{/if}
 				</button>
+				<button
+					class="icon-btn {post.bookmarked ? 'active' : ''}"
+					onclick={() => toggleBookmark(post)}
+					title={post.bookmarked ? 'ブックマークを解除' : 'ブックマーク'}
+					aria-label="ブックマーク">
+					<Icon name="bookmark" size={18} />
+				</button>
 				<button class="icon-btn" onclick={() => toggleEmoji(post.id)} title="リアクション" aria-label="リアクション">
 					<Icon name="smile" size={18} />
 				</button>
 				{#if !post.author.local_account_id}
 					<button class="icon-btn" onclick={() => follow(post)} title="フォロー" aria-label="フォロー">
 						<Icon name="plus" size={18} />
+					</button>
+				{/if}
+				{#if post.author.local_account_id !== me?.id}
+					<button class="icon-btn" onclick={() => muteAuthor(post)} title="このアカウントをミュート" aria-label="ミュート">
+						<Icon name="bellOff" size={18} />
+					</button>
+					<button class="icon-btn danger" onclick={() => blockAuthor(post)} title="このアカウントをブロック" aria-label="ブロック">
+						<Icon name="shield" size={17} />
 					</button>
 				{/if}
 				<button class="icon-btn" onclick={() => reportPost(post)} title="通報" aria-label="通報">
@@ -2686,6 +2920,9 @@
 					onclick={() => switchView('notifications')}>
 					<Icon name="bell" /><span>通知</span>
 					{#if unreadCount > 0}<span class="nav-badge">{unreadCount}</span>{/if}
+				</button>
+				<button class="nav-item {view === 'bookmarks' ? 'active' : ''}" onclick={() => switchView('bookmarks')}>
+					<Icon name="bookmark" /><span>ブックマーク</span>
 				</button>
 				<button class="nav-item {view === 'search' ? 'active' : ''}" onclick={() => switchView('search')}>
 					<Icon name="search" /><span>検索</span>
@@ -3097,6 +3334,23 @@
 						<p class="empty">通知はまだありません。</p>
 					{/if}
 				</section>
+			{:else if view === 'bookmarks'}
+				<section class="list-page">
+					<div class="section-bar">
+						<span>保存した投稿</span>
+						<span class="spacer"></span>
+						<span>{bookmarkedPosts.length} 件</span>
+					</div>
+					{#if bookmarksLoading && bookmarkedPosts.length === 0}
+						<p class="empty">読み込み中…</p>
+					{/if}
+					{#each bookmarkedPosts as post (post.id)}
+						{@render postCard(post)}
+					{/each}
+					{#if !bookmarksLoading && bookmarkedPosts.length === 0}
+						<p class="empty">ブックマークした投稿はありません。</p>
+					{/if}
+				</section>
 			{:else if view === 'search'}
 				<section class="list-page">
 					<form
@@ -3437,6 +3691,10 @@
 					<button class="window-tab {settingsSection === 'security' ? 'active' : ''}" onclick={() => (settingsSection = 'security')}>
 						<Icon name="lock" size={16} /><span>認証・API</span>
 					</button>
+					<div class="window-side-label">安全</div>
+					<button class="window-tab {settingsSection === 'safety' ? 'active' : ''}" onclick={() => (settingsSection = 'safety')}>
+						<Icon name="shield" size={16} /><span>ミュート・ブロック</span>
+					</button>
 					<div class="window-side-label">連合</div>
 					<button class="window-tab {settingsSection === 'protocols' ? 'active' : ''}" onclick={() => (settingsSection = 'protocols')}>
 						<Icon name="globe" size={16} /><span>プロトコル・配信</span>
@@ -3662,6 +3920,71 @@
 										<p class="muted small">API トークンはありません。</p>
 									{/if}
 								</div>
+						</div>
+					{:else if settingsSection === 'safety'}
+						<div class="window-section">
+							<div class="settings-card">
+								<h2><Icon name="bellOff" size={16} /> ミュートしたキーワード</h2>
+								<p class="muted small">
+									投稿本文またはコンテンツ警告にキーワードを含む投稿を、タイムライン・検索・通知・ブックマークから非表示にします（ローカル設定）。
+								</p>
+								<form
+									class="token-form"
+									onsubmit={(e) => {
+										e.preventDefault();
+										void addMuteKeyword();
+									}}>
+									<input bind:value={muteKeywordInput} maxlength="100" placeholder="ミュートするキーワード" />
+									<button class="primary sm" type="submit" disabled={safetyBusy || !muteKeywordInput.trim()}>
+										追加
+									</button>
+								</form>
+								{#each mutedKeywords as m (m.id)}
+									<div class="identity-row">
+										<span>{m.keyword}</span>
+										<button class="ghost sm" onclick={() => removeMute(m)} disabled={safetyBusy}>解除</button>
+									</div>
+								{/each}
+								{#if mutedKeywords.length === 0}
+									<p class="muted small">ミュートしたキーワードはありません。</p>
+								{/if}
+							</div>
+							<div class="settings-card">
+								<h2><Icon name="bellOff" size={16} /> ミュートしたアカウント</h2>
+								<p class="muted small">
+									投稿のミュートボタンから追加できます。ミュートしたアカウントの投稿は一覧に表示されなくなります。
+								</p>
+								{#each mutedAccounts as m (m.id)}
+									<div class="identity-row">
+										<span>
+											<strong>{m.display_name || m.handle || m.target_id}</strong>
+											<span class="muted small">{m.handle || m.target_id}</span>
+										</span>
+										<button class="ghost sm" onclick={() => removeMute(m)} disabled={safetyBusy}>解除</button>
+									</div>
+								{/each}
+								{#if mutedAccounts.length === 0}
+									<p class="muted small">ミュートしたアカウントはありません。</p>
+								{/if}
+							</div>
+							<div class="settings-card">
+								<h2><Icon name="shield" size={16} /> ブロックしたアカウント</h2>
+								<p class="muted small">
+									ブロックは双方向に投稿を非表示にし、フォロー・返信・リアクション・投票を拒否します（ローカル設定。相手のインスタンスには通知されません）。
+								</p>
+								{#each blockedAccounts as b (b.id)}
+									<div class="identity-row">
+										<span>
+											<strong>{b.display_name || b.handle || b.target_id}</strong>
+											<span class="muted small">{b.handle || b.target_id}</span>
+										</span>
+										<button class="ghost sm" onclick={() => removeBlock(b)} disabled={safetyBusy}>解除</button>
+									</div>
+								{/each}
+								{#if blockedAccounts.length === 0}
+									<p class="muted small">ブロックしたアカウントはありません。</p>
+								{/if}
+							</div>
 						</div>
 					{:else if settingsSection === 'protocols'}
 						<div class="window-section">

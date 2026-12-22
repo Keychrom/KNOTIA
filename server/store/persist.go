@@ -32,6 +32,9 @@ type snapshot struct {
 	FollowChanges []model.FollowChange      `json:"follow_changes,omitempty"`
 	Relays        []model.Relay             `json:"relays,omitempty"`
 	TimelineViews []model.TimelineView      `json:"timeline_views,omitempty"`
+	Mutes         []model.Mute              `json:"mutes,omitempty"`
+	Blocks        []model.Block             `json:"blocks,omitempty"`
+	Bookmarks     []model.Bookmark          `json:"bookmarks,omitempty"`
 	Passwords     map[string]string         `json:"passwords,omitempty"`
 	Sessions      map[string]model.Session  `json:"sessions,omitempty"`
 	Tokens        map[string]model.APIToken `json:"tokens,omitempty"`
@@ -129,6 +132,21 @@ func (m *Memory) SaveToFile(path string) error {
 			cp := *v
 			cp.Protocols = append([]model.Protocol(nil), v.Protocols...)
 			snap.TimelineViews = append(snap.TimelineViews, cp)
+		}
+	}
+	for _, id := range m.muteOrder {
+		if v := m.mutes[id]; v != nil {
+			snap.Mutes = append(snap.Mutes, *v)
+		}
+	}
+	for _, id := range m.blockOrder {
+		if v := m.blocks[id]; v != nil {
+			snap.Blocks = append(snap.Blocks, *v)
+		}
+	}
+	for _, id := range m.bookmarkOrder {
+		if v := m.bookmarks[id]; v != nil {
+			snap.Bookmarks = append(snap.Bookmarks, *v)
 		}
 	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
@@ -302,6 +320,27 @@ func (m *Memory) LoadFromFile(path string) error {
 		v.Protocols = append([]model.Protocol(nil), snap.TimelineViews[i].Protocols...)
 		m.timelineViews[v.ID] = &v
 		m.timelineViewOrder = append(m.timelineViewOrder, v.ID)
+	}
+	m.mutes = make(map[string]*model.Mute, len(snap.Mutes))
+	m.muteOrder = m.muteOrder[:0]
+	for i := range snap.Mutes {
+		v := snap.Mutes[i]
+		m.mutes[v.ID] = &v
+		m.muteOrder = append(m.muteOrder, v.ID)
+	}
+	m.blocks = make(map[string]*model.Block, len(snap.Blocks))
+	m.blockOrder = m.blockOrder[:0]
+	for i := range snap.Blocks {
+		v := snap.Blocks[i]
+		m.blocks[v.ID] = &v
+		m.blockOrder = append(m.blockOrder, v.ID)
+	}
+	m.bookmarks = make(map[string]*model.Bookmark, len(snap.Bookmarks))
+	m.bookmarkOrder = m.bookmarkOrder[:0]
+	for i := range snap.Bookmarks {
+		v := snap.Bookmarks[i]
+		m.bookmarks[v.ID] = &v
+		m.bookmarkOrder = append(m.bookmarkOrder, v.ID)
 	}
 
 	m.passwords = make(map[string]string, len(snap.Passwords))

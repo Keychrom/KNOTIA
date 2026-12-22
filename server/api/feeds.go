@@ -115,8 +115,12 @@ func (s *Server) handleRefreshFeed(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleFeedItems(w http.ResponseWriter, r *http.Request) {
 	limit := queryInt(r, "limit", 50, 1, 200)
-	posts := s.store.ListFeedPosts(limit)
-	views := s.postViewsForRequest(posts, r)
+	viewerID := s.optionalAccountID(r)
+	posts := s.filterPostsForViewer(s.store.ListFeedPosts(0), viewerID)
+	if len(posts) > limit {
+		posts = posts[:limit]
+	}
+	views := s.postViewsFor(posts, viewerID)
 	writeJSON(w, http.StatusOK, map[string]any{"posts": views, "count": len(views)})
 }
 

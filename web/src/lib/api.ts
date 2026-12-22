@@ -83,6 +83,31 @@ export interface PostView extends Post {
 	reactions: ReactionSummary;
 	quoted_post?: PostView;
 	viewer_poll?: ViewerPoll;
+	bookmarked?: boolean;
+}
+
+export interface MuteInfo {
+	id: string;
+	account_id: string;
+	kind: 'account' | 'keyword' | string;
+	target_id?: string;
+	local_account_id?: string;
+	handle?: string;
+	display_name?: string;
+	protocol?: Protocol;
+	keyword?: string;
+	created_at: string;
+}
+
+export interface BlockInfo {
+	id: string;
+	account_id: string;
+	target_id: string;
+	local_account_id?: string;
+	handle?: string;
+	display_name?: string;
+	protocol?: Protocol;
+	created_at: string;
 }
 
 export interface PostRevision {
@@ -539,6 +564,52 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ name, protocols })
 		}),
+	mutes: () =>
+		request<{ mutes: MuteInfo[]; accounts: MuteInfo[]; keywords: MuteInfo[]; count: number }>(
+			'/api/v1/mutes'
+		),
+	createMute: (body: {
+		kind?: string;
+		target?: string;
+		actor_id?: string;
+		local_account_id?: string;
+		handle?: string;
+		display_name?: string;
+		protocol?: string;
+		keyword?: string;
+	}) =>
+		request<{ mute: MuteInfo; created: boolean }>('/api/v1/mutes', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	deleteMute: (id: string) =>
+		request<void>(`/api/v1/mutes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	blocks: () => request<{ blocks: BlockInfo[]; count: number }>('/api/v1/blocks'),
+	createBlock: (body: {
+		target?: string;
+		actor_id?: string;
+		local_account_id?: string;
+		handle?: string;
+		display_name?: string;
+		protocol?: string;
+	}) =>
+		request<{ block: BlockInfo; created: boolean }>('/api/v1/blocks', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	deleteBlock: (id: string) =>
+		request<void>(`/api/v1/blocks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	bookmarkPost: (postId: string) =>
+		request<{ bookmarked: boolean; created: boolean }>(
+			`/api/v1/posts/${encodeURIComponent(postId)}/bookmark`,
+			{ method: 'POST' }
+		),
+	unbookmarkPost: (postId: string) =>
+		request<void>(`/api/v1/posts/${encodeURIComponent(postId)}/bookmark`, { method: 'DELETE' }),
+	bookmarks: (limit = 50) =>
+		request<{ posts: PostView[]; count: number }>(
+			`/api/v1/bookmarks?limit=${encodeURIComponent(String(limit))}`
+		),
 	updateTimelineView: (
 		id: string,
 		body: { name?: string; protocols?: string[] }

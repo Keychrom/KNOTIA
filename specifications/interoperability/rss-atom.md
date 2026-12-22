@@ -37,8 +37,13 @@ Each entry becomes a `model.Post` with:
 - `source.signature_reference = <feed URL>`
 - Author: `protocol = rss | atom`, `display_name = item author or feed title`,
   `instance = site host`
-- Image enclosures / Atom image enclosures become a single attachment; feed
-  categories become hashtag tags.
+- RSS `<enclosure>`, Media RSS `<media:content>` and Atom
+  `<link rel="enclosure">` entries become post attachments (up to 4, preserving
+  order, relative URLs resolved): images (`image/*`), audio (`audio/*`) and
+  video (`video/*`) are accepted; a missing or `application/octet-stream` type
+  is inferred from the URL extension (`.jpg`, `.png`, `.mp3`, `.m4a`, `.ogg`,
+  `.mp4`, `.webm`, …). Non-media enclosures (for example PDFs) are ignored.
+  Feed categories become hashtag tags.
 
 Imported objects are never rewritten as native KNOTIA posts.
 

@@ -89,6 +89,10 @@ func (s *Server) handleVotePoll(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, interop.ErrNotFound)
 		return
 	}
+	if s.isBlockedBetween(current.ID, post.Author) {
+		s.writeBlockedError(w)
+		return
+	}
 	if post.Poll == nil {
 		s.writeError(w, newInvalidInput("post has no poll"))
 		return

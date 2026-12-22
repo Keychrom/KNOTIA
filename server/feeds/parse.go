@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -30,6 +31,57 @@ type Item struct {
 	Categories []string
 	ImageURL   string
 	MediaType  string
+	Enclosures []Enclosure
+}
+
+// Enclosure is a media attachment referenced by a feed entry (RSS enclosure,
+// Media RSS content or Atom link rel="enclosure").
+type Enclosure struct {
+	URL       string
+	MediaType string
+}
+
+func normalizeMediaType(rawType, rawURL string) string {
+	ct := strings.ToLower(strings.TrimSpace(strings.Split(rawType, ";")[0]))
+	if ct == "" || ct == "application/octet-stream" {
+		ct = inferMediaType(rawURL)
+	}
+	if strings.HasPrefix(ct, "image/") || strings.HasPrefix(ct, "audio/") || strings.HasPrefix(ct, "video/") {
+		return ct
+	}
+	return ""
+}
+
+func inferMediaType(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	switch strings.ToLower(path.Ext(u.Path)) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".m4a":
+		return "audio/mp4"
+	case ".ogg", ".oga":
+		return "audio/ogg"
+	case ".wav":
+		return "audio/wav"
+	case ".mp4", ".m4v":
+		return "video/mp4"
+	case ".webm":
+		return "video/webm"
+	case ".mov":
+		return "video/quicktime"
+	}
+	return ""
 }
 
 // Parsed is the normalized representation of an RSS or Atom document.
@@ -148,6 +200,24 @@ func Parse(data []byte, baseURL string) (*Parsed, error) {
 				item.ImageURL = resolveRef(base, image)
 				item.MediaType = mediaType
 			}
+			for _, enc := range it.Enclosures {
+				u := resolveRef(base, strings.TrimSpace(enc.URL))
+				if u == "" {
+					continue
+				}
+				if ct := normalizeMediaType(enc.Type, u); ct != "" {
+					item.Enclosures = append(item.Enclosures, Enclosure{URL: u, MediaType: ct})
+				}
+			}
+			for _, mc := range it.MediaContents {
+				u := resolveRef(base, strings.TrimSpace(mc.URL))
+				if u == "" {
+					continue
+				}
+				if ct := normalizeMediaType(mc.Type, u); ct != "" {
+					item.Enclosures = append(item.Enclosures, Enclosure{URL: u, MediaType: ct})
+				}
+			}
 			for _, c := range it.Categories {
 				if c = strings.TrimSpace(c); c != "" {
 					item.Categories = append(item.Categories, c)
@@ -187,10 +257,17 @@ func Parse(data []byte, baseURL string) (*Parsed, error) {
 				switch {
 				case (rel == "alternate" || rel == "") && l.Href != "" && item.Link == "":
 					item.Link = resolveRef(base, l.Href)
-				case rel == "enclosure" && l.Href != "" && item.ImageURL == "" &&
-					strings.HasPrefix(strings.ToLower(l.Type), "image/"):
-					item.ImageURL = resolveRef(base, l.Href)
-					item.MediaType = strings.ToLower(strings.TrimSpace(l.Type))
+				case rel == "enclosure" && l.Href != "":
+					u := resolveRef(base, l.Href)
+					ct := normalizeMediaType(l.Type, u)
+					if ct == "" {
+						continue
+					}
+					item.Enclosures = append(item.Enclosures, Enclosure{URL: u, MediaType: ct})
+					if item.ImageURL == "" && strings.HasPrefix(ct, "image/") {
+						item.ImageURL = u
+						item.MediaType = ct
+					}
 				}
 			}
 			for _, c := range e.Categories {

@@ -2385,3 +2385,23 @@ img.avatar {
 .view-manager-row .icon-btn {
 	font-size: 14px;
 }
+
+/* ---------- v0.8.3: bookmarks & safety ---------- */
+
+.icon-btn.active {
+	color: var(--accent);
+	background: var(--accent-soft);
+}
+
+@media (max-width: 760px) {
+	.nav-list {
+		justify-content: flex-start;
+		gap: 2px;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	.nav-item {
+		flex: 1 0 auto;
+		padding: 5px 6px;
+	}
+}

@@ -435,17 +435,7 @@ func (s *Service) ingest(feed *model.Feed, items []Item) (int, error) {
 				SignatureReference: feed.URL,
 			},
 		}
-		if item.ImageURL != "" && (strings.HasPrefix(item.ImageURL, "http://") || strings.HasPrefix(item.ImageURL, "https://")) {
-			mediaType := item.MediaType
-			if mediaType == "" {
-				mediaType = "image/*"
-			}
-			post.Attachments = []model.Attachment{{
-				URL:         item.ImageURL,
-				MediaType:   mediaType,
-				Description: title,
-			}}
-		}
+		post.Attachments = feedAttachments(item, title)
 		for _, c := range item.Categories {
 			name := strings.TrimSpace(c)
 			if name == "" {
@@ -468,6 +458,42 @@ func (s *Service) ingest(feed *model.Feed, items []Item) (int, error) {
 		created++
 	}
 	return created, nil
+}
+
+// feedAttachments maps feed enclosures (images, audio, video) to post
+// attachments, preserving order and capping at four items.
+func feedAttachments(item Item, description string) []model.Attachment {
+	out := make([]model.Attachment, 0, 4)
+	seen := make(map[string]bool)
+	add := func(rawURL, mediaType string) {
+		rawURL = strings.TrimSpace(rawURL)
+		if rawURL == "" || seen[rawURL] || len(out) >= 4 {
+			return
+		}
+		if !strings.HasPrefix(rawURL, "http://") && !strings.HasPrefix(rawURL, "https://") {
+			return
+		}
+		mt := strings.ToLower(strings.TrimSpace(mediaType))
+		if mt == "" {
+			mt = inferMediaType(rawURL)
+		}
+		if !strings.HasPrefix(mt, "image/") && !strings.HasPrefix(mt, "audio/") && !strings.HasPrefix(mt, "video/") {
+			return
+		}
+		seen[rawURL] = true
+		out = append(out, model.Attachment{URL: rawURL, MediaType: mt, Description: description})
+	}
+	for _, enc := range item.Enclosures {
+		add(enc.URL, enc.MediaType)
+	}
+	if len(out) == 0 && item.ImageURL != "" {
+		mt := item.MediaType
+		if mt == "" {
+			mt = "image/*"
+		}
+		add(item.ImageURL, mt)
+	}
+	return out
 }
 
 func itemTime(it Item) time.Time {

@@ -50,6 +50,12 @@ type Memory struct {
 	relayOrder        []string
 	timelineViews     map[string]*model.TimelineView
 	timelineViewOrder []string
+	mutes             map[string]*model.Mute
+	muteOrder         []string
+	blocks            map[string]*model.Block
+	blockOrder        []string
+	bookmarks         map[string]*model.Bookmark
+	bookmarkOrder     []string
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -84,6 +90,9 @@ func NewMemory() *Memory {
 		retryJobs:        make(map[string]*model.DeliveryRetry),
 		relays:           make(map[string]*model.Relay),
 		timelineViews:    make(map[string]*model.TimelineView),
+		mutes:            make(map[string]*model.Mute),
+		blocks:           make(map[string]*model.Block),
+		bookmarks:        make(map[string]*model.Bookmark),
 		federationMode:   FederationModeOpen,
 		blockedInstances: make(map[string]bool),
 		allowedInstances: make(map[string]bool),

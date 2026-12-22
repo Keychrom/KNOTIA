@@ -133,8 +133,8 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Capability matrix entries for RSS and Atom (read-only feed sources)
 - [x] Web UI: Feeds view (subscribe, refresh, delete, status, ingested posts), RSS/Atom timeline filters and footer links
 - [x] OPML import/export (`GET/POST /api/v1/feeds/opml`, Feeds view buttons) (v0.8.2)
-- [ ] WebSub/PubSubHubbub push, per-feed filtering and mute rules
-- [ ] Podcast enclosures / audio and video players
+- [ ] WebSub/PubSubHubbub push, per-feed filtering rules (global account/keyword mutes shipped in v0.8.3)
+- [x] Podcast enclosures / audio and video players: RSS enclosure, Media RSS content and Atom `link rel="enclosure"` mapped to post attachments (image/audio/video, up to 4) rendered with native players (v0.8.3)
 
 ## v0.9 — Polls, quote posts & video
 
@@ -185,13 +185,21 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Version shown in the right footer (`KNOTIA v0.8.1`) and used for all future patch releases (0.8.2, …)
 - [x] Spec (`specifications/core/updates.md`) and README/roadmap documentation
 
-## v0.8.2 — Major update: edit history, tab manager, OPML, account archive (current)
+## v0.8.2 — Major update: edit history, tab manager, OPML, account archive
 
 - [x] Post edit history: every edit that changes content, CW or attachments appends a persisted previous-version snapshot (`post_revisions`); `GET /api/v1/posts/{id}/revisions` (newest first; public posts readable, other visibilities owner/admin only); Web UI "編集済み" opens the history panel
 - [x] Custom federation tab editing and reordering: `PATCH /api/v1/timeline/views/{id}` (name and/or protocols, conflict checks), `POST /api/v1/timeline/views/reorder` (exact permutation of the account's views); home header gear button opens a manager with up/down, edit and delete
 - [x] Feed OPML import/export: `GET /api/v1/feeds/opml` (OPML 2.0 attachment of the caller's feeds), `POST /api/v1/feeds/opml` (raw XML or JSON-wrapped; nested outlines, max 512 KiB / 200 outlines, duplicate skip, per-feed errors); Feeds view buttons
 - [x] Account export/import archive (`format: knotia-account-export`, v1): `GET /api/v1/accounts/me/export` and `POST /api/v1/accounts/me/import`; restores profile, native posts (original timestamps, visibility, tags, attachments, polls with votes reset; no federation delivery), feeds, timeline views and following; skips duplicates; never includes or overwrites credentials, tokens, passkeys or identity proofs; Settings → データ・移行 UI
 - [x] Specs (`core/objects.md` §1.4, `core/timeline-views.md`, `core/account-export.md`, `interoperability/rss-atom.md`) and release notes `server/release/releases/0.8.2.json`
+
+## v0.8.3 — Major update: bookmarks, mutes/blocks, podcast enclosures (current)
+
+- [x] Bookmarks: `POST/DELETE /api/v1/posts/{id}/bookmark`, `GET /api/v1/bookmarks`, per-viewer `bookmarked` flag in `postView`; persisted; Web UI bookmark button and ブックマーク view
+- [x] Mutes: local account and keyword mutes (`GET/POST/DELETE /api/v1/mutes`), keyword 1–100 chars / max 100 per account, duplicates idempotent; hides muted actors and keyword matches from timeline, search, trends, feed items, account posts, notifications and bookmarks; Web UI buttons + Settings → 安全 → ミュート・ブロック
+- [x] Blocks: bidirectional content hiding and interaction refusal (`403 blocked` for follow, reply, like/react/repost, poll vote, bookmark, direct post view), `GET/POST/DELETE /api/v1/blocks`; persisted; Settings management UI
+- [x] Feed enclosures / podcasts: RSS `<enclosure>`, Media RSS `<media:content>`, Atom `<link rel="enclosure">` mapped to up to 4 attachments (image/audio/video, media type inferred from extension when missing/generic); Web UI renders with existing media players
+- [x] Specs (`core/safety.md`, `interoperability/rss-atom.md`) and release notes `server/release/releases/0.8.3.json`
 
 ## Later
 

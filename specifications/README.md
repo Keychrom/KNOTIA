@@ -15,6 +15,8 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [core/safety.md](core/safety.md) — bookmarks, account/keyword mutes and bidirectional blocks
 - [core/direct-messages.md](core/direct-messages.md) — local 1:1 and group direct messages, read state, attachments and notifications
 - [core/drafts.md](core/drafts.md) — drafts, scheduled posts, publishing and the background scheduler
+- [core/lists.md](core/lists.md) — private user lists, members and list timelines
+- [core/saved-searches.md](core/saved-searches.md) — reusable saved search queries
 
 ### Federation
 - [federation/knp-0001.md](federation/knp-0001.md) — KNOTIA Network Protocol overview

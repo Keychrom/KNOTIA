@@ -15,6 +15,7 @@
 		type APITokenInfo,
 		type Attachment,
 		type AuditEntry,
+		type Author,
 		type BlockInfo,
 		type CapabilitySet,
 		type Delivery,
@@ -22,7 +23,10 @@
 		type DMConversation,
 		type DraftInfo,
 		type FeedInfo,
+		type ListMemberInfo,
 		type MuteInfo,
+		type SavedSearchInfo,
+		type UserListInfo,
 		type NotificationItem,
 		type PasskeyInfo,
 		type PostRevision,
@@ -115,6 +119,7 @@
 		| 'search'
 		| 'feeds'
 		| 'bookmarks'
+		| 'lists'
 		| 'drafts'
 		| 'profile'
 		| 'settings'
@@ -126,6 +131,27 @@
 	let editingDraftId = $state<string | null>(null);
 	let scheduleAt = $state('');
 	let draftBusy = $state(false);
+	let lists = $state<UserListInfo[]>([]);
+	let listsLoading = $state(false);
+	let activeListId = $state<string | null>(null);
+	let activeList = $state<UserListInfo | null>(null);
+	let listMembers = $state<ListMemberInfo[]>([]);
+	let listPosts = $state<PostView[]>([]);
+	let listTimelineLoading = $state(false);
+	let listFormOpen = $state(false);
+	let listFormEditingId = $state<string | null>(null);
+	let listFormTitle = $state('');
+	let listFormDescription = $state('');
+	let listFormBusy = $state(false);
+	let listMemberModalAuthor = $state<Author | null>(null);
+	let listMemberModalLists = $state<UserListInfo[]>([]);
+	let listMemberBusy = $state(false);
+	let savedSearches = $state<SavedSearchInfo[]>([]);
+	let editingFeedId = $state<string | null>(null);
+	let feedIncludeText = $state('');
+	let feedExcludeText = $state('');
+	let feedRequireMedia = $state(false);
+	let feedFilterBusy = $state(false);
 	let dmConversations = $state<DMConversation[]>([]);
 	let dmUnreadCount = $state(0);
 	let activeDMId = $state<string | null>(null);
@@ -157,7 +183,15 @@
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
-		'home' | 'notifications' | 'messages' | 'search' | 'feeds' | 'bookmarks' | 'drafts' | 'profile'
+		| 'home'
+		| 'notifications'
+		| 'messages'
+		| 'search'
+		| 'feeds'
+		| 'bookmarks'
+		| 'lists'
+		| 'drafts'
+		| 'profile'
 	>('home');
 	let latestUpdate = $derived(updates[0] ?? null);
 	let updateDetail = $derived(
@@ -298,15 +332,17 @@
 							? 'フィード'
 							: view === 'bookmarks'
 								? 'ブックマーク'
-								: view === 'drafts'
-									? '下書き・予約'
-									: view === 'profile'
-										? 'プロフィール'
-										: view === 'updates'
-											? '更新履歴'
-											: view === 'admin'
-												? '管理'
-												: '設定'
+								: view === 'lists'
+									? 'リスト'
+									: view === 'drafts'
+										? '下書き・予約'
+										: view === 'profile'
+											? 'プロフィール'
+											: view === 'updates'
+												? '更新履歴'
+												: view === 'admin'
+													? '管理'
+													: '設定'
 	);
 	let displayedNotifications = $derived(notifications.slice(0, 4));
 	let visibleNotifications = $derived(
@@ -829,7 +865,9 @@
 				loadNotifications(),
 				loadTrends(),
 				loadDMConversations(),
-				loadDrafts()
+				loadDrafts(),
+				loadLists(),
+				loadSavedSearches()
 			]);
 			connectStream();
 			applyRouteFromLocation();
@@ -1262,6 +1300,16 @@
 		drafts = [];
 		editingDraftId = null;
 		scheduleAt = '';
+		lists = [];
+		activeListId = null;
+		activeList = null;
+		listMembers = [];
+		listPosts = [];
+		listFormOpen = false;
+		listMemberModalAuthor = null;
+		listMemberModalLists = [];
+		savedSearches = [];
+		editingFeedId = null;
 		mutedAccounts = [];
 		mutedKeywords = [];
 		blockedAccounts = [];
@@ -1331,6 +1379,8 @@
 			if (view === 'feeds') await loadFeeds();
 			if (view === 'bookmarks') await loadBookmarks();
 			await loadDrafts();
+			await loadLists();
+			if (view === 'lists' && activeListId) await loadActiveList();
 			if (settingsOpen) await loadTokens();
 		} catch (e) {
 			error = describeError(e);
@@ -1970,6 +2020,7 @@
 			| 'search'
 			| 'feeds'
 			| 'bookmarks'
+			| 'lists'
 			| 'drafts'
 			| 'profile'
 			| 'settings'
@@ -2004,6 +2055,9 @@
 				await loadFeeds();
 			} else if (target === 'bookmarks') {
 				await loadBookmarks();
+			} else if (target === 'lists') {
+				await loadLists();
+				if (activeListId) await loadActiveList();
 			} else if (target === 'drafts') {
 				await loadDrafts();
 			} else if (target === 'profile') {
@@ -2180,7 +2234,11 @@
 
 	function handleWindowKeydown(e: KeyboardEvent) {
 		if (e.key !== 'Escape') return;
-		if (dmComposeOpen) {
+		if (listFormOpen) {
+			closeListForm();
+		} else if (listMemberModalAuthor) {
+			closeListMembership();
+		} else if (dmComposeOpen) {
 			dmComposeOpen = false;
 		} else if (viewFormOpen) {
 			closeViewForm();
@@ -2636,6 +2694,318 @@
 			error = describeError(e);
 		} finally {
 			busy = false;
+		}
+	}
+
+	async function loadLists() {
+		if (!me) return;
+		listsLoading = true;
+		try {
+			const res = await api.lists();
+			lists = res.lists ?? [];
+			if (activeListId && !lists.some((l) => l.id === activeListId)) {
+				activeListId = null;
+				activeList = null;
+				listMembers = [];
+				listPosts = [];
+			}
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			listsLoading = false;
+		}
+	}
+
+	async function loadActiveList() {
+		if (!activeListId) return;
+		listTimelineLoading = true;
+		try {
+			const detail = await api.list(activeListId);
+			activeList = detail.list;
+			listMembers = detail.list.members ?? [];
+			const timelineRes = await api.listTimeline(activeListId, 100);
+			listPosts = timelineRes.posts ?? [];
+			if (timelineRes.list) activeList = { ...activeList, ...timelineRes.list, members: listMembers };
+		} catch (e) {
+			error = describeError(e);
+			activeListId = null;
+			activeList = null;
+			listMembers = [];
+			listPosts = [];
+		} finally {
+			listTimelineLoading = false;
+		}
+	}
+
+	async function openList(list: UserListInfo) {
+		activeListId = list.id;
+		activeList = list;
+		error = '';
+		notice = '';
+		await loadActiveList();
+	}
+
+	async function backToLists() {
+		activeListId = null;
+		activeList = null;
+		listMembers = [];
+		listPosts = [];
+		await loadLists();
+	}
+
+	function openListCreate() {
+		listFormEditingId = null;
+		listFormTitle = '';
+		listFormDescription = '';
+		listFormOpen = true;
+		error = '';
+	}
+
+	function openListEdit(list: UserListInfo) {
+		listFormEditingId = list.id;
+		listFormTitle = list.title;
+		listFormDescription = list.description ?? '';
+		listFormOpen = true;
+		error = '';
+	}
+
+	function closeListForm() {
+		if (listFormBusy) return;
+		listFormOpen = false;
+		listFormEditingId = null;
+		listFormTitle = '';
+		listFormDescription = '';
+	}
+
+	async function saveListForm() {
+		if (!me || listFormBusy) return;
+		const title = listFormTitle.trim();
+		if (!title) {
+			error = 'リスト名を入力してください。';
+			return;
+		}
+		listFormBusy = true;
+		error = '';
+		notice = '';
+		try {
+			if (listFormEditingId) {
+				const res = await api.updateList(listFormEditingId, {
+					title,
+					description: listFormDescription.trim()
+				});
+				if (activeListId === res.list.id) {
+					activeList = res.list;
+					listMembers = res.list.members ?? listMembers;
+				}
+				closeListForm();
+				await loadLists();
+				notice = `リスト「${res.list.title}」を更新しました`;
+			} else {
+				const res = await api.createList(title, listFormDescription.trim());
+				closeListForm();
+				await loadLists();
+				activeListId = res.list.id;
+				activeList = res.list;
+				listMembers = res.list.members ?? [];
+				listPosts = [];
+				notice = `リスト「${res.list.title}」を作成しました`;
+			}
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			listFormBusy = false;
+		}
+	}
+
+	async function deleteList(list: UserListInfo) {
+		if (busy) return;
+		if (!window.confirm(`リスト「${list.title}」を削除しますか？`)) return;
+		busy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.deleteList(list.id);
+			if (activeListId === list.id) {
+				activeListId = null;
+				activeList = null;
+				listMembers = [];
+				listPosts = [];
+			}
+			await loadLists();
+			notice = 'リストを削除しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function removeListMemberFromActive(member: ListMemberInfo) {
+		if (!activeListId || busy) return;
+		busy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.removeListMember(activeListId, member.id);
+			await Promise.all([loadActiveList(), loadLists()]);
+			notice = 'メンバーをリストから削除しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	function listActorQuery(author: Author) {
+		return {
+			protocol: author.protocol,
+			id: author.id,
+			handle: author.handle,
+			local_account_id: author.local_account_id
+		};
+	}
+
+	async function openListMembership(post: PostView) {
+		if (!me) return;
+		error = '';
+		notice = '';
+		listMemberBusy = true;
+		try {
+			const res = await api.lists(listActorQuery(post.author));
+			listMemberModalLists = res.lists ?? [];
+			listMemberModalAuthor = post.author;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			listMemberBusy = false;
+		}
+	}
+
+	function closeListMembership() {
+		if (listMemberBusy) return;
+		listMemberModalAuthor = null;
+		listMemberModalLists = [];
+	}
+
+	async function toggleListMembership(item: UserListInfo) {
+		const author = listMemberModalAuthor;
+		if (!author || listMemberBusy) return;
+		listMemberBusy = true;
+		error = '';
+		notice = '';
+		try {
+			if (item.contains_member_id) {
+				await api.removeListMember(item.id, item.contains_member_id);
+				notice = `リスト「${item.title}」から削除しました`;
+			} else {
+				await api.addListMember(item.id, {
+					actor_id: author.id,
+					local_account_id: author.local_account_id,
+					handle: author.handle,
+					display_name: author.display_name,
+					avatar_url: author.avatar_url,
+					instance: author.instance,
+					protocol: author.protocol
+				});
+				notice = `リスト「${item.title}」に追加しました`;
+			}
+			const res = await api.lists(listActorQuery(author));
+			listMemberModalLists = res.lists ?? [];
+			await loadLists();
+			if (activeListId) await loadActiveList();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			listMemberBusy = false;
+		}
+	}
+
+	async function loadSavedSearches() {
+		if (!me) return;
+		try {
+			const res = await api.savedSearches();
+			savedSearches = res.searches ?? [];
+		} catch {
+			savedSearches = [];
+		}
+	}
+
+	async function saveCurrentSearch() {
+		const query = searchQuery.trim();
+		if (!query) return;
+		error = '';
+		notice = '';
+		try {
+			await api.createSavedSearch(query);
+			await loadSavedSearches();
+			notice = `検索「${query}」を保存しました`;
+		} catch (e) {
+			error = describeError(e);
+		}
+	}
+
+	async function applySavedSearch(search: SavedSearchInfo) {
+		searchQuery = search.query;
+		await doSearch();
+	}
+
+	async function removeSavedSearch(search: SavedSearchInfo) {
+		error = '';
+		try {
+			await api.deleteSavedSearch(search.id);
+			await loadSavedSearches();
+			notice = '保存した検索を削除しました';
+		} catch (e) {
+			error = describeError(e);
+		}
+	}
+
+	function openFeedFilter(feed: FeedInfo) {
+		editingFeedId = feed.id;
+		feedIncludeText = (feed.include_keywords ?? []).join(', ');
+		feedExcludeText = (feed.exclude_keywords ?? []).join(', ');
+		feedRequireMedia = !!feed.require_media;
+		error = '';
+	}
+
+	function cancelFeedFilter() {
+		if (feedFilterBusy) return;
+		editingFeedId = null;
+	}
+
+	function parseFeedKeywords(text: string): string[] {
+		return text
+			.split(/[,、\n]/)
+			.map((v) => v.trim())
+			.filter(Boolean);
+	}
+
+	function feedFilterSummary(feed: FeedInfo): string {
+		const parts: string[] = [];
+		if (feed.include_keywords?.length) parts.push(`含む: ${feed.include_keywords.join(', ')}`);
+		if (feed.exclude_keywords?.length) parts.push(`除外: ${feed.exclude_keywords.join(', ')}`);
+		if (feed.require_media) parts.push('メディア必須');
+		return parts.join(' / ');
+	}
+
+	async function saveFeedFilter(feed: FeedInfo) {
+		if (feedFilterBusy) return;
+		feedFilterBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.updateFeed(feed.id, {
+				include_keywords: parseFeedKeywords(feedIncludeText),
+				exclude_keywords: parseFeedKeywords(feedExcludeText),
+				require_media: feedRequireMedia
+			});
+			feeds = feeds.map((f) => (f.id === feed.id ? res.feed : f));
+			editingFeedId = null;
+			notice = 'フィードのフィルターを保存しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			feedFilterBusy = false;
 		}
 	}
 
@@ -3201,6 +3571,11 @@
 					aria-label="ブックマーク">
 					<Icon name="bookmark" size={18} />
 				</button>
+				{#if post.author.local_account_id !== me?.id}
+					<button class="icon-btn" onclick={() => openListMembership(post)} title="リストに追加" aria-label="リストに追加">
+						<Icon name="list" size={17} />
+					</button>
+				{/if}
 				<button class="icon-btn" onclick={() => toggleEmoji(post.id)} title="リアクション" aria-label="リアクション">
 					<Icon name="smile" size={18} />
 				</button>
@@ -3362,6 +3737,9 @@
 				</button>
 				<button class="nav-item {view === 'bookmarks' ? 'active' : ''}" onclick={() => switchView('bookmarks')}>
 					<Icon name="bookmark" /><span>ブックマーク</span>
+				</button>
+				<button class="nav-item {view === 'lists' ? 'active' : ''}" onclick={() => switchView('lists')}>
+					<Icon name="list" /><span>リスト</span>
 				</button>
 				<button class="nav-item {view === 'drafts' ? 'active' : ''}" onclick={() => switchView('drafts')}>
 					<Icon name="clock" /><span>下書き・予約</span>
@@ -3638,6 +4016,74 @@
 										? 'グループDMを作成'
 										: '会話を開く'}
 							</button>
+						</div>
+					</div>
+				</div>
+			{/if}
+
+			{#if listFormOpen}
+				<div
+					class="modal-backdrop"
+					role="presentation"
+					onclick={(e) => {
+						if (e.target === e.currentTarget) closeListForm();
+					}}>
+					<div class="modal-card" role="dialog" aria-modal="true" aria-label="リスト">
+						<h2>{listFormEditingId ? 'リストを編集' : '新しいリスト'}</h2>
+						<label class="field">
+							リスト名
+							<input bind:value={listFormTitle} maxlength="40" placeholder="例: 技術者" />
+						</label>
+						<label class="field">
+							説明（任意）
+							<textarea bind:value={listFormDescription} rows="2" maxlength="200" placeholder="このリストのメモ"></textarea>
+						</label>
+						<div class="composer-row">
+							<div class="spacer"></div>
+							<button class="ghost sm" onclick={closeListForm} disabled={listFormBusy}>キャンセル</button>
+							<button class="primary sm" onclick={saveListForm} disabled={listFormBusy || !listFormTitle.trim()}>
+								{listFormBusy ? '保存中…' : listFormEditingId ? '更新' : '作成'}
+							</button>
+						</div>
+					</div>
+				</div>
+			{/if}
+
+			{#if listMemberModalAuthor}
+				<div
+					class="modal-backdrop"
+					role="presentation"
+					onclick={(e) => {
+						if (e.target === e.currentTarget) closeListMembership();
+					}}>
+					<div class="modal-card" role="dialog" aria-modal="true" aria-label="リストに追加">
+						<h2>リストに追加</h2>
+						<p class="muted small">
+							<strong>{listMemberModalAuthor.display_name || listMemberModalAuthor.handle || listMemberModalAuthor.id}</strong>
+							を追加するリストを選択してください。
+						</p>
+						{#if listMemberModalLists.length === 0}
+							<p class="muted small">リストがありません。先に「リスト」画面からリストを作成してください。</p>
+						{:else}
+							<div class="list-pick-list">
+								{#each listMemberModalLists as item (item.id)}
+									<label class="check-label dm-account-item">
+										<input
+											type="checkbox"
+											checked={!!item.contains_member_id}
+											onchange={() => toggleListMembership(item)}
+											disabled={listMemberBusy} />
+										<span>
+											<strong>{item.title}</strong>
+											<span class="muted small"> · {item.member_count} 人</span>
+										</span>
+									</label>
+								{/each}
+							</div>
+						{/if}
+						<div class="composer-row">
+							<div class="spacer"></div>
+							<button class="ghost sm" onclick={closeListMembership} disabled={listMemberBusy}>閉じる</button>
 						</div>
 					</div>
 				</div>
@@ -4032,8 +4478,67 @@
 						<p class="empty">ブックマークした投稿はありません。</p>
 					{/if}
 				</section>
-			{:else if view === 'drafts'}
-				<section class="list-page drafts-page">
+				{:else if view === 'lists'}
+					<section class="list-page lists-page">
+						{#if activeListId && activeList}
+							<div class="section-bar" style="flex-wrap: wrap; gap: 8px">
+								<button class="ghost sm" onclick={backToLists}>← リスト一覧</button>
+								<strong>{activeList.title}</strong>
+								<span class="muted small">{listMembers.length} 人</span>
+								<span class="spacer"></span>
+								<button class="ghost sm" onclick={() => openListEdit(activeList!)} disabled={busy}>編集</button>
+								<button class="ghost sm" onclick={() => deleteList(activeList!)} disabled={busy}>削除</button>
+							</div>
+							{#if activeList.description}
+								<p class="muted small lists-description">{activeList.description}</p>
+							{/if}
+							<div class="list-members">
+								{#each listMembers as m (m.id)}
+									<span class="list-member-chip">
+										{@render avatar(m.author, 'xs', m.author.protocol)}
+										<span>{m.author.display_name || m.author.handle || m.author.id}</span>
+										<button
+											class="link-btn"
+											onclick={() => removeListMemberFromActive(m)}
+											disabled={busy}
+											aria-label="メンバーを削除">×</button>
+									</span>
+								{/each}
+								{#if listMembers.length === 0}
+									<span class="muted small">メンバーがいません。投稿のリストボタンから追加できます。</span>
+								{/if}
+							</div>
+							{#if listTimelineLoading}
+								<p class="empty">読み込み中…</p>
+							{/if}
+							{#each listPosts as post (post.id)}
+								{@render postCard(post)}
+							{/each}
+							{#if !listTimelineLoading && listPosts.length === 0}
+								<p class="empty">このリストのメンバーの投稿はまだありません。</p>
+							{/if}
+						{:else}
+							<div class="section-bar">
+								<span>リスト</span>
+								<span class="spacer"></span>
+								<button class="primary sm" onclick={openListCreate}>+ 新しいリスト</button>
+							</div>
+							{#if lists.length === 0 && !listsLoading}
+								<p class="empty">リストはまだありません。アカウントをまとめた専用タイムラインを作れます。</p>
+							{/if}
+							{#each lists as l (l.id)}
+								<button class="list-row" onclick={() => openList(l)}>
+									<div class="list-row-main">
+										<strong>{l.title}</strong>
+										{#if l.description}<span class="muted small">{l.description}</span>{/if}
+									</div>
+									<span class="muted small">{l.member_count} 人</span>
+								</button>
+							{/each}
+						{/if}
+					</section>
+				{:else if view === 'drafts'}
+					<section class="list-page drafts-page">
 					<div class="section-bar">
 						<span>下書き・予約投稿</span>
 						<span class="spacer"></span>
@@ -4095,6 +4600,25 @@
 						<input bind:value={searchQuery} placeholder="投稿・ユーザー・タグを検索" aria-label="検索" />
 						<button class="primary sm" type="submit">検索</button>
 					</form>
+					{#if savedSearches.length > 0 || searchQuery.trim()}
+						<div class="saved-search-bar">
+							{#if savedSearches.length > 0}
+								<span class="muted small">保存した検索:</span>
+								{#each savedSearches as s (s.id)}
+									<span class="saved-search-chip">
+										<button class="link-btn" onclick={() => applySavedSearch(s)}>{s.query}</button>
+										<button
+											class="link-btn"
+											onclick={() => removeSavedSearch(s)}
+											aria-label="{s.query} を削除">×</button>
+									</span>
+								{/each}
+							{/if}
+							{#if searchQuery.trim()}
+								<button class="ghost sm" onclick={saveCurrentSearch}>この検索を保存</button>
+							{/if}
+						</div>
+					{/if}
 					{#if searchResults !== null}
 						<div class="section-bar">
 							<span>「{searchQuery}」の検索結果 — 投稿 {searchResults.length} 件 / アカウント {searchAccounts.length} 件</span>
@@ -4159,27 +4683,58 @@
 							</button>
 						</form>
 						{#each feeds as feed (feed.id)}
-							<div class="admin-row">
-								<div class="admin-row-main">
-									<div>
-										<span class="proto-pill proto-{feed.protocol}">{protocolLabel(feed.protocol)}</span>
-										<strong>{feed.title || feed.url}</strong>
-										{#if feed.websub_active}
-											<span class="vis-tag websub-badge" title={feed.hub_url ? `WebSub hub: ${feed.hub_url}` : 'WebSub'}>WebSub</span>
-										{:else if feed.hub_url}
-											<span class="vis-tag" title="WebSub の検証待ち / 失敗">WebSub 未確認</span>
+							<div class="feed-block">
+								<div class="admin-row">
+									<div class="admin-row-main">
+										<div>
+											<span class="proto-pill proto-{feed.protocol}">{protocolLabel(feed.protocol)}</span>
+											<strong>{feed.title || feed.url}</strong>
+											{#if feed.websub_active}
+												<span class="vis-tag websub-badge" title={feed.hub_url ? `WebSub hub: ${feed.hub_url}` : 'WebSub'}>WebSub</span>
+											{:else if feed.hub_url}
+												<span class="vis-tag" title="WebSub の検証待ち / 失敗">WebSub 未確認</span>
+											{/if}
+											{#if feedFilterSummary(feed)}
+												<span class="vis-tag" title={feedFilterSummary(feed)}>フィルタ</span>
+											{/if}
+										</div>
+										<div class="muted small">
+											{feed.url} · 最終取得: {feed.last_fetched_at ? timeAgo(feed.last_fetched_at) : '未取得'}
+											{#if feed.websub_active} · リアルタイム更新受信中{/if}
+										</div>
+										{#if feedFilterSummary(feed)}
+											<div class="muted small">フィルター: {feedFilterSummary(feed)}</div>
+										{/if}
+										{#if feed.last_status === 'error' && feed.last_error}
+											<div class="delivery-reason">↳ {feed.last_error}</div>
 										{/if}
 									</div>
-									<div class="muted small">
-										{feed.url} · 最終取得: {feed.last_fetched_at ? timeAgo(feed.last_fetched_at) : '未取得'}
-										{#if feed.websub_active} · リアルタイム更新受信中{/if}
-									</div>
-									{#if feed.last_status === 'error' && feed.last_error}
-										<div class="delivery-reason">↳ {feed.last_error}</div>
-									{/if}
+									<button class="ghost sm" onclick={() => openFeedFilter(feed)} disabled={feedBusy}>フィルタ</button>
+									<button class="ghost sm" onclick={() => refreshFeed(feed)} disabled={feedBusy}>更新</button>
+									<button class="ghost sm" onclick={() => deleteFeed(feed.id)} disabled={feedBusy}>削除</button>
 								</div>
-								<button class="ghost sm" onclick={() => refreshFeed(feed)} disabled={feedBusy}>更新</button>
-								<button class="ghost sm" onclick={() => deleteFeed(feed.id)} disabled={feedBusy}>削除</button>
+								{#if editingFeedId === feed.id}
+									<div class="feed-filter-editor">
+										<label class="field">
+											含めるキーワード（カンマ区切り、いずれかを含む投稿のみ取り込み）
+											<input bind:value={feedIncludeText} placeholder="例: go, rust" />
+										</label>
+										<label class="field">
+											除外キーワード（カンマ区切り、含む投稿をスキップ）
+											<input bind:value={feedExcludeText} placeholder="例: beta, sponsored" />
+										</label>
+										<label class="check-label">
+											<input type="checkbox" bind:checked={feedRequireMedia} /> メディア添付のある投稿だけ取り込む
+										</label>
+										<div class="composer-row">
+											<div class="spacer"></div>
+											<button class="ghost sm" onclick={cancelFeedFilter} disabled={feedFilterBusy}>キャンセル</button>
+											<button class="primary sm" onclick={() => saveFeedFilter(feed)} disabled={feedFilterBusy}>
+												{feedFilterBusy ? '保存中…' : '保存'}
+											</button>
+										</div>
+									</div>
+								{/if}
 							</div>
 						{/each}
 						{#if feeds.length === 0}

@@ -81,6 +81,10 @@ emitted as RSS `<enclosure>` elements with absolute URLs.
   `xmlUrl` outline (including nested folders) is subscribed through the normal
   feed fetch; already-subscribed URLs are skipped and per-feed failures are
   returned in `errors`. Response: `{ "imported", "skipped", "errors" }`.
+- `PATCH /api/v1/feeds/{id}` — update per-feed filters (owner or admin):
+  `{ "include_keywords": […], "exclude_keywords": […], "require_media": bool }`.
+  Keyword lists are trimmed, deduplicated case-insensitively, max 20 entries
+  of ≤ 50 characters each. Returns `{ "feed": … }`.
 
 ## 4. WebSub (PubSubHubbub)
 
@@ -114,8 +118,25 @@ The callback requires a publicly reachable `KNOTIA_INSTANCE_URL`; hubs that
 use asynchronous verification send the verification GET after the subscribe
 POST is accepted, and the subscription becomes active when that GET succeeds.
 
-## 5. Status
+## 5. Per-feed filters
+
+Each feed may define `include_keywords`, `exclude_keywords` and
+`require_media`. They are applied during ingestion (normal refresh and WebSub
+push) before creating posts:
+
+- `require_media`: drop items without any image/audio/video attachment
+  (extracted from RSS enclosures, Media RSS content or Atom enclosure links).
+- `exclude_keywords`: drop items whose stripped content or title contains any
+  keyword (case-insensitive substring).
+- `include_keywords`: if non-empty, keep only items matching at least one
+  keyword (case-insensitive substring of content or title).
+
+Already-ingested posts are never removed when filters change; filters only
+affect newly ingested items.
+
+## 6. Status
 
 Implemented in `server/feeds`, `adapters/feeds`, `server/api/feeds.go`,
 `server/api/feeds_websub.go` with tests in `server/feeds/service_test.go`,
-`server/api/feeds_test.go` and `server/api/feeds_websub_test.go`.
+`server/api/feeds_test.go`, `server/api/feeds_websub_test.go` and
+`server/api/feeds_filter_test.go`.

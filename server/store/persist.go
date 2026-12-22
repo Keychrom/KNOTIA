@@ -40,6 +40,9 @@ type snapshot struct {
 	DMReads        []model.DMReadState        `json:"dm_reads,omitempty"`
 	Drafts         []model.Draft              `json:"drafts,omitempty"`
 	WebSubSubs     []model.WebSubSubscription `json:"websub_subscriptions,omitempty"`
+	Lists          []model.UserList           `json:"lists,omitempty"`
+	ListMembers    []model.ListMember         `json:"list_members,omitempty"`
+	SavedSearches  []model.SavedSearch        `json:"saved_searches,omitempty"`
 	Passwords      map[string]string          `json:"passwords,omitempty"`
 	Sessions       map[string]model.Session   `json:"sessions,omitempty"`
 	Tokens         map[string]model.APIToken  `json:"tokens,omitempty"`
@@ -179,6 +182,21 @@ func (m *Memory) SaveToFile(path string) error {
 	for _, id := range m.websubOrder {
 		if sub := m.websubSubs[id]; sub != nil {
 			snap.WebSubSubs = append(snap.WebSubSubs, model.CloneWebSubSubscription(sub))
+		}
+	}
+	for _, id := range m.listOrder {
+		if l := m.lists[id]; l != nil {
+			snap.Lists = append(snap.Lists, *l)
+		}
+		for _, member := range m.listMembers[id] {
+			if member != nil {
+				snap.ListMembers = append(snap.ListMembers, *member)
+			}
+		}
+	}
+	for _, id := range m.savedSearchOrder {
+		if s := m.savedSearches[id]; s != nil {
+			snap.SavedSearches = append(snap.SavedSearches, *s)
 		}
 	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
@@ -405,6 +423,25 @@ func (m *Memory) LoadFromFile(path string) error {
 		sub := model.CloneWebSubSubscription(&snap.WebSubSubs[i])
 		m.websubSubs[sub.FeedID] = &sub
 		m.websubOrder = append(m.websubOrder, sub.FeedID)
+	}
+	m.lists = make(map[string]*model.UserList, len(snap.Lists))
+	m.listOrder = m.listOrder[:0]
+	for i := range snap.Lists {
+		l := snap.Lists[i]
+		m.lists[l.ID] = &l
+		m.listOrder = append(m.listOrder, l.ID)
+	}
+	m.listMembers = make(map[string][]*model.ListMember)
+	for i := range snap.ListMembers {
+		member := snap.ListMembers[i]
+		m.listMembers[member.ListID] = append(m.listMembers[member.ListID], &member)
+	}
+	m.savedSearches = make(map[string]*model.SavedSearch, len(snap.SavedSearches))
+	m.savedSearchOrder = m.savedSearchOrder[:0]
+	for i := range snap.SavedSearches {
+		s := snap.SavedSearches[i]
+		m.savedSearches[s.ID] = &s
+		m.savedSearchOrder = append(m.savedSearchOrder, s.ID)
 	}
 
 	m.passwords = make(map[string]string, len(snap.Passwords))

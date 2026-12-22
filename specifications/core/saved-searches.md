@@ -1,0 +1,36 @@
+# KNOTIA Core — Saved Searches
+
+- Spec: `core/saved-searches`
+- Version: 0.1 (draft)
+
+## 1. Model
+
+```json
+{
+  "id": "urn:knotia:search:…",
+  "account_id": "urn:knotia:user:…",
+  "query": "golang",
+  "created_at": "2026-12-25T12:00:00Z"
+}
+```
+
+## 2. API (auth required)
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/v1/saved-searches` | `{ "searches": [ … ], "count": n }`, newest first |
+| `POST` | `/api/v1/saved-searches` | `{ "query": "…" }`: query 1–200 characters; duplicate queries (case-insensitive, trimmed) return `200 { "search", "created": false }`; new ones return `201` |
+| `DELETE` | `/api/v1/saved-searches/{id}` | Delete an owned saved search (`204`; other accounts `404`) |
+
+Maximum 50 saved searches per account. Records are private to the owner and
+persisted in the state snapshot (`saved_searches`).
+
+## 3. Web UI
+
+The search view shows saved-query chips below the search box: clicking a chip
+runs the search, `×` deletes it. While a non-empty query is present, 「この検索を保存」
+stores it.
+
+Implementation: `server/model/saved_search.go`,
+`server/store/saved_searches.go`, `server/api/saved_searches.go`, Web UI
+`+page.svelte`.

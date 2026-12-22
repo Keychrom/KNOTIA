@@ -64,6 +64,11 @@ type Memory struct {
 	draftOrder        []string
 	websubSubs        map[string]*model.WebSubSubscription // key: feed ID
 	websubOrder       []string
+	lists             map[string]*model.UserList
+	listOrder         []string
+	listMembers       map[string][]*model.ListMember // key: list ID
+	savedSearches     map[string]*model.SavedSearch
+	savedSearchOrder  []string
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -106,6 +111,9 @@ func NewMemory() *Memory {
 		dmReads:          make(map[string]*model.DMReadState),
 		drafts:           make(map[string]*model.Draft),
 		websubSubs:       make(map[string]*model.WebSubSubscription),
+		lists:            make(map[string]*model.UserList),
+		listMembers:      make(map[string][]*model.ListMember),
+		savedSearches:    make(map[string]*model.SavedSearch),
 		federationMode:   FederationModeOpen,
 		blockedInstances: make(map[string]bool),
 		allowedInstances: make(map[string]bool),

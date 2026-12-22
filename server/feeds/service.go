@@ -383,7 +383,11 @@ func (s *Service) ingest(feed *model.Feed, items []Item) (int, error) {
 		if content == "" {
 			content = title
 		}
-		if content == "" && item.ImageURL == "" {
+		attachments := feedAttachments(item, title)
+		if content == "" && len(attachments) == 0 {
+			continue
+		}
+		if !feedAllowsItem(feed, content, title, attachments) {
 			continue
 		}
 		rawID := strings.TrimSpace(item.ID)
@@ -439,7 +443,7 @@ func (s *Service) ingest(feed *model.Feed, items []Item) (int, error) {
 				SignatureReference: feed.URL,
 			},
 		}
-		post.Attachments = feedAttachments(item, title)
+		post.Attachments = attachments
 		for _, c := range item.Categories {
 			name := strings.TrimSpace(c)
 			if name == "" {
@@ -462,6 +466,36 @@ func (s *Service) ingest(feed *model.Feed, items []Item) (int, error) {
 		created++
 	}
 	return created, nil
+}
+
+// feedAllowsItem applies per-feed filter rules: exclude keywords (drop if any
+// match), include keywords (keep only if at least one matches), and the
+// require-media option.
+func feedAllowsItem(feed *model.Feed, content, title string, attachments []model.Attachment) bool {
+	if feed.RequireMedia && len(attachments) == 0 {
+		return false
+	}
+	text := strings.ToLower(content + " " + title)
+	for _, kw := range feed.ExcludeKeywords {
+		kw = strings.ToLower(strings.TrimSpace(kw))
+		if kw != "" && strings.Contains(text, kw) {
+			return false
+		}
+	}
+	if len(feed.IncludeKeywords) > 0 {
+		matched := false
+		for _, kw := range feed.IncludeKeywords {
+			kw = strings.ToLower(strings.TrimSpace(kw))
+			if kw != "" && strings.Contains(text, kw) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
 }
 
 // feedAttachments maps feed enclosures (images, audio, video) to post

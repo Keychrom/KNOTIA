@@ -86,6 +86,94 @@ func (s *Server) handleDeleteFeed(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+const (
+	maxFeedFilterKeywords = 20
+	maxFeedKeywordRunes   = 50
+)
+
+func normalizeFeedKeywords(raw []string) ([]string, error) {
+	out := make([]string, 0, len(raw))
+	seen := make(map[string]bool)
+	for _, value := range raw {
+		kw := strings.TrimSpace(value)
+		if kw == "" {
+			continue
+		}
+		if utf8.RuneCountInString(kw) > maxFeedKeywordRunes {
+			return nil, newInvalidInput(fmt.Sprintf("keyword %q is too long (max %d characters)", kw, maxFeedKeywordRunes))
+		}
+		key := strings.ToLower(kw)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, kw)
+	}
+	if len(out) > maxFeedFilterKeywords {
+		return nil, newInvalidInput(fmt.Sprintf("too many filter keywords (max %d)", maxFeedFilterKeywords))
+	}
+	return out, nil
+}
+
+// handleUpdateFeed updates per-feed ingestion filters (include/exclude
+// keywords and whether an item must have media attachments).
+func (s *Server) handleUpdateFeed(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	if !s.feedsEnabled(w) {
+		return
+	}
+	feed, err := s.store.GetFeed(r.PathValue("id"))
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if feed.AccountID != current.ID && current.Role != model.RoleAdmin {
+		s.writeError(w, interop.ErrForbidden)
+		return
+	}
+	var req struct {
+		IncludeKeywords *[]string `json:"include_keywords"`
+		ExcludeKeywords *[]string `json:"exclude_keywords"`
+		RequireMedia    *bool     `json:"require_media"`
+	}
+	if err := s.decodeJSON(r, &req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if req.IncludeKeywords == nil && req.ExcludeKeywords == nil && req.RequireMedia == nil {
+		s.writeError(w, newInvalidInput("provide include_keywords, exclude_keywords and/or require_media"))
+		return
+	}
+	if req.IncludeKeywords != nil {
+		keywords, err := normalizeFeedKeywords(*req.IncludeKeywords)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		feed.IncludeKeywords = keywords
+	}
+	if req.ExcludeKeywords != nil {
+		keywords, err := normalizeFeedKeywords(*req.ExcludeKeywords)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		feed.ExcludeKeywords = keywords
+	}
+	if req.RequireMedia != nil {
+		feed.RequireMedia = *req.RequireMedia
+	}
+	if err := s.store.SaveFeed(feed); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	s.hub.publish("refresh", map[string]any{"topic": "feeds", "feed_id": feed.ID})
+	writeJSON(w, http.StatusOK, map[string]any{"feed": feed})
+}
+
 func (s *Server) handleRefreshFeed(w http.ResponseWriter, r *http.Request) {
 	current, ok := s.requireAccount(w, r)
 	if !ok {

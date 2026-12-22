@@ -196,6 +196,9 @@ func (s *Server) Handler() http.Handler {
 	s.registerSafetyRoutes(mux)
 	s.registerDMRoutes(mux)
 	s.registerDraftRoutes(mux)
+	s.registerListRoutes(mux)
+	s.registerSavedSearchRoutes(mux)
+	mux.HandleFunc("PATCH /api/v1/feeds/{id}", s.handleUpdateFeed)
 	mux.HandleFunc("GET /api/v1/updates", s.handleListUpdates)
 	mux.HandleFunc("GET /api/v1/updates/{version}", s.handleGetUpdate)
 

@@ -149,6 +149,32 @@ export interface DraftPayload {
 	scheduled_at?: string | null;
 }
 
+export interface ListMemberInfo {
+	id: string;
+	list_id: string;
+	author: Author;
+	created_at: string;
+}
+
+export interface UserListInfo {
+	id: string;
+	account_id: string;
+	title: string;
+	description?: string;
+	member_count: number;
+	members?: ListMemberInfo[];
+	contains_member_id?: string;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface SavedSearchInfo {
+	id: string;
+	account_id: string;
+	query: string;
+	created_at: string;
+}
+
 export interface MuteInfo {
 	id: string;
 	account_id: string;
@@ -275,6 +301,9 @@ export interface FeedInfo {
 	last_success_at?: string;
 	hub_url?: string;
 	websub_active?: boolean;
+	include_keywords?: string[];
+	exclude_keywords?: string[];
+	require_media?: boolean;
 	last_status?: 'ok' | 'error' | string;
 	last_error?: string;
 	created_at: string;
@@ -629,6 +658,79 @@ export const api = {
 		request<{ view: TimelineViewInfo }>('/api/v1/timeline/views', {
 			method: 'POST',
 			body: JSON.stringify({ name, protocols })
+		}),
+	lists: (actor?: {
+		protocol?: string;
+		id?: string;
+		handle?: string;
+		local_account_id?: string;
+	}) => {
+		const query = new URLSearchParams();
+		if (actor?.protocol) query.set('actor_protocol', actor.protocol);
+		if (actor?.id) query.set('actor_id', actor.id);
+		if (actor?.handle) query.set('actor_handle', actor.handle);
+		if (actor?.local_account_id) query.set('actor_local_account_id', actor.local_account_id);
+		const qs = query.toString();
+		return request<{ lists: UserListInfo[]; count: number }>(
+			`/api/v1/lists${qs ? `?${qs}` : ''}`
+		);
+	},
+	createList: (title: string, description = '') =>
+		request<{ list: UserListInfo }>('/api/v1/lists', {
+			method: 'POST',
+			body: JSON.stringify({ title, description })
+		}),
+	updateList: (id: string, body: { title?: string; description?: string }) =>
+		request<{ list: UserListInfo }>(`/api/v1/lists/${encodeURIComponent(id)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		}),
+	deleteList: (id: string) =>
+		request<void>(`/api/v1/lists/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	list: (id: string) =>
+		request<{ list: UserListInfo }>(`/api/v1/lists/${encodeURIComponent(id)}`),
+	addListMember: (
+		listId: string,
+		actor: {
+			actor_id?: string;
+			local_account_id?: string;
+			handle?: string;
+			display_name?: string;
+			avatar_url?: string;
+			instance?: string;
+			protocol?: string;
+			target?: string;
+		}
+	) =>
+		request<{ member: ListMemberInfo; created: boolean }>(
+			`/api/v1/lists/${encodeURIComponent(listId)}/members`,
+			{ method: 'POST', body: JSON.stringify(actor) }
+		),
+	removeListMember: (listId: string, memberId: string) =>
+		request<void>(
+			`/api/v1/lists/${encodeURIComponent(listId)}/members/${encodeURIComponent(memberId)}`,
+			{ method: 'DELETE' }
+		),
+	listTimeline: (id: string, limit = 50) =>
+		request<{ list: UserListInfo; posts: PostView[]; count: number }>(
+			`/api/v1/lists/${encodeURIComponent(id)}/timeline?limit=${limit}`
+		),
+	savedSearches: () =>
+		request<{ searches: SavedSearchInfo[]; count: number }>('/api/v1/saved-searches'),
+	createSavedSearch: (query: string) =>
+		request<{ search: SavedSearchInfo; created: boolean }>('/api/v1/saved-searches', {
+			method: 'POST',
+			body: JSON.stringify({ query })
+		}),
+	deleteSavedSearch: (id: string) =>
+		request<void>(`/api/v1/saved-searches/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	updateFeed: (
+		id: string,
+		body: { include_keywords?: string[]; exclude_keywords?: string[]; require_media?: boolean }
+	) =>
+		request<{ feed: FeedInfo }>(`/api/v1/feeds/${encodeURIComponent(id)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
 		}),
 	drafts: () => request<{ drafts: DraftInfo[]; count: number }>('/api/v1/drafts'),
 	createDraft: (body: DraftPayload) =>

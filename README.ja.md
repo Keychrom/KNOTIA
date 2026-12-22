@@ -7,7 +7,7 @@ KNOTIA は、独立した分散型ソーシャルプラットフォームです�
 
 [English README](README.md)
 
-> **ステータス:** v0.2（アカウント・永続化・リアルタイム）。コアデータモデル、Capability Manager、HTTP API、Adapter インターフェース、**KNOTIA Network Protocol（KNP）v0.1**、**アカウント認証**（パスワード、セッション、API トークン、最初のアカウント = 管理者）を実装・テスト済みです。JSON スナップショットによる永続化と Server-Sent Events によるリアルタイム更新にも対応しています。KNP はインスタンスディスカバリ、Ed25519 インスタンス鍵、HTTP Signatures、署名付き Activity 配信、リモートフォロー、更新・削除の伝播に対応しています。ActivityPub / AT Protocol の Adapter は公開サーバーに対する読み取り操作に対応しています。外部プロトコルへの書き込み配信、PostgreSQL 永続化、パスキー、配信キュー、レート制限はロードマップ上でこれから実装します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
+> **ステータス:** v0.3（ActivityPub フェデレーション）。KNOTIA のネイティブアカウントが **ActivityPub Actor**（WebFinger、`/users/{username}`、署名付き inbox/outbox、followers/following）として公開され、アカウントごとの RSA 鍵と HTTP Signatures、受信（Follow / Create / Update / Delete / Like / Announce / EmojiReact）、送信（Create / Delete / Accept）に対応しています。**KNP v0.1**、**アカウント認証**（パスワード、セッション、API トークン、最初のアカウント = 管理者）、JSON スナップショット永続化、SSE リアルタイム更新も実装済みです。ActivityPub / AT Protocol の Adapter は公開サーバーに対する読み取り操作に対応しています。外部 ActivityPub アカウントへの操作（Follow/Like/Reply など）、AT Protocol への書き込み、PostgreSQL、パスキー、永続的な配信キューはロードマップ上でこれから実装します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
 
 ---
 

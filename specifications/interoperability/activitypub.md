@@ -3,7 +3,7 @@
 - Spec: `interoperability/activitypub`
 - Protocol: ActivityPub (W3C), ActivityStreams 2.0
 - Priority: 1
-- Version: 0.1 (draft)
+- Version: 0.2 (native actor surface implemented in v0.3)
 
 ## 1. Scope
 
@@ -66,7 +66,27 @@ Connect KNOTIA with Mastodon, Misskey, Pleroma and other ActivityPub servers.
 - Shared inbox support (optional optimization).
 - Retry schedule per `federation/delivery.md`.
 
-## 6. Limitations
+## 6. Native KNOTIA ActivityPub Surface (v0.3)
+
+Every native KNOTIA account is also an ActivityPub actor hosted by its instance (`server/apub`):
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /.well-known/webfinger?resource=acct:user@domain` | Maps the handle to the actor URL |
+| `GET /users/{username}` | Person document with `inbox`, `outbox`, `followers`, `following` and `publicKey` (`#main-key`, RSA-2048 PEM) |
+| `POST /users/{username}/inbox` | Signed inbox (HTTP Signature `rsa-sha256` + `Digest` header) |
+| `GET /users/{username}/outbox` | Public/unlisted posts as `Create{Note}` activities |
+| `GET /users/{username}/followers`, `/following` | Ordered collections of actor IDs |
+| `GET /ap/objects/{id}` | Public/unlisted Note objects |
+
+- **Actor keys:** RSA-2048 key pair per account, generated on first use and stored with the account state (private PEM is never exposed by APIs).
+- **Signing:** draft-cavage HTTP Signatures with `(request-target) host date digest content-type`, `rsa-sha256`, 5-minute Date skew, SHA-256 Digest.
+- **Addressing:** `public` → `to: [Public], cc: [followers]`; `unlisted` → `to: [followers], cc: [Public]`; `followers` → `to: [followers]` (no Public collection). `mentioned` and `private` posts are refused for ActivityPub delivery and recorded as `refused`.
+- **Inbound activities:** `Create`/`Update`/`Delete` (Note), `Follow` (auto-accepted with an `Accept` reply), `Undo`, `Like`, `Announce`, `EmojiReact`, `Accept`/`Reject`. Inbound authors are attributed to the signed actor document; the signing key actor must equal the activity actor.
+- **Outbound activities:** `Create`/`Delete` of native posts to remote ActivityPub followers, and `Accept` after a follow. Delivery failures are recorded with one retry.
+- **Not yet:** outbound Follow/Like/Reply/Repost to external ActivityPub accounts (write adapter), shared inboxes, remote actor refresh, external account link proofs.
+
+## 7. Limitations
 
 - Delivery behavior depends on the remote server implementation.
 - Emoji reactions are not part of core ActivityPub; servers without `EmojiReact` may drop them.

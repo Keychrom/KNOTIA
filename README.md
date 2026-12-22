@@ -7,7 +7,7 @@ KNOTIA is an independent, decentralized and interoperable social platform. It ru
 
 [日本語版 README はこちら](README.ja.md)
 
-> **Status:** v0.2 (accounts, persistence & real-time). The core domain model, capability manager, HTTP API, adapter contract, **KNOTIA Network Protocol (KNP) v0.1** and **account authentication** (passwords, sessions, API tokens, first account = admin) are implemented and tested, with a persistent JSON state snapshot and Server-Sent Events live updates. KNP provides instance discovery, Ed25519 instance keys, HTTP Signatures, signed activity delivery between KNOTIA instances, remote follow, updates and deletes. Adapters for ActivityPub and AT Protocol support read operations against public servers; outbound adapter writes, PostgreSQL persistence, passkeys, a delivery queue and rate limiting are on the roadmap. See [docs/roadmap.md](docs/roadmap.md).
+> **Status:** v0.3 (ActivityPub federation). Native KNOTIA accounts expose **ActivityPub actors** (WebFinger, `/users/{username}`, signed inbox/outbox, followers/following) with per-account RSA keys and HTTP Signatures; inbound Follow/Create/Update/Delete/Like/Announce/EmojiReact and outbound Create/Delete/Accept to remote followers are implemented alongside **KNP v0.1**, **accounts & sessions** (passwords, API tokens, first account = admin), JSON snapshot persistence and SSE live updates. The ActivityPub/AT Protocol adapters support read operations against public servers; outbound interactions to external ActivityPub accounts, AT Protocol writes, PostgreSQL, passkeys and a persistent delivery queue are on the roadmap. See [docs/roadmap.md](docs/roadmap.md).
 
 ---
 

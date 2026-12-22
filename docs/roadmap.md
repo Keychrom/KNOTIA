@@ -41,14 +41,18 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [ ] Account settings, profile editing, avatar upload (S3-compatible)
 - [ ] Identity key management with client-held keys (no mandatory server custody)
 
-## v0.3 — ActivityPub federation
+## v0.3 — ActivityPub federation (current)
 
-- [ ] HTTP Signatures (draft-cavage) for signed requests
-- [ ] Actor, WebFinger, inbox/outbox endpoints for KNOTIA instances
-- [ ] Inbound activity processing (Create, Follow, Like, Announce, EmojiReact, Delete, Update)
-- [ ] Outbound delivery to remote inboxes with retries
-- [ ] Followers-only delivery and visibility mapping tests against Mastodon/Misskey
-- [ ] Proof-of-ownership verification for linking ActivityPub accounts
+- [x] HTTP Signatures (draft-cavage, rsa-sha256) for inbound verification and outbound signing (per-account RSA-2048 actor keys)
+- [x] WebFinger, Actor, inbox, outbox, followers/following and public object endpoints for native KNOTIA accounts
+- [x] Inbound activity processing: Create (Note), Update, Delete, Follow, Undo, Accept/Reject, Like, Announce, EmojiReact
+- [x] Outbound delivery: Create/Delete to remote ActivityPub followers and Accept replies, with delivery records and a retry attempt
+- [x] Visibility mapping: public/unlisted/followers addressing, followers-only without Public collection, refused for mentioned/private
+- [x] Signed end-to-end tests against a mock remote ActivityPub actor
+- [ ] Outbound Follow / Like / Reply / Repost from KNOTIA to external ActivityPub accounts (write adapter)
+- [ ] Shared inbox delivery, remote actor refresh, real-world Mastodon/Misskey verification
+- [ ] Proof-of-ownership verification for linking external ActivityPub accounts
+- [ ] Remote media proxying and attachment mapping for inbound Notes
 
 ## v0.4 — Nostr
 

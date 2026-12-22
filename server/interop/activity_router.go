@@ -24,6 +24,7 @@ type Router struct {
 	domain   string
 	clock    func() time.Time
 	native   NativeFederation
+	apub     ActivityPubFederation
 }
 
 // NewRouter creates an activity router.
@@ -58,6 +59,12 @@ func (r *Router) Adapter(p model.Protocol) (adapter.Adapter, bool) {
 // SetNativeFederation wires KNP delivery into the router.
 func (r *Router) SetNativeFederation(f NativeFederation) {
 	r.native = f
+}
+
+// SetActivityPubFederation wires outbound ActivityPub delivery (native posts
+// to remote ActivityPub followers) into the router.
+func (r *Router) SetActivityPubFederation(f ActivityPubFederation) {
+	r.apub = f
 }
 
 // isLocalPost reports whether p is hosted on this KNOTIA instance. Posts
@@ -157,6 +164,9 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 	}
 	if r.native != nil {
 		deliveries = append(deliveries, r.native.DeliverPost(ctx, account, post, nil)...)
+	}
+	if r.apub != nil {
+		deliveries = append(deliveries, r.apub.DeliverPost(ctx, account, post, nil)...)
 	}
 	return &PublishResult{Post: post, Deliveries: deliveries}, nil
 }
@@ -270,6 +280,9 @@ func (r *Router) Reply(ctx context.Context, accountID, targetPostID, content, vi
 		deliveries := make([]model.Delivery, 0)
 		if r.native != nil {
 			deliveries = append(deliveries, r.native.DeliverPost(ctx, account, post, target)...)
+		}
+		if r.apub != nil {
+			deliveries = append(deliveries, r.apub.DeliverPost(ctx, account, post, target)...)
 		}
 		return &PublishResult{Post: post, Deliveries: deliveries}, nil
 	}
@@ -712,6 +725,9 @@ func (r *Router) DeletePost(ctx context.Context, accountID, postID string) error
 	}
 	if r.native != nil {
 		_ = r.native.DeliverDelete(ctx, account, *post)
+	}
+	if r.apub != nil {
+		_ = r.apub.DeliverDelete(ctx, account, *post)
 	}
 	return nil
 }

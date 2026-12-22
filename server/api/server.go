@@ -39,7 +39,7 @@ type Server struct {
 	corsOrigin string
 	logger     *slog.Logger
 	clock      func() time.Time
-	knp        RouteRegistrar
+	registrars []RouteRegistrar
 	webDir     string
 	hub        *eventHub
 }
@@ -47,7 +47,15 @@ type Server struct {
 // SetKNP registers the KNP HTTP endpoints (discovery, keys, inbox, users,
 // objects, followers) alongside the REST API.
 func (s *Server) SetKNP(r RouteRegistrar) {
-	s.knp = r
+	s.AddRoutes(r)
+}
+
+// AddRoutes mounts an additional subsystem's HTTP routes (for example KNP or
+// ActivityPub endpoints) alongside the REST API.
+func (s *Server) AddRoutes(r RouteRegistrar) {
+	if r != nil {
+		s.registrars = append(s.registrars, r)
+	}
 }
 
 // SetWebDir enables serving the built SvelteKit web client (SPA with fallback
@@ -121,8 +129,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/notifications/read", s.handleNotificationsRead)
 	mux.HandleFunc("GET /api/v1/deliveries", s.handleDeliveries)
 
-	if s.knp != nil {
-		s.knp.Register(mux)
+	for _, r := range s.registrars {
+		r.Register(mux)
 	}
 	if s.webDir != "" {
 		mux.Handle("/", staticHandler(s.webDir))

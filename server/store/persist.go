@@ -25,6 +25,7 @@ type snapshot struct {
 	Sessions      map[string]model.Session  `json:"sessions,omitempty"`
 	Tokens        map[string]model.APIToken `json:"tokens,omitempty"`
 	TokenOrder    []string                  `json:"token_order,omitempty"`
+	ActorKeys     map[string]model.ActorKey `json:"actor_keys,omitempty"`
 }
 
 // SaveToFile writes a full snapshot of the store to path atomically (temp
@@ -79,6 +80,10 @@ func (m *Memory) SaveToFile(path string) error {
 		}
 	}
 	snap.TokenOrder = append([]string(nil), m.tokenOrder...)
+	snap.ActorKeys = make(map[string]model.ActorKey, len(m.actorKeys))
+	for k, v := range m.actorKeys {
+		snap.ActorKeys[k] = v
+	}
 	m.mu.RUnlock()
 
 	data, err := json.MarshalIndent(snap, "", "  ")
@@ -177,5 +182,9 @@ func (m *Memory) LoadFromFile(path string) error {
 		m.tokens[k] = &t
 	}
 	m.tokenOrder = append(m.tokenOrder[:0], snap.TokenOrder...)
+	m.actorKeys = make(map[string]model.ActorKey, len(snap.ActorKeys))
+	for k, v := range snap.ActorKeys {
+		m.actorKeys[k] = v
+	}
 	return nil
 }

@@ -37,6 +37,13 @@ type Proof struct {
 	Signature string `json:"signature,omitempty"` // proof payload
 }
 
+// ActorKey is the RSA key pair used for ActivityPub HTTP Signatures of a
+// native account. PrivatePEM is sensitive and must never be exposed by APIs.
+type ActorKey struct {
+	PublicPEM  string `json:"public_pem"`
+	PrivatePEM string `json:"private_pem"`
+}
+
 // Author identifies the author of a post or actor of an interaction. For local
 // accounts, Protocol is "knotia" and LocalAccountID is set.
 type Author struct {

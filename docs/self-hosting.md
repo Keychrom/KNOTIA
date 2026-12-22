@@ -66,7 +66,12 @@ KNOTIA_INSTANCE_URL=https://knotia.example.com
 KNOTIA_CORS_ORIGIN=https://knotia.example.com
 ```
 
-`KNOTIA_INSTANCE_URL` は KNP Discovery（`/.well-known/knotia`）で広告される URL です。他の KNOTIA インスタンスはこの URL に署名付きリクエストを送るため、**外部から到達可能な HTTPS URL** にしてください。
+`KNOTIA_INSTANCE_URL` は KNP Discovery（`/.well-known/knotia`）と ActivityPub の Actor URL で広告される URL です。他のインスタンスはこの URL に署名付きリクエストを送るため、**外部から到達可能な HTTPS URL** にしてください。
+
+KNOTIA アカウントは ActivityPub の Actor としても公開されます（v0.3）:
+
+- WebFinger: `https://knotia.example.com/.well-known/webfinger?resource=acct:username@knotia.example.com`
+- Actor: `https://knotia.example.com/users/username`（inbox は `/users/username/inbox`）
 
 ## 3. Caddy / Nginx などのリバースプロキシ
 

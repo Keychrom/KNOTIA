@@ -40,6 +40,7 @@ type Memory struct {
 	sessions   map[string]*model.Session  // key: hash of session token
 	tokens     map[string]*model.APIToken // key: hash of API token
 	tokenOrder []string
+	actorKeys  map[string]model.ActorKey // accountID -> ActivityPub RSA key pair
 }
 
 // NewMemory creates an empty in-memory store.
@@ -54,6 +55,7 @@ func NewMemory() *Memory {
 		passwords:     make(map[string]string),
 		sessions:      make(map[string]*model.Session),
 		tokens:        make(map[string]*model.APIToken),
+		actorKeys:     make(map[string]model.ActorKey),
 	}
 }
 

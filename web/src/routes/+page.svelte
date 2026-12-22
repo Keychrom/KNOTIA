@@ -832,6 +832,6 @@
 	{/if}
 
 	<div class="footer-note">
-		KNOTIA v0.2 · AGPL-3.0 · API: {apiBaseLabel()} · Protocol Agnostic / Identity Sovereignty / Federation First
+		KNOTIA v0.3 · AGPL-3.0 · API: {apiBaseLabel()} · Protocol Agnostic / Identity Sovereignty / Federation First
 	</div>
 </div>

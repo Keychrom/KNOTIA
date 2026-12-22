@@ -19,6 +19,7 @@ import (
 	"github.com/knotia-project/knotia/adapters/nostr"
 	"github.com/knotia-project/knotia/server/adapter"
 	"github.com/knotia-project/knotia/server/api"
+	"github.com/knotia-project/knotia/server/apub"
 	"github.com/knotia-project/knotia/server/demo"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
@@ -71,6 +72,10 @@ func main() {
 	knpService := knp.NewService(st, key, domain, instanceURL, clock, logger)
 	router.SetNativeFederation(knpService)
 
+	// ActivityPub federation for native accounts (WebFinger, actor, inbox).
+	apubService := apub.NewService(st, instanceURL, domain, clock, logger)
+	router.SetActivityPubFederation(apubService)
+
 	if *demoFlag {
 		if err := demo.Seed(st, mapper, domain, clock()); err != nil {
 			logger.Error("failed to seed demo data", "err", err)
@@ -81,6 +86,7 @@ func main() {
 
 	apiServer := api.New(st, router, caps, resolver, domain, corsOrigin, logger, clock)
 	apiServer.SetKNP(knpService)
+	apiServer.AddRoutes(apubService)
 	if webDir != "" {
 		apiServer.SetWebDir(webDir)
 	}

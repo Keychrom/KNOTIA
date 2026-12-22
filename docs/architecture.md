@@ -60,6 +60,7 @@ knotia/
 │   ├── adapter/                 adapter contract, registry, capability types
 │   ├── interop/                 compatibility + interop layer
 │   ├── knp/                     KNOTIA Network Protocol (KNP) v0.1
+│   ├── apub/                    ActivityPub federation (WebFinger, actors, inbox, delivery)
 │   ├── api/                     HTTP API
 │   └── demo/                    simulated demo data
 ├── adapters/                    protocol adapters (separate Go packages)
@@ -148,8 +149,16 @@ Adapters live under `adapters/` and implement `server/adapter.Adapter`.
 ### ActivityPub (priority 1)
 
 - Target: Mastodon, Pleroma, Misskey, and other fediverse servers.
-- v0.1: identifier resolution, WebFinger discovery, actor/note fetch (read).
-- Planned: HTTP Signatures, inbox delivery, Like/EmojiReact/Announce/Follow/Delete activities.
+- Adapter (`adapters/activitypub`): identifier resolution, WebFinger discovery, actor/note fetch (read).
+- Native federation (`server/apub`, v0.3): every KNOTIA account is an ActivityPub Actor.
+  - `GET /.well-known/webfinger?resource=acct:user@domain` → actor link
+  - `GET /users/{username}` → Person document with per-account RSA public key (`#main-key`)
+  - `POST /users/{username}/inbox` → signed inbound activities (HTTP Signature `rsa-sha256`, 5-minute Date skew, SHA-256 Digest)
+  - `GET /users/{username}/outbox|followers|following`, `GET /ap/objects/{id}` (public/unlisted only)
+  - Inbound: Create/Update/Delete Note, Follow (auto-Accept), Undo, Like, Announce, EmojiReact, Accept/Reject → unified posts, follows, reactions and notifications
+  - Outbound: Create/Delete of local posts to remote ActivityPub followers (visibility-aware addressing) and Accept responses, recorded in the delivery log with one retry
+  - Non-representable visibilities (`mentioned`, `private`) are refused, never widened
+- Still planned: outbound Follow/Like/Reply/Repost to external ActivityPub accounts (write adapter), shared inboxes, remote actor refresh, real-world Mastodon/Misskey tests, external account link proofs, media proxying.
 
 ### Nostr (priority 1)
 
@@ -223,6 +232,7 @@ Implemented:
 - Object Mapper with provenance preservation and deterministic canonical IDs for remote objects.
 - Activity Router: native posting with fan-out to linked identities, replies (local + cross-protocol), likes, emoji reactions with lossy fallback, reposts, follows, deletion.
 - KNP v0.1: instance keys, discovery, HTTP + activity signatures, signed inbox, inbound activity application, outbound delivery to remote followers/instances, remote follow, update/delete propagation.
+- ActivityPub federation v0.3: WebFinger, per-account actors with RSA keys, signed inbox/outbox/followers/following/objects endpoints, inbound activities, outbound Create/Delete/Accept to remote ActivityPub followers.
 - Authentication & authorization: PBKDF2-HMAC-SHA256 passwords, sessions (HttpOnly cookie or Bearer), API tokens, first account = admin, account-ownership checks on write endpoints.
 - Persistence: atomic JSON state snapshot (`KNOTIA_STATE_FILE`, default `var/state.json`) saved periodically and on shutdown (contains password/token hashes).
 - Real-time updates: Server-Sent Events at `GET /api/v1/stream` (refresh events after mutations).

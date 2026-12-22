@@ -23,6 +23,7 @@
 		type PostView,
 		type RelayInfo,
 		type ReportItem,
+		type TimelineViewInfo,
 		type TrendTag
 	} from '$lib/api';
 
@@ -42,6 +43,14 @@
 	];
 	const FILTERS: { value: string; label: string }[] = [
 		{ value: '', label: 'すべて' },
+		{ value: 'knotia', label: 'KNOTIA' },
+		{ value: 'activitypub', label: 'ActivityPub' },
+		{ value: 'nostr', label: 'Nostr' },
+		{ value: 'atproto', label: 'AT Protocol' },
+		{ value: 'rss', label: 'RSS' },
+		{ value: 'atom', label: 'Atom' }
+	];
+	const VIEW_PROTOCOLS: { value: string; label: string }[] = [
 		{ value: 'knotia', label: 'KNOTIA' },
 		{ value: 'activitypub', label: 'ActivityPub' },
 		{ value: 'nostr', label: 'Nostr' },
@@ -94,6 +103,12 @@
 
 	let view = $state<'home' | 'notifications' | 'search' | 'feeds' | 'profile' | 'settings' | 'admin'>('home');
 	let scope = $state<'home' | 'local' | 'global'>('home');
+	let timelineViews = $state<TimelineViewInfo[]>([]);
+	let activeViewId = $state<string | null>(null);
+	let viewFormOpen = $state(false);
+	let viewName = $state('');
+	let viewProtocolSelection = $state<string[]>([]);
+	let viewBusy = $state(false);
 	let filterProtocol = $state('');
 	let timeline = $state<PostView[]>([]);
 	let notifications = $state<NotificationItem[]>([]);
@@ -191,6 +206,9 @@
 	let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 	let unreadCount = $derived(notifications.filter((n) => !n.read).length);
+	let activeTimelineView = $derived(
+		activeViewId ? (timelineViews.find((v) => v.id === activeViewId) ?? null) : null
+	);
 	let linkedNostr = $derived(me?.linked_identities.find((li) => li.protocol === 'nostr') ?? null);
 	let linkedAtproto = $derived(me?.linked_identities.find((li) => li.protocol === 'atproto') ?? null);
 	let nostrReady = $derived((nip07Available || nip46Connected || nostrSecretHex !== '') && nostrPubkey !== '');
@@ -720,7 +738,7 @@
 		loading = true;
 		try {
 			syncProfileForm();
-			await Promise.all([loadTimeline(), loadNotifications(), loadTrends()]);
+			await Promise.all([loadTimelineViews(), loadTimeline(), loadNotifications(), loadTrends()]);
 			connectStream();
 		} finally {
 			loading = false;
@@ -1012,6 +1030,11 @@
 		lastDeliveries = [];
 		editingPostId = null;
 		replyingTo = null;
+		timelineViews = [];
+		activeViewId = null;
+		viewFormOpen = false;
+		viewName = '';
+		viewProtocolSelection = [];
 		searchQuery = '';
 		filterProtocol = '';
 		view = 'home';
@@ -1058,9 +1081,105 @@
 		}
 	}
 
+	async function loadTimelineViews() {
+		try {
+			const res = await api.timelineViews();
+			timelineViews = res.views ?? [];
+			if (activeViewId && !timelineViews.some((v) => v.id === activeViewId)) {
+				activeViewId = null;
+			}
+		} catch {
+			timelineViews = [];
+		}
+	}
+
 	async function loadTimeline() {
-		const res = await api.timeline(scope, filterProtocol || undefined);
+		const active = activeTimelineView;
+		const res = active
+			? await api.timeline('global', undefined, active.protocols)
+			: await api.timeline(scope, filterProtocol || undefined);
 		timeline = res.posts ?? [];
+	}
+
+	function openViewForm() {
+		viewName = '';
+		viewProtocolSelection = [];
+		viewFormOpen = true;
+		error = '';
+	}
+
+	function toggleViewProtocol(protocol: string) {
+		viewProtocolSelection = viewProtocolSelection.includes(protocol)
+			? viewProtocolSelection.filter((p) => p !== protocol)
+			: [...viewProtocolSelection, protocol];
+	}
+
+	async function saveTimelineView() {
+		if (viewBusy) return;
+		const name = viewName.trim();
+		if (!name) {
+			error = 'タブの名前を入力してください。';
+			return;
+		}
+		if (viewProtocolSelection.length === 0) {
+			error = '対象プロトコルを1つ以上選択してください。';
+			return;
+		}
+		viewBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.createTimelineView(name, viewProtocolSelection);
+			timelineViews = [...timelineViews, res.view];
+			activeViewId = res.view.id;
+			scope = 'global';
+			filterProtocol = '';
+			viewFormOpen = false;
+			viewName = '';
+			viewProtocolSelection = [];
+			view = 'home';
+			await loadTimeline();
+			notice = `カスタムタブ「${res.view.name}」を保存しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			viewBusy = false;
+		}
+	}
+
+	async function activateTimelineView(v: TimelineViewInfo) {
+		activeViewId = v.id;
+		scope = 'global';
+		filterProtocol = '';
+		view = 'home';
+		error = '';
+		try {
+			await loadTimeline();
+		} catch (e) {
+			error = describeError(e);
+		}
+	}
+
+	async function removeTimelineView(v: TimelineViewInfo) {
+		if (viewBusy) return;
+		if (!window.confirm(`カスタムタブ「${v.name}」を削除しますか？`)) return;
+		viewBusy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.deleteTimelineView(v.id);
+			timelineViews = timelineViews.filter((item) => item.id !== v.id);
+			if (activeViewId === v.id) {
+				activeViewId = null;
+				scope = 'global';
+				await loadTimeline();
+			}
+			notice = 'カスタムタブを削除しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			viewBusy = false;
+		}
 	}
 
 	async function loadNotifications() {
@@ -1404,6 +1523,7 @@
 
 	async function setScope(next: 'home' | 'local' | 'global') {
 		scope = next;
+		activeViewId = null;
 		view = 'home';
 		searchResults = null;
 		error = '';
@@ -1416,6 +1536,7 @@
 
 	async function setFilter(value: string) {
 		filterProtocol = value;
+		activeViewId = null;
 		error = '';
 		try {
 			await loadTimeline();
@@ -2152,19 +2273,46 @@
 				<div class="center-title-row">
 					<h1>{headerTitle}</h1>
 					{#if view === 'home'}
-						<button class="icon-btn" onclick={() => refreshData()} title="更新" aria-label="更新">
-							<Icon name="refresh" size={18} />
-						</button>
+						<div class="header-actions">
+							<button
+								class="icon-btn"
+								onclick={openViewForm}
+								title="カスタム連合タブを追加"
+								aria-label="カスタム連合タブを追加">
+								<Icon name="plus" size={18} />
+							</button>
+							<button class="icon-btn" onclick={() => refreshData()} title="更新" aria-label="更新">
+								<Icon name="refresh" size={18} />
+							</button>
+						</div>
 					{/if}
 				</div>
 				{#if view === 'home'}
 					<div class="scope-tabs">
 						{#each SCOPES as s}
 							<button
-								class="scope-tab {scope === s.value ? 'active' : ''}"
+								class="scope-tab {!activeViewId && scope === s.value ? 'active' : ''}"
 								onclick={() => setScope(s.value)}>
 								{s.label}
 							</button>
+						{/each}
+						{#each timelineViews as v (v.id)}
+							<span class="scope-tab-wrap">
+								<button
+									class="scope-tab {activeViewId === v.id ? 'active' : ''}"
+									onclick={() => activateTimelineView(v)}
+									title={v.protocols.map(protocolLabel).join(' / ')}>
+									{v.name}
+								</button>
+								<button
+									class="scope-tab-remove"
+									onclick={() => removeTimelineView(v)}
+									title="タブを削除"
+									aria-label="{v.name} を削除"
+									disabled={viewBusy}>
+									×
+								</button>
+							</span>
 						{/each}
 					</div>
 				{/if}
@@ -2172,6 +2320,49 @@
 
 			{#if error}<div class="banner error" role="alert">{error}</div>{/if}
 			{#if notice}<div class="banner info">{notice}</div>{/if}
+
+			{#if viewFormOpen}
+				<div
+					class="modal-backdrop"
+					role="presentation"
+					onclick={(e) => {
+						if (e.target === e.currentTarget) viewFormOpen = false;
+					}}>
+					<div class="modal-card" role="dialog" aria-modal="true" aria-label="カスタム連合タブを追加">
+						<h2>カスタム連合タブを追加</h2>
+						<p class="muted small">
+							連合タイムラインで表示するプロトコルを選択し、タブの名前を付けて保存します。
+						</p>
+						<label class="field">
+							タブの名前
+							<input bind:value={viewName} maxlength="40" placeholder="例: 技術者ミックス" />
+						</label>
+						<div class="view-protocol-grid">
+							{#each VIEW_PROTOCOLS as p (p.value)}
+								<label class="check-label view-protocol-item">
+									<input
+										type="checkbox"
+										checked={viewProtocolSelection.includes(p.value)}
+										onchange={() => toggleViewProtocol(p.value)} />
+									<span>{p.label}</span>
+								</label>
+							{/each}
+						</div>
+						<div class="composer-row">
+							<div class="spacer"></div>
+							<button class="ghost sm" onclick={() => (viewFormOpen = false)} disabled={viewBusy}>
+								キャンセル
+							</button>
+							<button
+								class="primary sm"
+								onclick={saveTimelineView}
+								disabled={viewBusy || !viewName.trim() || viewProtocolSelection.length === 0}>
+								{viewBusy ? '保存中…' : '保存'}
+							</button>
+						</div>
+					</div>
+				</div>
+			{/if}
 
 			{#if view === 'home'}
 				<section class="composer-card">

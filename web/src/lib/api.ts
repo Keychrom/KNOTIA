@@ -176,6 +176,14 @@ export interface Delivery {
 	created_at: string;
 }
 
+export interface TimelineViewInfo {
+	id: string;
+	account_id: string;
+	name: string;
+	protocols: Protocol[];
+	created_at: string;
+}
+
 export interface RelayInfo {
 	id: string;
 	protocol: 'activitypub' | 'nostr' | 'atproto' | string;
@@ -466,14 +474,24 @@ export const api = {
 	},
 
 	// ---- Timeline & posts ----
-	timeline: (scope?: string, protocol?: string) => {
+	timeline: (scope?: string, protocol?: string, protocols?: string[]) => {
 		const params = new URLSearchParams({ limit: '50' });
 		if (scope) params.set('scope', scope);
 		if (protocol) params.set('protocol', protocol);
+		if (protocols && protocols.length > 0) params.set('protocols', protocols.join(','));
 		return request<{ posts: PostView[]; count: number; scope: string }>(
 			`/api/v1/timeline?${params.toString()}`
 		);
 	},
+	timelineViews: () =>
+		request<{ views: TimelineViewInfo[]; count: number }>('/api/v1/timeline/views'),
+	createTimelineView: (name: string, protocols: string[]) =>
+		request<{ view: TimelineViewInfo }>('/api/v1/timeline/views', {
+			method: 'POST',
+			body: JSON.stringify({ name, protocols })
+		}),
+	deleteTimelineView: (id: string) =>
+		request<void>(`/api/v1/timeline/views/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 	capabilities: () => request<{ capabilities: CapabilitySet[] }>('/api/v1/capabilities'),
 	createPost: (body: {
 		content: string;

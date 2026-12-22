@@ -149,7 +149,7 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [ ] Persistent retry queue for feeds/other transports (not needed: feed polling retries on next sync)
 - [ ] Plugin adapter sandboxing/isolation beyond HTTP process boundaries
 
-## v0.11 — Admin-managed relays (current)
+## v0.11 — Admin-managed relays
 
 - [x] Admin relay management API (`GET/POST /api/v1/admin/relays`, `PATCH/DELETE /api/v1/admin/relays/{id}`) and Admin console "リレー" tab with protocol selector, label, enable/disable and delete; every change is persisted and written to the audit log (`relay.add` / `relay.update` / `relay.delete`)
 - [x] **Nostr relays**: add/remove/toggle `ws://` / `wss://` relays; the adapter relay pool updates immediately for reads, client-signed event publishing and relay sync; when no relays are stored, `KNOTIA_NOSTR_RELAYS` or the built-in defaults apply; disabling every stored relay disables relay access
@@ -157,6 +157,13 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] **AT Protocol relays/AppViews**: add/remove/toggle AppView/relay base URLs used for public reads (profiles, posts, handle resolution, post refs) with ordered fallback; empty list falls back to the public AppView (`https://public.api.bsky.app`)
 - [ ] ActivityPub relay Follow/Accept subscription handshake (relay actor URL is configured manually and receives public posts; inbound relayed activities are accepted through the normal inbox)
 - [ ] AT Protocol firehose/Jetstream relay ingestion
+
+## v0.12 — Custom federation timeline tabs (current)
+
+- [x] Multi-protocol timeline filtering: `GET /api/v1/timeline?protocols=knotia,activitypub,nostr,atproto,rss,atom` (comma-separated, deduplicated, validated; works with `home`, `local` and `global` scopes; single `protocol=` remains supported)
+- [x] Saved custom views per account: `GET /api/v1/timeline/views`, `POST /api/v1/timeline/views` (`{ "name", "protocols": [...] }`), `DELETE /api/v1/timeline/views/{id}`; names 1–40 characters, protocols restricted to KNOTIA / ActivityPub / Nostr / AT Protocol / RSS / Atom, max 20 views per account, duplicate names rejected (`409`), persisted in the state snapshot
+- [x] Web UI: "+" button beside the refresh button in the home header opens a dialog to name the tab and choose protocols; saved tabs appear in the scope tab bar next to ホーム / ローカル / 連合; clicking a tab loads the filtered federation timeline; "×" deletes a tab
+- [ ] Reordering custom tabs and editing existing tabs in place
 
 ## Later
 

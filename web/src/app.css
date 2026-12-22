@@ -293,7 +293,19 @@ a {
 
 .scope-tabs {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 4px;
+}
+
+.header-actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.scope-tab-wrap {
+	display: inline-flex;
+	align-items: center;
 }
 
 .scope-tab {
@@ -313,6 +325,22 @@ a {
 .scope-tab.active {
 	color: var(--text);
 	border-bottom-color: var(--accent);
+}
+
+.scope-tab-remove {
+	background: transparent;
+	border: none;
+	color: var(--muted);
+	font-size: 13px;
+	line-height: 1;
+	padding: 4px 5px;
+	margin-left: -6px;
+	border-radius: 6px;
+}
+
+.scope-tab-remove:hover {
+	color: var(--text);
+	background: var(--bg-elev-2);
 }
 
 .banner {
@@ -1551,6 +1579,54 @@ img.avatar {
 	gap: 6px;
 	font-size: 12px;
 	color: var(--muted);
+}
+
+/* ---------- Custom federation tabs ---------- */
+
+.modal-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 100;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 20px;
+	background: rgba(0, 0, 0, 0.55);
+}
+
+.modal-card {
+	width: 100%;
+	max-width: 420px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 18px;
+	border-radius: 16px;
+	border: 1px solid var(--border);
+	background: var(--bg-elev);
+	box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+}
+
+.modal-card h2 {
+	margin: 0;
+	font-size: 16px;
+}
+
+.view-protocol-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+	margin: 2px 0;
+}
+
+.view-protocol-item {
+	padding: 8px 10px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--bg-elev-2);
+	color: var(--text);
+	font-size: 13px;
+	cursor: pointer;
 }
 
 /* ---------- Auth screen ---------- */

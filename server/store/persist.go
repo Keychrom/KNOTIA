@@ -30,6 +30,7 @@ type snapshot struct {
 	RetryJobs     []model.DeliveryRetry     `json:"retry_jobs,omitempty"`
 	FollowChanges []model.FollowChange      `json:"follow_changes,omitempty"`
 	Relays        []model.Relay             `json:"relays,omitempty"`
+	TimelineViews []model.TimelineView      `json:"timeline_views,omitempty"`
 	Passwords     map[string]string         `json:"passwords,omitempty"`
 	Sessions      map[string]model.Session  `json:"sessions,omitempty"`
 	Tokens        map[string]model.APIToken `json:"tokens,omitempty"`
@@ -115,6 +116,13 @@ func (m *Memory) SaveToFile(path string) error {
 	for _, id := range m.relayOrder {
 		if r := m.relays[id]; r != nil {
 			snap.Relays = append(snap.Relays, *r)
+		}
+	}
+	for _, id := range m.timelineViewOrder {
+		if v := m.timelineViews[id]; v != nil {
+			cp := *v
+			cp.Protocols = append([]model.Protocol(nil), v.Protocols...)
+			snap.TimelineViews = append(snap.TimelineViews, cp)
 		}
 	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
@@ -275,6 +283,14 @@ func (m *Memory) LoadFromFile(path string) error {
 		r := snap.Relays[i]
 		m.relays[r.ID] = &r
 		m.relayOrder = append(m.relayOrder, r.ID)
+	}
+	m.timelineViews = make(map[string]*model.TimelineView, len(snap.TimelineViews))
+	m.timelineViewOrder = m.timelineViewOrder[:0]
+	for i := range snap.TimelineViews {
+		v := snap.TimelineViews[i]
+		v.Protocols = append([]model.Protocol(nil), snap.TimelineViews[i].Protocols...)
+		m.timelineViews[v.ID] = &v
+		m.timelineViewOrder = append(m.timelineViewOrder, v.ID)
 	}
 
 	m.passwords = make(map[string]string, len(snap.Passwords))

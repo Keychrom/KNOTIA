@@ -229,6 +229,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /media/{id}", s.handleGetMedia)
 
 	mux.HandleFunc("GET /api/v1/timeline", s.handleTimeline)
+	mux.HandleFunc("GET /api/v1/timeline/views", s.handleListTimelineViews)
+	mux.HandleFunc("POST /api/v1/timeline/views", s.handleCreateTimelineView)
+	mux.HandleFunc("DELETE /api/v1/timeline/views/{id}", s.handleDeleteTimelineView)
 	mux.HandleFunc("POST /api/v1/posts", s.handleCreatePost)
 	mux.HandleFunc("GET /api/v1/posts/{id}", s.handleGetPost)
 	mux.HandleFunc("PATCH /api/v1/posts/{id}", s.handleEditPost)
@@ -455,12 +458,41 @@ func (s *Server) handleLinkIdentity(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 	limit := queryInt(r, "limit", 50, 1, 200)
-	protocol := model.Protocol(strings.ToLower(strings.TrimSpace(r.URL.Query().Get("protocol"))))
-	if protocol != "" && !protocol.Valid() {
-		if _, ok := s.router.Adapter(protocol); !ok {
-			s.writeError(w, fmt.Errorf("%w: unknown protocol %q", interop.ErrInvalidInput, protocol))
+	var protocolFilter map[model.Protocol]bool
+	if rawList := strings.TrimSpace(r.URL.Query().Get("protocols")); rawList != "" {
+		protocolFilter = make(map[model.Protocol]bool)
+		for _, part := range strings.Split(rawList, ",") {
+			p := model.Protocol(strings.ToLower(strings.TrimSpace(part)))
+			if p == "" {
+				continue
+			}
+			if !p.Valid() {
+				if _, ok := s.router.Adapter(p); !ok {
+					s.writeError(w, fmt.Errorf("%w: unknown protocol %q", interop.ErrInvalidInput, p))
+					return
+				}
+			}
+			protocolFilter[p] = true
+		}
+		if len(protocolFilter) == 0 {
+			s.writeError(w, fmt.Errorf("%w: protocols must contain at least one protocol", interop.ErrInvalidInput))
 			return
 		}
+	} else {
+		protocol := model.Protocol(strings.ToLower(strings.TrimSpace(r.URL.Query().Get("protocol"))))
+		if protocol != "" {
+			if !protocol.Valid() {
+				if _, ok := s.router.Adapter(protocol); !ok {
+					s.writeError(w, fmt.Errorf("%w: unknown protocol %q", interop.ErrInvalidInput, protocol))
+					return
+				}
+			}
+			protocolFilter = map[model.Protocol]bool{protocol: true}
+		}
+	}
+	fetchLimit := limit
+	if len(protocolFilter) > 0 {
+		fetchLimit = 0
 	}
 	scope := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("scope")))
 	var posts []model.Post
@@ -470,14 +502,26 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		posts = s.store.ListHomeTimeline(current.ID, limit, protocol)
+		posts = s.store.ListHomeTimeline(current.ID, fetchLimit, "")
 	case "local":
-		posts = s.store.ListLocalTimeline(limit, protocol)
+		posts = s.store.ListLocalTimeline(fetchLimit, "")
 	case "", "global", "federated":
-		posts = s.store.ListTimeline(limit, protocol)
+		posts = s.store.ListTimeline(fetchLimit, "")
 	default:
 		s.writeError(w, fmt.Errorf("%w: unknown timeline scope %q", interop.ErrInvalidInput, scope))
 		return
+	}
+	if len(protocolFilter) > 0 {
+		filtered := make([]model.Post, 0, len(posts))
+		for _, p := range posts {
+			if protocolFilter[p.Source.Protocol] {
+				filtered = append(filtered, p)
+			}
+		}
+		if len(filtered) > limit {
+			filtered = filtered[:limit]
+		}
+		posts = filtered
 	}
 	views := s.postViewsForRequest(posts, r)
 	writeJSON(w, http.StatusOK, map[string]any{"posts": views, "count": len(views), "scope": scope})

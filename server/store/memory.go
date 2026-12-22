@@ -22,31 +22,33 @@ var (
 
 // Memory is a thread-safe in-memory store.
 type Memory struct {
-	mu            sync.RWMutex
-	accounts      map[string]*model.Account
-	identities    map[string]*model.LinkedIdentity
-	identityOrder []string
-	posts         map[string]*model.Post
-	postOrder     []string
-	reactions     map[string]*model.Reaction
-	reactionOrder []string
-	follows       map[string]*model.Follow
-	followOrder   []string
-	followChanges []model.FollowChange
-	notifications map[string]*model.Notification
-	notifOrder    []string
-	deliveries    []model.Delivery
-	reports       map[string]*model.Report
-	reportOrder   []string
-	audit         []model.AuditEntry
-	passkeys      map[string][]*model.Passkey // accountID -> passkeys
-	media         map[string]*model.Media
-	feeds         map[string]*model.Feed
-	feedOrder     []string
-	pollBallots   map[string]*model.PollBallot    // key: postID + "|" + accountID
-	retryJobs     map[string]*model.DeliveryRetry // key: delivery ID
-	relays        map[string]*model.Relay
-	relayOrder    []string
+	mu                sync.RWMutex
+	accounts          map[string]*model.Account
+	identities        map[string]*model.LinkedIdentity
+	identityOrder     []string
+	posts             map[string]*model.Post
+	postOrder         []string
+	reactions         map[string]*model.Reaction
+	reactionOrder     []string
+	follows           map[string]*model.Follow
+	followOrder       []string
+	followChanges     []model.FollowChange
+	notifications     map[string]*model.Notification
+	notifOrder        []string
+	deliveries        []model.Delivery
+	reports           map[string]*model.Report
+	reportOrder       []string
+	audit             []model.AuditEntry
+	passkeys          map[string][]*model.Passkey // accountID -> passkeys
+	media             map[string]*model.Media
+	feeds             map[string]*model.Feed
+	feedOrder         []string
+	pollBallots       map[string]*model.PollBallot    // key: postID + "|" + accountID
+	retryJobs         map[string]*model.DeliveryRetry // key: delivery ID
+	relays            map[string]*model.Relay
+	relayOrder        []string
+	timelineViews     map[string]*model.TimelineView
+	timelineViewOrder []string
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -79,6 +81,7 @@ func NewMemory() *Memory {
 		pollBallots:      make(map[string]*model.PollBallot),
 		retryJobs:        make(map[string]*model.DeliveryRetry),
 		relays:           make(map[string]*model.Relay),
+		timelineViews:    make(map[string]*model.TimelineView),
 		federationMode:   FederationModeOpen,
 		blockedInstances: make(map[string]bool),
 		allowedInstances: make(map[string]bool),

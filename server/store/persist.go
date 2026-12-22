@@ -26,6 +26,10 @@ type snapshot struct {
 	Tokens        map[string]model.APIToken `json:"tokens,omitempty"`
 	TokenOrder    []string                  `json:"token_order,omitempty"`
 	ActorKeys     map[string]model.ActorKey `json:"actor_keys,omitempty"`
+
+	FederationMode   string   `json:"federation_mode,omitempty"`
+	BlockedInstances []string `json:"blocked_instances,omitempty"`
+	AllowedInstances []string `json:"allowed_instances,omitempty"`
 }
 
 // SaveToFile writes a full snapshot of the store to path atomically (temp
@@ -83,6 +87,13 @@ func (m *Memory) SaveToFile(path string) error {
 	snap.ActorKeys = make(map[string]model.ActorKey, len(m.actorKeys))
 	for k, v := range m.actorKeys {
 		snap.ActorKeys[k] = v
+	}
+	snap.FederationMode = m.federationMode
+	for d := range m.blockedInstances {
+		snap.BlockedInstances = append(snap.BlockedInstances, d)
+	}
+	for d := range m.allowedInstances {
+		snap.AllowedInstances = append(snap.AllowedInstances, d)
 	}
 	m.mu.RUnlock()
 
@@ -185,6 +196,18 @@ func (m *Memory) LoadFromFile(path string) error {
 	m.actorKeys = make(map[string]model.ActorKey, len(snap.ActorKeys))
 	for k, v := range snap.ActorKeys {
 		m.actorKeys[k] = v
+	}
+	m.federationMode = snap.FederationMode
+	if m.federationMode == "" {
+		m.federationMode = FederationModeOpen
+	}
+	m.blockedInstances = make(map[string]bool, len(snap.BlockedInstances))
+	for _, d := range snap.BlockedInstances {
+		m.blockedInstances[d] = true
+	}
+	m.allowedInstances = make(map[string]bool, len(snap.AllowedInstances))
+	for _, d := range snap.AllowedInstances {
+		m.allowedInstances[d] = true
 	}
 	return nil
 }

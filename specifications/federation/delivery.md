@@ -42,6 +42,7 @@ Deliveries are returned with the API response and retained for diagnostics (`GET
 - Exhausted retries set `dead_letter: true` with `next_attempt_at` cleared; operators can list them via `GET /api/v1/deliveries?dead_letter=1` (or `status=failed`).
 - Refused deliveries are never retried and never fall back to broader visibility.
 - Current limitation: the retry queue is in memory, so pending retries are lost on restart; persisting the queue is planned with the normalized PostgreSQL store.
+- **Federation policy:** admins can set `open` or `allowlist` mode and `blocked` / `allowed` instance domains (`/api/v1/admin/federation`). Blocked instances (and non-allowed instances in allowlist mode) are refused on KNP/ActivityPub inbound inbox requests and skipped/refused on outbound delivery.
 
 ## 5. Updates and Deletions
 

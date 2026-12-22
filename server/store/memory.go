@@ -41,21 +41,28 @@ type Memory struct {
 	tokens     map[string]*model.APIToken // key: hash of API token
 	tokenOrder []string
 	actorKeys  map[string]model.ActorKey // accountID -> ActivityPub RSA key pair
+
+	federationMode   string // "open" or "allowlist"
+	blockedInstances map[string]bool
+	allowedInstances map[string]bool
 }
 
 // NewMemory creates an empty in-memory store.
 func NewMemory() *Memory {
 	return &Memory{
-		accounts:      make(map[string]*model.Account),
-		identities:    make(map[string]*model.LinkedIdentity),
-		posts:         make(map[string]*model.Post),
-		reactions:     make(map[string]*model.Reaction),
-		follows:       make(map[string]*model.Follow),
-		notifications: make(map[string]*model.Notification),
-		passwords:     make(map[string]string),
-		sessions:      make(map[string]*model.Session),
-		tokens:        make(map[string]*model.APIToken),
-		actorKeys:     make(map[string]model.ActorKey),
+		accounts:         make(map[string]*model.Account),
+		identities:       make(map[string]*model.LinkedIdentity),
+		posts:            make(map[string]*model.Post),
+		reactions:        make(map[string]*model.Reaction),
+		follows:          make(map[string]*model.Follow),
+		notifications:    make(map[string]*model.Notification),
+		passwords:        make(map[string]string),
+		sessions:         make(map[string]*model.Session),
+		tokens:           make(map[string]*model.APIToken),
+		actorKeys:        make(map[string]model.ActorKey),
+		federationMode:   FederationModeOpen,
+		blockedInstances: make(map[string]bool),
+		allowedInstances: make(map[string]bool),
 	}
 }
 

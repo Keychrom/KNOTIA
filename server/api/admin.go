@@ -1,0 +1,186 @@
+package api
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/knotia-project/knotia/server/interop"
+	"github.com/knotia-project/knotia/server/model"
+	"github.com/knotia-project/knotia/server/store"
+)
+
+// requireAdmin requires an authenticated admin account.
+func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) (*model.Account, bool) {
+	acct, ok := s.requireAccount(w, r)
+	if !ok {
+		return nil, false
+	}
+	if acct.Role != model.RoleAdmin {
+		s.writeError(w, interop.ErrForbidden)
+		return nil, false
+	}
+	return acct, true
+}
+
+func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	deliveries := s.store.ListDeliveries("")
+	failed, dead, pending := 0, 0, 0
+	for _, d := range deliveries {
+		if d.Status == model.DeliveryFailed {
+			failed++
+		}
+		if d.DeadLetter {
+			dead++
+		}
+		if d.NextAttemptAt != nil {
+			pending++
+		}
+	}
+	policy := s.store.GetFederationPolicy()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"instance":          s.domain,
+		"accounts":          len(s.store.ListAccounts()),
+		"posts":             len(s.store.ListTimeline(0, "")),
+		"deliveries":        len(deliveries),
+		"failed_deliveries": failed,
+		"dead_letters":      dead,
+		"pending_retries":   pending,
+		"federation":        policy,
+	})
+}
+
+func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	accounts := s.store.ListAccounts()
+	views := make([]accountView, 0, len(accounts))
+	for i := range accounts {
+		views = append(views, s.accountView(&accounts[i]))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"users": views, "count": len(views)})
+}
+
+func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	var req struct {
+		Role string `json:"role"`
+	}
+	if err := s.decodeJSON(r, &req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	role := strings.ToLower(strings.TrimSpace(req.Role))
+	if role != model.RoleAdmin && role != model.RoleUser {
+		s.writeError(w, fmt.Errorf("%w: role must be admin or user", interop.ErrInvalidInput))
+		return
+	}
+	targetID := r.PathValue("id")
+	if err := s.store.UpdateAccountRole(targetID, role); err != nil {
+		switch err {
+		case store.ErrConflict:
+			s.writeError(w, newAPIError(http.StatusConflict, "conflict", "cannot demote the last remaining admin"))
+		case store.ErrForbidden:
+			s.writeError(w, fmt.Errorf("%w: invalid role", interop.ErrInvalidInput))
+		default:
+			s.writeError(w, err)
+		}
+		return
+	}
+	updated, err := s.store.GetAccount(targetID)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	s.hub.publish("refresh", map[string]any{"topic": "admin"})
+	writeJSON(w, http.StatusOK, s.accountView(updated))
+}
+
+func (s *Server) handleAdminFederation(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.store.GetFederationPolicy())
+}
+
+func (s *Server) handleAdminFederationUpdate(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	var req struct {
+		Mode    string   `json:"mode"`
+		Blocked []string `json:"blocked"`
+		Allowed []string `json:"allowed"`
+	}
+	if err := s.decodeJSON(r, &req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	for _, d := range append(append([]string{}, req.Blocked...), req.Allowed...) {
+		if !validFederationDomain(d) {
+			s.writeError(w, fmt.Errorf("%w: invalid instance domain %q", interop.ErrInvalidInput, d))
+			return
+		}
+	}
+	if err := s.store.SetFederationPolicy(store.FederationPolicy{
+		Mode: req.Mode, Blocked: req.Blocked, Allowed: req.Allowed,
+	}); err != nil {
+		s.writeError(w, fmt.Errorf("%w: %v", interop.ErrInvalidInput, err))
+		return
+	}
+	s.hub.publish("refresh", map[string]any{"topic": "admin"})
+	writeJSON(w, http.StatusOK, s.store.GetFederationPolicy())
+}
+
+func validFederationDomain(raw string) bool {
+	d := strings.ToLower(strings.TrimSpace(raw))
+	d = strings.TrimPrefix(strings.TrimPrefix(d, "https://"), "http://")
+	d = strings.Trim(d, "/")
+	if d == "" {
+		return false
+	}
+	return !strings.ContainsAny(d, "/@ ?#")
+}
+
+func (s *Server) handleAdminDeliveries(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	all := s.store.ListDeliveries("")
+	q := r.URL.Query()
+	status := strings.TrimSpace(q.Get("status"))
+	protocol := strings.TrimSpace(q.Get("protocol"))
+	accountID := strings.TrimSpace(q.Get("account_id"))
+	deadOnly := q.Get("dead_letter") == "1" || q.Get("dead_letter") == "true"
+	limit := queryInt(r, "limit", 200, 1, 500)
+	filtered := make([]model.Delivery, 0, len(all))
+	for _, d := range all {
+		if status != "" && d.Status != status {
+			continue
+		}
+		if protocol != "" && string(d.Protocol) != protocol {
+			continue
+		}
+		if accountID != "" && d.AccountID != accountID {
+			continue
+		}
+		if deadOnly && !d.DeadLetter {
+			continue
+		}
+		filtered = append(filtered, d)
+		if len(filtered) >= limit {
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"deliveries": filtered,
+		"count":      len(filtered),
+		"total":      len(all),
+	})
+}

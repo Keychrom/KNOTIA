@@ -124,7 +124,27 @@ export interface Delivery {
 	reason?: string;
 	remote_object_id?: string;
 	lossy?: boolean;
+	attempts?: number;
+	next_attempt_at?: string;
+	dead_letter?: boolean;
 	created_at: string;
+}
+
+export interface FederationPolicy {
+	mode: 'open' | 'allowlist' | string;
+	blocked: string[];
+	allowed: string[];
+}
+
+export interface AdminOverview {
+	instance: string;
+	accounts: number;
+	posts: number;
+	deliveries: number;
+	failed_deliveries: number;
+	dead_letters: number;
+	pending_retries: number;
+	federation: FederationPolicy;
 }
 
 export type SupportLevel = 'full' | 'partial' | 'unsupported';
@@ -240,6 +260,30 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ identifier, app_password: appPassword })
 		}),
+
+	// ---- Admin ----
+	adminOverview: () => request<AdminOverview>('/api/v1/admin/overview'),
+	adminUsers: () => request<{ users: Account[]; count: number }>('/api/v1/admin/users'),
+	adminUpdateUserRole: (id: string, role: string) =>
+		request<Account>(`/api/v1/admin/users/${encodeURIComponent(id)}`, {
+			method: 'PATCH',
+			body: JSON.stringify({ role })
+		}),
+	adminFederation: () => request<FederationPolicy>('/api/v1/admin/federation'),
+	adminFederationUpdate: (policy: { mode: string; blocked: string[]; allowed: string[] }) =>
+		request<FederationPolicy>('/api/v1/admin/federation', {
+			method: 'PUT',
+			body: JSON.stringify(policy)
+		}),
+	adminDeliveries: (params: { status?: string; dead_letter?: boolean } = {}) => {
+		const query = new URLSearchParams();
+		if (params.status) query.set('status', params.status);
+		if (params.dead_letter) query.set('dead_letter', '1');
+		const suffix = query.toString() ? `?${query.toString()}` : '';
+		return request<{ deliveries: Delivery[]; count: number; total: number }>(
+			`/api/v1/admin/deliveries${suffix}`
+		);
+	},
 
 	// ---- Timeline & posts ----
 	timeline: (scope?: string, protocol?: string) => {

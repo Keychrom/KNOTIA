@@ -286,6 +286,9 @@ func (s *Service) FollowRemote(ctx context.Context, account *model.Account, iden
 	if err != nil {
 		return nil, nil, err
 	}
+	if host := HostFromURL(remote.ID); host != "" && !s.store.IsInstanceAllowed(host) {
+		return nil, nil, fmt.Errorf("apub: federation with %s is disabled by policy", host)
+	}
 	followee := s.remoteAuthor(remote)
 	followee.Handle = strings.TrimPrefix(followee.Handle, "")
 	followActivity := Activity{
@@ -334,6 +337,12 @@ func (s *Service) DeliverReply(ctx context.Context, account *model.Account, post
 	d := &model.Delivery{
 		ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
 		Capability: "reply", Target: HostFromURL(target.Author.ID), CreatedAt: now,
+	}
+	if !s.store.IsInstanceAllowed(HostFromURL(target.Author.ID)) {
+		d.Status = model.DeliveryRefused
+		d.Reason = "instance is blocked by federation policy"
+		s.store.AddDelivery(*d)
+		return d
 	}
 	if post.Visibility == model.VisibilityMentioned || post.Visibility == model.VisibilityPrivate {
 		d.Status = model.DeliveryRefused
@@ -402,6 +411,12 @@ func (s *Service) DeliverReaction(ctx context.Context, account *model.Account, t
 	d := &model.Delivery{
 		ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
 		Capability: capability, Target: HostFromURL(target.Author.ID), CreatedAt: now,
+	}
+	if !s.store.IsInstanceAllowed(HostFromURL(target.Author.ID)) {
+		d.Status = model.DeliveryRefused
+		d.Reason = "instance is blocked by federation policy"
+		s.store.AddDelivery(*d)
+		return d
 	}
 	remote, err := s.fetchActor(ctx, target.Author.ID)
 	if err != nil {
@@ -564,6 +579,13 @@ func (s *Service) DeliverPost(ctx context.Context, account *model.Account, post 
 			ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
 			Capability: "create", Target: HostFromURL(f.Follower.ID), CreatedAt: now,
 		}
+		if !s.store.IsInstanceAllowed(HostFromURL(f.Follower.ID)) {
+			d.Status = model.DeliveryRefused
+			d.Reason = "instance is blocked by federation policy"
+			s.store.AddDelivery(d)
+			deliveries = append(deliveries, d)
+			continue
+		}
 		remote, err := s.fetchActor(ctx, f.Follower.ID)
 		inbox := preferredInbox(remote)
 		if err != nil || inbox == "" {
@@ -613,6 +635,13 @@ func (s *Service) DeliverDelete(ctx context.Context, account *model.Account, pos
 		d := model.Delivery{
 			ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
 			Capability: "delete", Target: HostFromURL(f.Follower.ID), CreatedAt: now,
+		}
+		if !s.store.IsInstanceAllowed(HostFromURL(f.Follower.ID)) {
+			d.Status = model.DeliveryRefused
+			d.Reason = "instance is blocked by federation policy"
+			s.store.AddDelivery(d)
+			deliveries = append(deliveries, d)
+			continue
 		}
 		remote, err := s.fetchActor(ctx, f.Follower.ID)
 		inbox := preferredInbox(remote)

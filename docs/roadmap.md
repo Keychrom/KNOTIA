@@ -92,7 +92,8 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 
 ## v0.6 — Search, discovery, admin & trust/safety
 
-- [ ] Admin console (users, instance settings, federation allow/block lists, delivery/dead-letter queue, moderation reports)
+- [x] Admin console: overview stats, user list and role changes (last-admin guard), federation policy (open/allowlist with block/allow lists, enforced for KNP and ActivityPub inbound/outbound), delivery/dead-letter log with filters
+- [ ] Moderation reports workflow, content actions and admin audit log
 - [ ] Cross-protocol search (PostgreSQL FTS / OpenSearch)
 - [ ] Unified notifications with per-protocol grouping
 - [ ] Moderation tools (instance-level block lists, report handling)

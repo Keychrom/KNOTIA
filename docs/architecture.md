@@ -247,6 +247,7 @@ Implemented:
 - Persistence: atomic JSON state snapshot (`KNOTIA_STATE_FILE`, default `var/state.json`) saved periodically and on shutdown (contains password/token hashes). When `KNOTIA_DATABASE_URL` is set, the same snapshot is stored in PostgreSQL (`knotia_state` table) instead.
 - Real-time updates: Server-Sent Events at `GET /api/v1/stream` (refresh events after mutations).
 - Hardening: login/registration rate limiting (sliding window, 429 + `Retry-After`), KNP delivery retry queue (1m/5m/30m backoff, `attempts`, `next_attempt_at`, `dead_letter`) with `GET /api/v1/deliveries?dead_letter=1` for operators.
+- Admin console: `/api/v1/admin/*` (admin role required) — overview stats, users and role changes (last-admin guard), federation policy (`open` or `allowlist` with `blocked`/`allowed` instance domains, enforced on KNP and ActivityPub inbound and outbound traffic), delivery/dead-letter log with filters; Web UI "管理" view with overview/users/federation/deliveries tabs.
 - HTTP API (REST) + CORS + JSON error codes.
 - Adapter contract and registry; adapters for ActivityPub (native federation + reads), AT Protocol (AppView reads, DID/handle proofs, PDS sessions and repository writes), Nostr (relay pool reads, NIP-05, ownership proofs, client-signed event broadcasting).
 - Demo seed flag (`-demo`) simulating a unified timeline.

@@ -11,6 +11,7 @@
 		API_BASE,
 		apiBaseLabel,
 		type Account,
+		type AdminOverview,
 		type APITokenInfo,
 		type CapabilitySet,
 		type Delivery,
@@ -83,7 +84,7 @@
 	let authDisplayName = $state('');
 	let authBusy = $state(false);
 
-	let view = $state<'home' | 'notifications' | 'search' | 'profile' | 'settings'>('home');
+	let view = $state<'home' | 'notifications' | 'search' | 'profile' | 'settings' | 'admin'>('home');
 	let scope = $state<'home' | 'local' | 'global'>('home');
 	let filterProtocol = $state('');
 	let timeline = $state<PostView[]>([]);
@@ -115,6 +116,19 @@
 	let atprotoBusy = $state(false);
 	let atprotoStatus = $state('');
 
+	// Admin console
+	let adminTab = $state<'overview' | 'users' | 'federation' | 'deliveries'>('overview');
+	let adminOverview = $state<AdminOverview | null>(null);
+	let adminUsers = $state<Account[]>([]);
+	let adminDeliveriesList = $state<Delivery[]>([]);
+	let adminMode = $state('open');
+	let adminBlockedText = $state('');
+	let adminAllowedText = $state('');
+	let adminFilterStatus = $state('');
+	let adminFilterDead = $state(false);
+	let adminBusy = $state(false);
+	let adminNotice = $state('');
+
 	let composerText = $state('');
 	let composerVisibility = $state('public');
 	let composerDeliveries = $state<Delivery[]>([]);
@@ -145,7 +159,9 @@
 					? '検索'
 					: view === 'profile'
 						? 'プロフィール'
-						: '設定'
+						: view === 'admin'
+							? '管理'
+							: '設定'
 	);
 	let displayedNotifications = $derived(notifications.slice(0, 4));
 
@@ -645,7 +661,7 @@
 		}
 	}
 
-	async function switchView(target: 'home' | 'notifications' | 'search' | 'profile' | 'settings') {
+	async function switchView(target: 'home' | 'notifications' | 'search' | 'profile' | 'settings' | 'admin') {
 		view = target;
 		error = '';
 		notice = '';
@@ -660,9 +676,80 @@
 			} else if (target === 'settings') {
 				await loadTokens();
 				me = await api.me();
+			} else if (target === 'admin') {
+				await loadAdmin();
 			}
 		} catch (e) {
 			error = describeError(e);
+		}
+	}
+
+	async function loadAdmin() {
+		const [ov, users, fed] = await Promise.all([
+			api.adminOverview(),
+			api.adminUsers(),
+			api.adminFederation()
+		]);
+		adminOverview = ov;
+		adminUsers = users.users ?? [];
+		adminMode = fed.mode === 'allowlist' ? 'allowlist' : 'open';
+		adminBlockedText = (fed.blocked ?? []).join('\n');
+		adminAllowedText = (fed.allowed ?? []).join('\n');
+		await loadAdminDeliveries();
+	}
+
+	async function loadAdminDeliveries() {
+		const res = await api.adminDeliveries({
+			status: adminFilterStatus || undefined,
+			dead_letter: adminFilterDead
+		});
+		adminDeliveriesList = res.deliveries ?? [];
+	}
+
+	function parseDomainList(text: string): string[] {
+		return text
+			.split(/[\n,]+/)
+			.map((s) => s.trim())
+			.filter((s) => s !== '');
+	}
+
+	async function saveFederation() {
+		if (adminBusy) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const policy = await api.adminFederationUpdate({
+				mode: adminMode,
+				blocked: parseDomainList(adminBlockedText),
+				allowed: parseDomainList(adminAllowedText)
+			});
+			adminMode = policy.mode === 'allowlist' ? 'allowlist' : 'open';
+			adminBlockedText = (policy.blocked ?? []).join('\n');
+			adminAllowedText = (policy.allowed ?? []).join('\n');
+			adminNotice = '連合ポリシーを保存しました';
+			adminOverview = await api.adminOverview();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
+	}
+
+	async function toggleUserRole(user: Account) {
+		if (adminBusy || !me) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const role = user.role === 'admin' ? 'user' : 'admin';
+			await api.adminUpdateUserRole(user.id, role);
+			await loadAdmin();
+			adminNotice = `${user.handle} のロールを ${role} に変更しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
 		}
 	}
 
@@ -1232,6 +1319,11 @@
 				<button class="nav-item {view === 'settings' ? 'active' : ''}" onclick={() => switchView('settings')}>
 					<Icon name="settings" /><span>設定</span>
 				</button>
+				{#if me.role === 'admin'}
+					<button class="nav-item {view === 'admin' ? 'active' : ''}" onclick={() => switchView('admin')}>
+						<Icon name="shield" /><span>管理</span>
+					</button>
+				{/if}
 			</nav>
 			<div class="nav-spacer"></div>
 			<button class="compose-btn" onclick={focusComposer}>
@@ -1634,10 +1726,125 @@
 								{/each}
 							</div>
 						</div>
+						{/if}
+					</section>
+			{:else if view === 'admin'}
+				<section class="list-page settings-page">
+					<div class="tabs">
+						<button class="tab {adminTab === 'overview' ? 'active' : ''}" onclick={() => (adminTab = 'overview')}>概要</button>
+						<button class="tab {adminTab === 'users' ? 'active' : ''}" onclick={() => (adminTab = 'users')}>ユーザー</button>
+						<button class="tab {adminTab === 'federation' ? 'active' : ''}" onclick={() => (adminTab = 'federation')}>連合ポリシー</button>
+						<button class="tab {adminTab === 'deliveries' ? 'active' : ''}" onclick={() => (adminTab = 'deliveries')}>配信ログ</button>
+						<span class="spacer"></span>
+						<button class="ghost sm" onclick={() => loadAdmin()} disabled={adminBusy}>更新</button>
+					</div>
+					{#if adminNotice}<div class="banner info" style="margin: 0">{adminNotice}</div>{/if}
+
+					{#if adminTab === 'overview'}
+						{#if adminOverview}
+							<div class="stat-grid">
+								<div class="stat-card"><strong>{adminOverview.accounts}</strong><span>アカウント</span></div>
+								<div class="stat-card"><strong>{adminOverview.posts}</strong><span>投稿</span></div>
+								<div class="stat-card"><strong>{adminOverview.deliveries}</strong><span>配信</span></div>
+								<div class="stat-card"><strong>{adminOverview.failed_deliveries}</strong><span>失敗</span></div>
+								<div class="stat-card warn"><strong>{adminOverview.pending_retries}</strong><span>再試行待ち</span></div>
+								<div class="stat-card danger"><strong>{adminOverview.dead_letters}</strong><span>デッドレター</span></div>
+							</div>
+							<div class="settings-card">
+								<h2>インスタンス</h2>
+								<dl class="kv">
+									<dt>ドメイン</dt><dd>{adminOverview.instance}</dd>
+									<dt>連合モード</dt><dd>{adminOverview.federation.mode === 'allowlist' ? '許可リスト' : 'オープン'}</dd>
+									<dt>ブロック</dt><dd>{adminOverview.federation.blocked.length} 件</dd>
+									<dt>許可</dt><dd>{adminOverview.federation.allowed.length} 件</dd>
+								</dl>
+							</div>
+						{/if}
+					{:else if adminTab === 'users'}
+						<div class="settings-card">
+							<h2>ユーザー（{adminUsers.length}）</h2>
+							{#each adminUsers as u (u.id)}
+								<div class="admin-row">
+									<div class="avatar sm">{initial(u.display_name)}</div>
+									<div class="admin-row-main">
+										<div><strong>{u.display_name}</strong> <span class="muted small">{u.handle}</span></div>
+										<div class="muted small">
+											投稿 {u.stats?.posts ?? 0} · フォロワー {u.stats?.followers ?? 0} · フォロー中 {u.stats?.following ?? 0}
+										</div>
+									</div>
+									<span class="vis-tag">{u.role === 'admin' ? 'admin' : 'user'}</span>
+									<button class="ghost sm" onclick={() => toggleUserRole(u)} disabled={adminBusy}>
+										{u.role === 'admin' ? 'user に変更' : 'admin に昇格'}
+									</button>
+								</div>
+							{/each}
+						</div>
+					{:else if adminTab === 'federation'}
+						<div class="settings-card">
+							<h2>連合ポリシー</h2>
+							<p class="muted small">
+								「許可リスト」モードでは、下の許可リストに載っているインスタンスとの連合のみ許可します。
+								ブロックリストは常に拒否されます（1行1つ、またはカンマ区切り）。
+							</p>
+							<label class="field">
+								モード
+								<select bind:value={adminMode}>
+									<option value="open">オープン（ブロックリスト以外を許可）</option>
+									<option value="allowlist">許可リスト（allowed のみ許可）</option>
+								</select>
+							</label>
+							<label class="field">
+								ブロックするインスタンス（ドメイン）
+								<textarea rows="4" bind:value={adminBlockedText} placeholder="evil.example"></textarea>
+							</label>
+							<label class="field">
+								許可するインスタンス（allowlist 用）
+								<textarea rows="4" bind:value={adminAllowedText} placeholder="friend.example"></textarea>
+							</label>
+							<button class="primary sm" onclick={saveFederation} disabled={adminBusy}>保存</button>
+						</div>
+					{:else if adminTab === 'deliveries'}
+						<div class="settings-card">
+							<h2>配信ログ / デッドレター</h2>
+							<div class="composer-row">
+								<label class="vis">
+									状態
+									<select bind:value={adminFilterStatus} onchange={() => loadAdminDeliveries()}>
+										<option value="">すべて</option>
+										<option value="delivered">delivered</option>
+										<option value="failed">failed</option>
+										<option value="partial">partial</option>
+										<option value="refused">refused</option>
+									</select>
+								</label>
+								<label class="vis">
+									<input type="checkbox" bind:checked={adminFilterDead} onchange={() => loadAdminDeliveries()} /> デッドレターのみ
+								</label>
+								<span class="spacer"></span>
+								<button class="ghost sm" onclick={() => loadAdminDeliveries()} disabled={adminBusy}>再読み込み</button>
+							</div>
+							<div class="delivery-log" style="margin-top: 12px">
+								{#each adminDeliveriesList as d (d.id)}
+									<div class="log-item {d.status}">
+										<div>
+											<strong>{protocolLabel(d.protocol)}</strong>
+											<span class="muted"> · {d.capability} · {statusLabel(d.status)}</span>
+											{#if d.attempts}<span class="muted"> · attempts {d.attempts}</span>{/if}
+											{#if d.dead_letter}<span class="vis-tag" style="margin-left: 6px">dead letter</span>{/if}
+										</div>
+										<div class="muted small">{d.target} · {timeAgo(d.created_at)}</div>
+										{#if d.reason}<div class="muted small">{d.reason}</div>{/if}
+									</div>
+								{/each}
+								{#if adminDeliveriesList.length === 0}
+									<p class="muted small">該当する配信はありません。</p>
+								{/if}
+							</div>
+						</div>
 					{/if}
 				</section>
 			{/if}
-		</main>
+			</main>
 
 		<aside class="rightbar">
 			<section class="card profile-mini">

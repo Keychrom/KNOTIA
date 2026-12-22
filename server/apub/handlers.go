@@ -203,6 +203,10 @@ func (s *Service) handleInbox(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid_actor", err.Error())
 		return
 	}
+	if host := HostFromURL(act.Actor); host != "" && !s.store.IsInstanceAllowed(host) {
+		writeError(w, http.StatusForbidden, "forbidden", "instance is blocked by federation policy")
+		return
+	}
 	if s.alreadyProcessed(act.ID) {
 		writeAPJSON(w, http.StatusAccepted, map[string]any{"status": "duplicate", "activity": act.ID})
 		return

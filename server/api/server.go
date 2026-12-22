@@ -168,6 +168,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/notifications/read", s.handleNotificationsRead)
 	mux.HandleFunc("GET /api/v1/deliveries", s.handleDeliveries)
 
+	mux.HandleFunc("GET /api/v1/admin/overview", s.handleAdminOverview)
+	mux.HandleFunc("GET /api/v1/admin/users", s.handleAdminUsers)
+	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", s.handleAdminUpdateUser)
+	mux.HandleFunc("GET /api/v1/admin/federation", s.handleAdminFederation)
+	mux.HandleFunc("PUT /api/v1/admin/federation", s.handleAdminFederationUpdate)
+	mux.HandleFunc("GET /api/v1/admin/deliveries", s.handleAdminDeliveries)
+
 	for _, r := range s.registrars {
 		r.Register(mux)
 	}
@@ -184,7 +191,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", s.corsOrigin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

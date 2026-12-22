@@ -72,6 +72,10 @@ func (s *Service) handleInbox(w http.ResponseWriter, r *http.Request) {
 		keyID = params["keyId"]
 	}
 	fromDomain := s.client.senderDomain(r.Context(), keyID)
+	if fromDomain != "" && !s.store.IsInstanceAllowed(fromDomain) {
+		writeKNPError(w, http.StatusForbidden, "forbidden", "instance is blocked by federation policy")
+		return
+	}
 
 	if s.alreadyProcessed(act.ID) {
 		writeKNPJSON(w, http.StatusOK, map[string]any{"status": "duplicate", "activity": act.ID})

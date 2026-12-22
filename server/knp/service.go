@@ -133,6 +133,13 @@ func (s *Service) DeliverPost(ctx context.Context, account *model.Account, post 
 			Target:     domain,
 			CreatedAt:  now,
 		}
+		if !s.store.IsInstanceAllowed(domain) {
+			d.Status = model.DeliveryRefused
+			d.Reason = "instance is blocked by federation policy"
+			s.store.AddDelivery(d)
+			deliveries = append(deliveries, d)
+			continue
+		}
 		act, err := NewActivity(ActivityCreate, account.ID, post, to, now)
 		if err != nil {
 			d.Status = model.DeliveryFailed
@@ -173,6 +180,13 @@ func (s *Service) DeliverDelete(ctx context.Context, account *model.Account, pos
 			Capability: "delete",
 			Target:     domain,
 			CreatedAt:  now,
+		}
+		if !s.store.IsInstanceAllowed(domain) {
+			d.Status = model.DeliveryRefused
+			d.Reason = "instance is blocked by federation policy"
+			s.store.AddDelivery(d)
+			deliveries = append(deliveries, d)
+			continue
 		}
 		act, err := NewActivity(ActivityDelete, account.ID, ObjectRef{ID: post.ID}, to, now)
 		if err != nil {
@@ -216,6 +230,12 @@ func (s *Service) DeliverReaction(ctx context.Context, account *model.Account, t
 		s.store.AddDelivery(*d)
 		return d
 	}
+	if !s.store.IsInstanceAllowed(domain) {
+		d.Status = model.DeliveryRefused
+		d.Reason = "instance is blocked by federation policy"
+		s.store.AddDelivery(*d)
+		return d
+	}
 
 	var activityType string
 	switch kind {
@@ -256,6 +276,9 @@ func (s *Service) DeliverReaction(ctx context.Context, account *model.Account, t
 // FollowRemote resolves a remote KNOTIA handle and sends a Follow activity to
 // its instance.
 func (s *Service) FollowRemote(ctx context.Context, account *model.Account, handle, domain string) (*model.Follow, *model.Delivery, error) {
+	if !s.store.IsInstanceAllowed(domain) {
+		return nil, nil, fmt.Errorf("knp: federation with %s is disabled by policy", domain)
+	}
 	now := s.clock()
 	doc, err := s.client.FetchUser(ctx, domain, handle)
 	if err != nil {

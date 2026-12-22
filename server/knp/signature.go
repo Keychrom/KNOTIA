@@ -33,6 +33,47 @@ type KeyResolver interface {
 	ResolveKey(ctx context.Context, keyID string) (publicKeyB64 string, err error)
 }
 
+// KeySetResolver is an optional extension of KeyResolver that returns the
+// active public key plus any previous keys still valid during a rotation grace
+// period. Resolvers implementing it allow verification with retired keys.
+type KeySetResolver interface {
+	ResolveKeys(ctx context.Context, keyID string) ([]string, error)
+}
+
+func resolvePublicKeys(ctx context.Context, resolver KeyResolver, keyID string) ([]string, error) {
+	if set, ok := resolver.(KeySetResolver); ok {
+		keys, err := set.ResolveKeys(ctx, keyID)
+		if err != nil {
+			return nil, err
+		}
+		if len(keys) > 0 {
+			return keys, nil
+		}
+	}
+	key, err := resolver.ResolveKey(ctx, keyID)
+	if err != nil {
+		return nil, err
+	}
+	return []string{key}, nil
+}
+
+// VerifyBase64Any verifies a base64 signature against any of the candidate
+// base64 public keys.
+func VerifyBase64Any(publicKeys []string, msg []byte, sigB64 string) error {
+	if len(publicKeys) == 0 {
+		return ErrInvalidSignature
+	}
+	var lastErr error = ErrInvalidSignature
+	for _, pub := range publicKeys {
+		err := VerifyBase64(pub, msg, sigB64)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+	}
+	return lastErr
+}
+
 // DigestHeader returns the Digest header value for body (SHA-256).
 func DigestHeader(body []byte) string {
 	sum := sha256.Sum256(body)
@@ -119,12 +160,12 @@ func VerifyRequest(ctx context.Context, r *http.Request, body []byte, resolver K
 		}
 	}
 
-	pubB64, err := resolver.ResolveKey(ctx, keyID)
+	pubKeys, err := resolvePublicKeys(ctx, resolver, keyID)
 	if err != nil {
 		return fmt.Errorf("knp: resolve key %s: %w", keyID, err)
 	}
 	signingString := buildSigningString(r, headers)
-	if err := VerifyBase64(pubB64, []byte(signingString), params["signature"]); err != nil {
+	if err := VerifyBase64Any(pubKeys, []byte(signingString), params["signature"]); err != nil {
 		return err
 	}
 

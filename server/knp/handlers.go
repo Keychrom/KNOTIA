@@ -27,11 +27,15 @@ func (s *Service) handleDiscovery(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleKey(w http.ResponseWriter, r *http.Request) {
-	writeKNPJSON(w, http.StatusOK, KeyDocument{
-		KeyID:     s.key.KeyID,
-		Algorithm: SignatureAlgorithm,
-		PublicKey: s.key.PublicKey,
-	})
+	writeKNPJSON(w, http.StatusOK, s.KeyDocument())
+}
+
+// signatureKeyID extracts the keyId parameter from a request Signature header.
+func signatureKeyID(header string) string {
+	if params, err := ParseSignatureHeader(header); err == nil {
+		return params["keyId"]
+	}
+	return ""
 }
 
 func (s *Service) handleInbox(w http.ResponseWriter, r *http.Request) {
@@ -44,9 +48,17 @@ func (s *Service) handleInbox(w http.ResponseWriter, r *http.Request) {
 		writeKNPError(w, http.StatusRequestEntityTooLarge, "too_large", "activity exceeds maximum size")
 		return
 	}
+	reqKeyID := signatureKeyID(r.Header.Get("Signature"))
 	if err := VerifyRequest(r.Context(), r, body, s.client, s.clock()); err != nil {
-		writeKNPError(w, http.StatusUnauthorized, "invalid_signature", err.Error())
-		return
+		if errors.Is(err, ErrInvalidSignature) && reqKeyID != "" {
+			// The sender may have rotated its key since our cache was filled.
+			s.client.RefreshKey(reqKeyID)
+			err = VerifyRequest(r.Context(), r, body, s.client, s.clock())
+		}
+		if err != nil {
+			writeKNPError(w, http.StatusUnauthorized, "invalid_signature", err.Error())
+			return
+		}
 	}
 
 	var act Activity
@@ -59,8 +71,14 @@ func (s *Service) handleInbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := VerifyActivitySignature(r.Context(), &act, s.client); err != nil {
-		writeKNPError(w, http.StatusUnauthorized, "invalid_activity_signature", err.Error())
-		return
+		if errors.Is(err, ErrInvalidSignature) && act.Signature != nil && act.Signature.KeyID != "" {
+			s.client.RefreshKey(act.Signature.KeyID)
+			err = VerifyActivitySignature(r.Context(), &act, s.client)
+		}
+		if err != nil {
+			writeKNPError(w, http.StatusUnauthorized, "invalid_activity_signature", err.Error())
+			return
+		}
 	}
 	if _, err := s.store.GetAccount(act.Actor); err == nil {
 		writeKNPError(w, http.StatusBadRequest, "invalid_activity", "actor must be a remote account")
@@ -161,8 +179,10 @@ func (s *Service) handleFollowers(w http.ResponseWriter, r *http.Request) {
 		items = append(items, f.Follower.ID)
 	}
 	writeKNPJSON(w, http.StatusOK, map[string]any{
-		"id":    s.instanceURL + "/knp/v1/followers/" + account.ID,
-		"items": items,
+		"id":         s.instanceURL + "/knp/v1/followers/" + account.ID,
+		"type":       "OrderedCollection",
+		"totalItems": len(items),
+		"items":      items,
 	})
 }
 

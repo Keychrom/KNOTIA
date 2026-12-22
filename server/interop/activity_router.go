@@ -58,6 +58,12 @@ func (r *Router) Adapter(p model.Protocol) (adapter.Adapter, bool) {
 	return r.registry.Get(p)
 }
 
+// MapRemotePost maps a remote post fetched on demand into the common model,
+// preserving its provenance.
+func (r *Router) MapRemotePost(rp *adapter.RemotePost) model.Post {
+	return r.mapper.PostFromRemote(rp)
+}
+
 // SetNativeFederation wires KNP delivery into the router.
 func (r *Router) SetNativeFederation(f NativeFederation) {
 	r.native = f

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/model"
@@ -207,4 +208,45 @@ func (s *Server) handleAdminDeliveries(w http.ResponseWriter, r *http.Request) {
 		"count":      len(filtered),
 		"total":      len(all),
 	})
+}
+
+// handleAdminRotateKNPKey rotates the instance KNP signing key. The previous
+// public key remains valid for verification during the grace period.
+func (s *Server) handleAdminRotateKNPKey(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if s.knpKeys == nil {
+		s.writeError(w, newAPIError(http.StatusNotImplemented, "not_implemented", "KNP key rotation is not available"))
+		return
+	}
+	var req struct {
+		GraceSeconds int `json:"grace_seconds"`
+	}
+	if r.ContentLength != 0 {
+		if err := s.decodeJSON(r, &req); err != nil {
+			s.writeError(w, err)
+			return
+		}
+	}
+	grace := 7 * 24 * time.Hour
+	if req.GraceSeconds < 0 || req.GraceSeconds > 90*24*3600 {
+		s.writeError(w, newInvalidInput("grace_seconds must be between 0 and 7776000"))
+		return
+	}
+	if req.GraceSeconds > 0 {
+		if req.GraceSeconds < 60 {
+			s.writeError(w, newInvalidInput("grace_seconds must be at least 60"))
+			return
+		}
+		grace = time.Duration(req.GraceSeconds) * time.Second
+	}
+	res, err := s.knpKeys.RotateKey(grace)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	s.audit(current, "knp.key.rotate", "instance", s.domain, "grace_until="+res.GraceUntil.Format(time.RFC3339))
+	writeJSON(w, http.StatusOK, map[string]any{"rotation": res})
 }

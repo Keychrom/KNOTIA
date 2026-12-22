@@ -72,10 +72,25 @@ In addition to the transport signature, every activity envelope carries a `signa
 
 `value` is the Ed25519 signature over the JSON encoding of the activity with the `signature` field removed. Receivers verify it with the sender's public key in addition to the HTTP Signature. This protects fields (such as `emoji`) even if an intermediate forwards the activity body.
 
-## 6. Key Rotation
+## 6. Key Rotation (implemented in v0.10)
 
-- Discovery may publish multiple keys in a future version; `keyId` is stable for the lifetime of a key.
-- Rotated-out keys should remain verifiable for a grace period (recommended: 7 days). Grace-period handling is not yet implemented in v0.1.
+- `keyId` remains stable across rotations (`/knp/v1/keys/main`). The active key signs all outbound requests and activities.
+- An admin rotates the instance key with `POST /api/v1/admin/knp/rotate-key` (optional `grace_seconds`, default 7 days, range 60 s–90 days). The key file stores the new active private key plus retired public keys with `validUntil` timestamps.
+- The key document at `keyId` publishes the active key and unexpired previous keys:
+
+```json
+{
+  "keyId": "https://instance-a.example/knp/v1/keys/main",
+  "algorithm": "ed25519",
+  "publicKey": "base64(new active public key)",
+  "previousKeys": [
+    { "publicKey": "base64(retired public key)", "validUntil": "2026-12-29T12:00:00Z" }
+  ]
+}
+```
+
+- Verifiers resolve the key document and try the active key followed by unexpired `previousKeys` for both HTTP Signatures and embedded activity signatures. Cached key documents are refreshed once when signature verification fails, so a remote instance that cached the old key recovers immediately after a rotation.
+- After `validUntil`, retired keys are no longer published and signatures made with them fail verification. Rotating again keeps unexpired older keys (up to their expiry).
 
 ## 7. Future Work
 

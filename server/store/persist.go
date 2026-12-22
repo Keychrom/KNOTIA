@@ -27,6 +27,7 @@ type snapshot struct {
 	Media         []model.Media             `json:"media,omitempty"`
 	Feeds         []model.Feed              `json:"feeds,omitempty"`
 	PollBallots   []model.PollBallot        `json:"poll_ballots,omitempty"`
+	RetryJobs     []model.DeliveryRetry     `json:"retry_jobs,omitempty"`
 	Passwords     map[string]string         `json:"passwords,omitempty"`
 	Sessions      map[string]model.Session  `json:"sessions,omitempty"`
 	Tokens        map[string]model.APIToken `json:"tokens,omitempty"`
@@ -99,6 +100,13 @@ func (m *Memory) SaveToFile(path string) error {
 			cp := *b
 			cp.OptionIDs = append([]string(nil), b.OptionIDs...)
 			snap.PollBallots = append(snap.PollBallots, cp)
+		}
+	}
+	for _, job := range m.retryJobs {
+		if job != nil {
+			cp := *job
+			cp.Activity = append([]byte(nil), job.Activity...)
+			snap.RetryJobs = append(snap.RetryJobs, cp)
 		}
 	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
@@ -244,6 +252,13 @@ func (m *Memory) LoadFromFile(path string) error {
 		cp := b
 		cp.OptionIDs = append([]string(nil), b.OptionIDs...)
 		m.pollBallots[b.PostID+"|"+b.AccountID] = &cp
+	}
+	m.retryJobs = make(map[string]*model.DeliveryRetry, len(snap.RetryJobs))
+	for i := range snap.RetryJobs {
+		job := snap.RetryJobs[i]
+		cp := job
+		cp.Activity = append([]byte(nil), job.Activity...)
+		m.retryJobs[job.DeliveryID] = &cp
 	}
 
 	m.passwords = make(map[string]string, len(snap.Passwords))

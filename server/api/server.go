@@ -18,6 +18,7 @@ import (
 	"github.com/knotia-project/knotia/server/adapter"
 	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/interop"
+	"github.com/knotia-project/knotia/server/knp"
 	"github.com/knotia-project/knotia/server/model"
 	"github.com/knotia-project/knotia/server/store"
 )
@@ -47,6 +48,17 @@ type ATProtoSessionManager interface {
 	DeleteSession(accountID string)
 }
 
+// KNPKeyRotator rotates the KNP instance key (implemented by server/knp).
+type KNPKeyRotator interface {
+	RotateKey(grace time.Duration) (*knp.RotationResult, error)
+}
+
+// KNPObjectFetcher fetches a public object from a remote KNOTIA instance on
+// demand (implemented by server/knp).
+type KNPObjectFetcher interface {
+	FetchRemoteObject(ctx context.Context, domain, id string) (*model.Post, error)
+}
+
 // Server wires the HTTP API to the store and interoperability layer.
 type Server struct {
 	store           *store.Memory
@@ -68,6 +80,18 @@ type Server struct {
 	mediaDir        string
 	feeds           *feedssvc.Service
 	instanceURL     string
+	knpKeys         KNPKeyRotator
+	knpFetcher      KNPObjectFetcher
+}
+
+// SetKNPKeyRotator enables admin KNP key rotation.
+func (s *Server) SetKNPKeyRotator(r KNPKeyRotator) {
+	s.knpKeys = r
+}
+
+// SetKNPObjectFetcher enables on-demand fetching of remote KNP objects.
+func (s *Server) SetKNPObjectFetcher(f KNPObjectFetcher) {
+	s.knpFetcher = f
 }
 
 // SetMediaDir sets the directory where uploaded media files are stored.
@@ -219,7 +243,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/admin/reports/{id}/resolve", s.handleAdminResolveReport)
 	mux.HandleFunc("DELETE /api/v1/admin/posts/{id}", s.handleAdminDeletePost)
 	mux.HandleFunc("GET /api/v1/admin/audit", s.handleAdminAudit)
+	mux.HandleFunc("POST /api/v1/admin/knp/rotate-key", s.handleAdminRotateKNPKey)
 	mux.HandleFunc("POST /api/v1/reports", s.handleCreateReport)
+	mux.HandleFunc("GET /api/v1/remote/profile", s.handleRemoteProfile)
+	mux.HandleFunc("GET /api/v1/remote/post", s.handleRemotePost)
 
 	for _, r := range s.registrars {
 		r.Register(mux)

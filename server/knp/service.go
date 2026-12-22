@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -29,6 +30,9 @@ const maxProcessedActivities = 4096
 type Service struct {
 	store       *store.Memory
 	key         *Key
+	keyMu       sync.RWMutex
+	keyPath     string
+	protocols   []string
 	domain      string
 	instanceURL string
 	clock       func() time.Time
@@ -62,9 +66,35 @@ func NewService(st *store.Memory, key *Key, domain, instanceURL string, clock fu
 		logger:       logger,
 		client:       NewClient(key, clock),
 		processed:    make(map[string]time.Time),
+		retryQueue:   loadPendingRetries(st),
 		retryBackoff: append([]time.Duration(nil), defaultRetryBackoff...),
 		retryTick:    15 * time.Second,
 	}
+}
+
+// loadPendingRetries reads persisted retry jobs from the store so they are
+// available immediately after a restart.
+func loadPendingRetries(st *store.Memory) []*retryJob {
+	jobs := st.ListDeliveryRetries()
+	if len(jobs) == 0 {
+		return nil
+	}
+	out := make([]*retryJob, 0, len(jobs))
+	for _, job := range jobs {
+		var act Activity
+		if err := json.Unmarshal(job.Activity, &act); err != nil {
+			continue
+		}
+		actCopy := act
+		out = append(out, &retryJob{
+			DeliveryID: job.DeliveryID,
+			Domain:     job.Domain,
+			Activity:   &actCopy,
+			Attempts:   job.Attempts,
+			NextAt:     job.NextAttemptAt,
+		})
+	}
+	return out
 }
 
 // SetResolver overrides domain → base URL resolution on the outbound client.
@@ -75,16 +105,118 @@ func (s *Service) SetResolver(fn func(domain string) (string, error)) {
 // Client returns the outbound KNP client.
 func (s *Service) Client() *Client { return s.client }
 
+// SetKeyFile sets the file used to persist the instance key so rotations
+// survive restarts. Without a key file keys rotate in memory only.
+func (s *Service) SetKeyFile(path string) {
+	s.keyMu.Lock()
+	s.keyPath = path
+	s.keyMu.Unlock()
+}
+
+// ActiveKey returns the current instance signing key.
+func (s *Service) ActiveKey() *Key {
+	s.keyMu.RLock()
+	defer s.keyMu.RUnlock()
+	return s.key
+}
+
+// RotationResult describes the outcome of a KNP key rotation.
+type RotationResult struct {
+	KeyID        string    `json:"keyId"`
+	PublicKey    string    `json:"publicKey"`
+	PreviousKeys int       `json:"previous_keys"`
+	GraceUntil   time.Time `json:"grace_until"`
+}
+
+// RotateKey generates a new active instance key. The previous active public
+// key stays valid for verification until now+grace and is published in the key
+// document alongside the new key. Unexpired older previous keys are retained.
+func (s *Service) RotateKey(grace time.Duration) (*RotationResult, error) {
+	if grace <= 0 {
+		grace = 7 * 24 * time.Hour
+	}
+	now := s.clock().UTC()
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
+	if s.key == nil || !s.key.Ready() {
+		return nil, fmt.Errorf("knp: active key is not ready")
+	}
+	newKey, err := NewKey(s.key.KeyID)
+	if err != nil {
+		return nil, err
+	}
+	previous := []PreviousKey{{PublicKey: s.key.PublicKey, ValidUntil: now.Add(grace)}}
+	for _, prev := range s.key.ValidPreviousKeys(now) {
+		if prev.PublicKey != s.key.PublicKey && prev.PublicKey != newKey.PublicKey {
+			previous = append(previous, prev)
+		}
+	}
+	newKey.PreviousKeys = previous
+	if s.keyPath != "" {
+		if err := writeKeyFile(s.keyPath, newKey); err != nil {
+			return nil, err
+		}
+	}
+	s.key = newKey
+	s.client.SetKey(newKey)
+	return &RotationResult{
+		KeyID:        newKey.KeyID,
+		PublicKey:    newKey.PublicKey,
+		PreviousKeys: len(previous),
+		GraceUntil:   now.Add(grace),
+	}, nil
+}
+
+// KeyDocument returns the public key document (active key plus unexpired
+// previous keys).
+func (s *Service) KeyDocument() KeyDocument {
+	key := s.ActiveKey()
+	now := s.clock().UTC()
+	doc := KeyDocument{
+		KeyID:     key.KeyID,
+		Algorithm: SignatureAlgorithm,
+		PublicKey: key.PublicKey,
+	}
+	if prev := key.ValidPreviousKeys(now); len(prev) > 0 {
+		doc.PreviousKeys = prev
+	}
+	return doc
+}
+
+// SetProtocols publishes the server-level protocol registry (the protocols
+// this instance can interoperate with) in the discovery document.
+func (s *Service) SetProtocols(protocols []string) {
+	seen := make(map[string]bool, len(protocols))
+	out := make([]string, 0, len(protocols))
+	for _, p := range protocols {
+		p = strings.ToLower(strings.TrimSpace(p))
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	s.mu.Lock()
+	s.protocols = out
+	s.mu.Unlock()
+}
+
 // Discovery returns this instance's discovery document.
 func (s *Service) Discovery() Discovery {
+	key := s.ActiveKey()
+	s.mu.Lock()
+	protocols := append([]string(nil), s.protocols...)
+	s.mu.Unlock()
 	return Discovery{
 		Knotia:       ProtocolVersion,
 		Instance:     s.instanceURL,
 		Domain:       s.domain,
-		KeyID:        s.key.KeyID,
-		PublicKey:    s.key.PublicKey,
+		KeyID:        key.KeyID,
+		PublicKey:    key.PublicKey,
 		Inbox:        s.inboxURL(),
 		Capabilities: Capabilities,
+		Protocols:    protocols,
 	}
 }
 
@@ -450,6 +582,28 @@ func (s *Service) FollowRemote(ctx context.Context, account *model.Account, hand
 	}
 	stored, _ := s.store.AddFollow(&rec)
 	return stored, d, nil
+}
+
+// FetchRemoteObject fetches a public object from a remote KNOTIA instance on
+// demand (provenance is preserved in the returned post).
+func (s *Service) FetchRemoteObject(ctx context.Context, domain, id string) (*model.Post, error) {
+	d, err := s.client.Discover(ctx, domain)
+	if err != nil {
+		return nil, err
+	}
+	endpoint := strings.TrimRight(d.Instance, "/") + "/knp/v1/objects/" + url.PathEscape(id)
+	data, err := s.client.getJSON(ctx, endpoint)
+	if err != nil {
+		return nil, err
+	}
+	var post model.Post
+	if err := json.Unmarshal(data, &post); err != nil {
+		return nil, fmt.Errorf("knp: decode remote object: %w", err)
+	}
+	if post.ID == "" {
+		return nil, fmt.Errorf("knp: remote object has no id")
+	}
+	return &post, nil
 }
 
 // ---- Inbound activity application ----

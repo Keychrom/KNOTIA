@@ -12,17 +12,40 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
+
+// PreviousKey is a retired instance public key that remains valid for
+// verification until ValidUntil during a rotation grace period.
+type PreviousKey struct {
+	PublicKey  string    `json:"publicKey"`
+	ValidUntil time.Time `json:"validUntil"`
+}
 
 // Key is an instance signing key. KeyID is the URL under which the public key
 // is published (see specifications/federation/authentication.md).
 type Key struct {
-	KeyID      string `json:"keyId"`
-	PublicKey  string `json:"publicKey"`
-	PrivateKey string `json:"privateKey,omitempty"`
+	KeyID        string        `json:"keyId"`
+	PublicKey    string        `json:"publicKey"`
+	PrivateKey   string        `json:"privateKey,omitempty"`
+	PreviousKeys []PreviousKey `json:"previousKeys,omitempty"`
 
 	priv ed25519.PrivateKey
 	pub  ed25519.PublicKey
+}
+
+// ValidPreviousKeys returns unexpired previous public keys at time now.
+func (k *Key) ValidPreviousKeys(now time.Time) []PreviousKey {
+	if k == nil {
+		return nil
+	}
+	out := make([]PreviousKey, 0, len(k.PreviousKeys))
+	for _, prev := range k.PreviousKeys {
+		if prev.PublicKey != "" && prev.PublicKey != k.PublicKey && prev.ValidUntil.After(now) {
+			out = append(out, prev)
+		}
+	}
+	return out
 }
 
 // NewKey generates a new Ed25519 instance key.
@@ -67,20 +90,32 @@ func LoadOrCreateKey(path, keyID string) (*Key, error) {
 		return nil, err
 	}
 	if path != "" {
-		if dir := filepath.Dir(path); dir != "." && dir != "" {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return nil, fmt.Errorf("knp: create key directory: %w", err)
-			}
-		}
-		data, err := json.MarshalIndent(key, "", "  ")
-		if err != nil {
+		if err := writeKeyFile(path, key); err != nil {
 			return nil, err
-		}
-		if err := os.WriteFile(path, data, 0o600); err != nil {
-			return nil, fmt.Errorf("knp: write key file %s: %w", path, err)
 		}
 	}
 	return key, nil
+}
+
+// writeKeyFile atomically persists key (private key included) with mode 0600.
+func writeKeyFile(path string, key *Key) error {
+	if dir := filepath.Dir(path); dir != "." && dir != "" {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("knp: create key directory: %w", err)
+		}
+	}
+	data, err := json.MarshalIndent(key, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("knp: write key file %s: %w", path, err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("knp: replace key file %s: %w", path, err)
+	}
+	return nil
 }
 
 func (k *Key) restore() error {

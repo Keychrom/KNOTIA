@@ -34,9 +34,9 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] TypeScript SDK auth methods
 - [x] Passkeys (WebAuthn) login
 - [ ] PostgreSQL persistence (replace JSON snapshot)
-- [ ] KNP v0.2: persistent delivery queue with retries and dead-letter visibility
-- [ ] KNP v0.2: key rotation with grace period, followers collection sync, server-level capability registry
-- [ ] KNP v0.2: remote profile refresh and remote search/fetch of objects on demand
+- [x] KNP v0.2: persistent delivery queue with retries and dead-letter visibility (retry jobs survive restarts in v0.10)
+- [x] KNP v0.2: key rotation with grace period, followers collection sync, server-level capability registry (v0.10)
+- [x] KNP v0.2: remote profile refresh and remote fetch of objects on demand (v0.10)
 - [ ] Bidirectional WebSocket gateway (SSE covers v0.2 real-time)
 - [ ] Account settings, profile editing, avatar upload (S3-compatible)
 - [ ] Identity key management with client-held keys (no mandatory server custody)
@@ -76,11 +76,11 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] Login / registration rate limiting (in-memory sliding window, 429 + `Retry-After`, client IP via `CF-Connecting-IP` / `X-Forwarded-For`)
 - [x] KNP delivery retry queue with backoff, attempt tracking and dead-letter flag; `GET /api/v1/deliveries?status=failed&dead_letter=1`
 - [x] Passkeys (WebAuthn): register/login/list/delete endpoints, Settings management and login button, passkey stored per account with sign-counter updates; RP configured via `KNOTIA_RPID` / `KNOTIA_RP_ORIGINS`
-- [ ] KNP key rotation grace period, followers collection sync, server-level capability registry
+- [x] KNP key rotation grace period, followers collection sync, server-level capability registry (v0.10)
 - [ ] Normalized PostgreSQL schema (accounts/posts/... tables instead of snapshot)
 - [ ] Real-world Mastodon/Misskey, live Nostr relay and NIP-46 bunker verification
 
-## v0.5 — AT Protocol (current)
+## v0.5 — AT Protocol
 
 - [x] PDS session handling with an app password (`POST /api/v1/atproto/session`): in-memory tokens, automatic `refreshSession` retry on 401, accepted only for a matching verified linked identity
 - [x] DID and handle verification for identity linking (`atproto-did`: bidirectional `resolveHandle` ↔ DID document `alsoKnownAs` check, PLC directory / `did:web`)
@@ -90,7 +90,7 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] Web UI for AT Protocol linking, PDS session setup (app password) and status display in Settings
 - [ ] Full OAuth (DPoP/PKCE) flow (app-password PDS sessions are implemented instead)
 
-## v0.6 — Search, discovery, admin & trust/safety (current)
+## v0.6 — Search, discovery, admin & trust/safety
 
 - [x] Admin console: overview stats, user list and role changes (last-admin guard), federation policy (open/allowlist with block/allow lists, enforced for KNP and ActivityPub inbound/outbound), delivery/dead-letter log with filters
 - [x] Moderation reports: user report API (`POST /api/v1/reports`), admin list/filter, resolve/dismiss with notes, admin post removal, account disable/enable (revokes sessions and blocks login), last-admin/self-disable guards
@@ -102,7 +102,7 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [ ] Advanced abuse protection (spam heuristics, captcha, IP reputation)
 - [ ] Real-world verification against live Mastodon/Misskey, Nostr relays and NIP-46 bunker
 
-## v0.7 — Profiles, media & post editing (current)
+## v0.7 — Profiles, media & post editing
 
 - [x] Profile editing: `PATCH /api/v1/accounts/me` (display name, bio, avatar URL), author snapshots on existing posts refreshed, ActivityPub actor `icon` updated
 - [x] Local media uploads: `POST /api/v1/media` (content sniffing, disk storage under `KNOTIA_MEDIA_DIR`), `GET /media/{id}` with immutable caching and `nosniff`, `DELETE /api/v1/media/{id}` for the owner (v0.9 expands types to MP4/WebM/MP3 and limit to 25 MiB)
@@ -124,7 +124,7 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [ ] OPML import/export, WebSub/PubSubHubbub push, per-feed filtering and mute rules
 - [ ] Podcast enclosures / audio and video players
 
-## v0.9 — Polls, quote posts & video (current)
+## v0.9 — Polls, quote posts & video
 
 - [x] Polls: `POST /api/v1/posts` accepts `poll` (2–4 options, `multiple`, `expires_in` 60s–30d); `POST /api/v1/posts/{id}/poll/vote` records one ballot per account (`option_ids`/`option_id`), updates counts atomically, rejects closed polls (`poll_closed`) and duplicate votes (`already_voted`), notifies the author
 - [x] Poll results in `postView` (`poll`, `viewer_poll.total_votes/expired/my_votes`); ballots persisted in the state snapshot
@@ -137,11 +137,19 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [ ] ActivityPub poll vote federation (not standardized by ActivityPub; remote AP polls stay read-only)
 - [ ] Video transcoding and thumbnails
 
+## v0.10 — KNP v0.2 hardening (current)
+
+- [x] KNP key rotation with grace period: `POST /api/v1/admin/knp/rotate-key` (default 7 days, configurable `grace_seconds` 60 s–90 days, admin only + audit log), key file persists active + retired public keys, `GET /knp/v1/keys/main` publishes `previousKeys`, verifiers accept retired keys until `validUntil` and refresh cached key documents on signature failure (rotation recovery); Admin console rotation button
+- [x] Persistent KNP delivery retry queue: retry jobs (domain, signed activity, attempts, next attempt) are stored in the state snapshot and restored on restart; delivered/dead-lettered jobs are removed
+- [x] Server-level capability advertisement: KNP discovery `protocols` lists the protocols registered in the adapter registry (KNOTIA, ActivityPub, Nostr, AT Protocol, RSS, Atom) alongside KNP activity `capabilities`
+- [x] Followers collection metadata (`type: OrderedCollection`, `totalItems`, live `items`) and on-demand remote fetch APIs: `GET /api/v1/remote/profile?identifier=…`, `GET /api/v1/remote/post?protocol=…&id=…` (KNOTIA objects via `protocol=knotia&domain=…&id=…`)
+- [ ] Persistent retry queue for ActivityPub deliveries
+- [ ] Followers collection pagination and incremental sync
+- [ ] External adapter plugins
+
 ## Later
 
 - [ ] Account migration
-- [ ] Polls, quote posts, video
 - [ ] Matrix integration (public rooms / communities / events)
-- [ ] RSS / Atom timeline sources
 - [ ] Custom protocol support via external adapter plugins
 - [ ] Third-party clients using the SDK and public API

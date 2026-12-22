@@ -2,6 +2,7 @@ package knp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -52,6 +53,25 @@ func (s *Service) Start(ctx context.Context) {
 	}
 }
 
+// persistRetryJob saves a retry job to the store snapshot so it survives a
+// restart.
+func (s *Service) persistRetryJob(job *retryJob) {
+	if job == nil || job.Activity == nil {
+		return
+	}
+	raw, err := json.Marshal(job.Activity)
+	if err != nil {
+		return
+	}
+	s.store.SaveDeliveryRetry(&model.DeliveryRetry{
+		DeliveryID:    job.DeliveryID,
+		Domain:        job.Domain,
+		Activity:      raw,
+		Attempts:      job.Attempts,
+		NextAttemptAt: job.NextAt,
+	})
+}
+
 // scheduleRetry queues a failed delivery for another attempt.
 func (s *Service) scheduleRetry(d *model.Delivery, domain string, act *Activity) {
 	if d == nil || act == nil || domain == "" {
@@ -67,9 +87,11 @@ func (s *Service) scheduleRetry(d *model.Delivery, domain string, act *Activity)
 	d.NextAttemptAt = &next
 	d.DeadLetter = false
 	actCopy := *act
-	s.retryQueue = append(s.retryQueue, &retryJob{
+	job := &retryJob{
 		DeliveryID: d.ID, Domain: domain, Activity: &actCopy, Attempts: 1, NextAt: next,
-	})
+	}
+	s.retryQueue = append(s.retryQueue, job)
+	s.persistRetryJob(job)
 	s.store.UpdateDelivery(d.ID, func(del *model.Delivery) {
 		del.Attempts = 1
 		n := next
@@ -111,6 +133,7 @@ func (s *Service) ProcessRetries(ctx context.Context) {
 					d.RemoteObjectID = job.Activity.ID
 				}
 			})
+			s.store.DeleteDeliveryRetry(job.DeliveryID)
 			continue
 		}
 		if attempts-1 >= backoffLen {
@@ -122,6 +145,7 @@ func (s *Service) ProcessRetries(ctx context.Context) {
 				d.NextAttemptAt = nil
 				d.DeadLetter = true
 			})
+			s.store.DeleteDeliveryRetry(job.DeliveryID)
 			s.logger.Warn("knp: delivery dead-lettered", "delivery", job.DeliveryID, "domain", job.Domain, "attempts", attempts, "err", err)
 			continue
 		}
@@ -134,6 +158,7 @@ func (s *Service) ProcessRetries(ctx context.Context) {
 			d.NextAttemptAt = &n
 			d.Reason = err.Error()
 		})
+		s.persistRetryJob(job)
 		s.retryMu.Lock()
 		s.retryQueue = append(s.retryQueue, job)
 		s.retryMu.Unlock()

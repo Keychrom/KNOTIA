@@ -209,7 +209,7 @@ Docker で同じホストに 2 インスタンス目を立てる場合、コン�
 ## 7. 運用メモ
 
 - **ドメインは最初に決める:** ハンドル（`@user@domain`）、KNP の keyId（`https://<domain>/knp/v1/keys/main`）、将来の ActivityPub の Actor ID / WebFinger はすべてドメインに紐づきます。ActivityPub では Actor のドメインを後から変更できない（フォロー関係や投稿の参照が壊れる）ため、本番で使うドメインは連合を始める前に確定してください。テスト用ドメインで作ったアカウントや連合関係は、本番ドメインへそのまま移行できません。ドメインを変更した場合は KNP 鍵も作り直し（`KNOTIA_KNP_KEY_FILE` を新しいファイルに）、相手インスタンスからは新しいインスタンスとして見えます。
-- **鍵の管理:** `knp-key.json` はインスタンスの署名鍵です。バックアップし、公開しないでください。再生成すると、他のインスタンスから見た署名検証が一時的に失敗します。
+- **鍵の管理:** `knp-key.json` はインスタンスの署名鍵です。バックアップし、公開しないでください。鍵のローテーションは管理画面の「連合ポリシー」タブ（または `POST /api/v1/admin/knp/rotate-key`）から行えます。旧公開鍵は猶予期間（既定 7 日）中も検証に使われ、期限後に無効になります。鍵ファイルには新しい秘密鍵と旧公開鍵（`previousKeys`）が保存されます。
 - **`KNOTIA_INSTANCE_URL` と `KNOTIA_DOMAIN`:** 公開 URL と一致させてください。ずれていると、相手インスタンスからの署名検証や返信の配送先解決に失敗します。
 - **タイム同期:** KNP は HTTP Signature の `Date` を 5 分以内に制限します。サーバーの時計を NTP で同期してください。
 - **認証について（v0.2）:** ユーザー名＋パスワード認証、セッション（HttpOnly cookie / Bearer）、API トークン、最初のアカウントの admin 化を実装しました。書き込み API は認証とアカウント所有権が必須です。読み取り系 API（タイムライン・検索・プロフィール・KNP Discovery など）は公開のままです。パスキー（WebAuthn）とログイン試行のレート制限を実装済みです。パスキーは `KNOTIA_RPID`（既定 `KNOTIA_DOMAIN`）と `KNOTIA_RP_ORIGINS`（既定 `KNOTIA_INSTANCE_URL`）で設定します。HTTPS 終端（Cloudflare Tunnel 等）では `X-Forwarded-Proto: https` が届くため、セッション cookie に `Secure` が付きます。

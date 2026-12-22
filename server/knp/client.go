@@ -24,7 +24,7 @@ const (
 )
 
 type keyCacheEntry struct {
-	publicKey string
+	keys      []string
 	fetchedAt time.Time
 }
 
@@ -33,6 +33,7 @@ type keyCacheEntry struct {
 type Client struct {
 	http      *http.Client
 	userAgent string
+	keyMu     sync.RWMutex
 	key       *Key
 	now       func() time.Time
 
@@ -41,6 +42,19 @@ type Client struct {
 	origins     map[string]*Discovery // by base URL
 	keys        map[string]keyCacheEntry
 	resolve     func(domain string) (baseURL string, err error)
+}
+
+// SetKey replaces the signing key used for outbound requests.
+func (c *Client) SetKey(key *Key) {
+	c.keyMu.Lock()
+	c.key = key
+	c.keyMu.Unlock()
+}
+
+func (c *Client) signingKey() *Key {
+	c.keyMu.RLock()
+	defer c.keyMu.RUnlock()
+	return c.key
 }
 
 // NewClient creates a KNP client that signs requests with key.
@@ -68,34 +82,70 @@ func (c *Client) SetResolver(fn func(domain string) (string, error)) {
 	c.mu.Unlock()
 }
 
-// ResolveKey implements KeyResolver by fetching the key document at keyId.
+// ResolveKey implements KeyResolver by fetching the key document at keyId and
+// returning the active public key.
 func (c *Client) ResolveKey(ctx context.Context, keyID string) (string, error) {
+	keys, err := c.ResolveKeys(ctx, keyID)
+	if err != nil {
+		return "", err
+	}
+	if len(keys) == 0 {
+		return "", fmt.Errorf("knp: key document %s has no publicKey", keyID)
+	}
+	return keys[0], nil
+}
+
+// ResolveKeys implements KeySetResolver: it returns the active public key
+// followed by unexpired previous public keys from the key document.
+func (c *Client) ResolveKeys(ctx context.Context, keyID string) ([]string, error) {
 	now := c.now()
 	c.mu.Lock()
 	if entry, ok := c.keys[keyID]; ok && now.Sub(entry.fetchedAt) < keyCacheTTL {
+		keys := append([]string(nil), entry.keys...)
 		c.mu.Unlock()
-		return entry.publicKey, nil
+		return keys, nil
 	}
 	c.mu.Unlock()
 
 	data, err := c.getJSON(ctx, keyID)
 	if err != nil {
-		return "", fmt.Errorf("knp: fetch key %s: %w", keyID, err)
+		return nil, fmt.Errorf("knp: fetch key %s: %w", keyID, err)
 	}
 	var doc KeyDocument
 	if err := json.Unmarshal(data, &doc); err != nil {
-		return "", fmt.Errorf("knp: decode key %s: %w", keyID, err)
+		return nil, fmt.Errorf("knp: decode key %s: %w", keyID, err)
 	}
 	if doc.PublicKey == "" {
-		return "", fmt.Errorf("knp: key document %s has no publicKey", keyID)
+		return nil, fmt.Errorf("knp: key document %s has no publicKey", keyID)
 	}
 	if _, err := ParsePublicKey(doc.PublicKey); err != nil {
-		return "", err
+		return nil, err
+	}
+	keys := []string{doc.PublicKey}
+	for _, prev := range doc.PreviousKeys {
+		if prev.PublicKey == "" || !prev.ValidUntil.After(now) || prev.PublicKey == doc.PublicKey {
+			continue
+		}
+		if _, err := ParsePublicKey(prev.PublicKey); err != nil {
+			continue
+		}
+		keys = append(keys, prev.PublicKey)
 	}
 	c.mu.Lock()
-	c.keys[keyID] = keyCacheEntry{publicKey: doc.PublicKey, fetchedAt: now}
+	c.keys[keyID] = keyCacheEntry{keys: keys, fetchedAt: now}
 	c.mu.Unlock()
-	return doc.PublicKey, nil
+	return append([]string(nil), keys...), nil
+}
+
+// RefreshKey drops the cached key document for keyID so the next resolution
+// fetches fresh keys (used after a signature failure following a rotation).
+func (c *Client) RefreshKey(keyID string) {
+	if keyID == "" {
+		return
+	}
+	c.mu.Lock()
+	delete(c.keys, keyID)
+	c.mu.Unlock()
 }
 
 // Discover fetches and caches the discovery document for a remote domain.
@@ -216,9 +266,10 @@ func (c *Client) SendToInbox(ctx context.Context, inboxURL string, activity *Act
 	if activity.Published.IsZero() {
 		activity.Published = c.now().UTC()
 	}
+	key := c.signingKey()
 	// Ensure the embedded activity signature matches the transport key.
 	if activity.Signature == nil {
-		if err := SignActivity(c.key, activity); err != nil {
+		if err := SignActivity(key, activity); err != nil {
 			return err
 		}
 	}
@@ -233,7 +284,7 @@ func (c *Client) SendToInbox(ctx context.Context, inboxURL string, activity *Act
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", c.userAgent)
-	if err := SignRequest(req, body, c.key, c.now()); err != nil {
+	if err := SignRequest(req, body, key, c.now()); err != nil {
 		return err
 	}
 	resp, err := c.http.Do(req)

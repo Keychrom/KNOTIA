@@ -115,13 +115,15 @@ type Discovery struct {
 	PublicKey    string   `json:"publicKey"`
 	Inbox        string   `json:"inbox"`
 	Capabilities []string `json:"capabilities"`
+	Protocols    []string `json:"protocols,omitempty"`
 }
 
 // KeyDocument is served at the keyId URL.
 type KeyDocument struct {
-	KeyID     string `json:"keyId"`
-	Algorithm string `json:"algorithm"`
-	PublicKey string `json:"publicKey"`
+	KeyID        string        `json:"keyId"`
+	Algorithm    string        `json:"algorithm"`
+	PublicKey    string        `json:"publicKey"`
+	PreviousKeys []PreviousKey `json:"previousKeys,omitempty"`
 }
 
 // ActorDocument is the remote view of a KNOTIA user profile.
@@ -174,9 +176,9 @@ func VerifyActivitySignature(ctx context.Context, a *Activity, resolver KeyResol
 	if err != nil {
 		return fmt.Errorf("knp: encode activity: %w", err)
 	}
-	pubB64, err := resolver.ResolveKey(ctx, a.Signature.KeyID)
+	pubKeys, err := resolvePublicKeys(ctx, resolver, a.Signature.KeyID)
 	if err != nil {
 		return fmt.Errorf("knp: resolve key %s: %w", a.Signature.KeyID, err)
 	}
-	return VerifyBase64(pubB64, payload, a.Signature.Value)
+	return VerifyBase64Any(pubKeys, payload, a.Signature.Value)
 }

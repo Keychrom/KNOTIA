@@ -103,6 +103,12 @@ func main() {
 		os.Exit(1)
 	}
 	knpService := knp.NewService(st, key, domain, instanceURL, clock, logger)
+	knpService.SetKeyFile(keyPath)
+	protocols := make([]string, 0)
+	for _, p := range registry.Protocols() {
+		protocols = append(protocols, string(p))
+	}
+	knpService.SetProtocols(protocols)
 	router.SetNativeFederation(knpService)
 
 	// ActivityPub federation for native accounts (WebFinger, actor, inbox).
@@ -125,6 +131,8 @@ func main() {
 
 	apiServer := api.New(st, router, caps, resolver, domain, corsOrigin, logger, clock)
 	apiServer.SetKNP(knpService)
+	apiServer.SetKNPKeyRotator(knpService)
+	apiServer.SetKNPObjectFetcher(knpService)
 	apiServer.AddRoutes(apubService)
 	apiServer.SetNostrPublisher(nostrAdapter)
 	apiServer.SetATProtoSessionManager(atprotoAdapter)

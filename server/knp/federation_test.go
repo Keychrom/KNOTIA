@@ -65,6 +65,8 @@ func newTestInstance(t *testing.T) *testInstance {
 
 	apiSrv := api.New(st, router, caps, resolver, domain, "*", logger, clock)
 	apiSrv.SetKNP(service)
+	apiSrv.SetKNPKeyRotator(service)
+	apiSrv.SetKNPObjectFetcher(service)
 	handler = apiSrv.Handler()
 
 	return &testInstance{

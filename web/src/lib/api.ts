@@ -426,6 +426,13 @@ export const api = {
 			method: 'PUT',
 			body: JSON.stringify(policy)
 		}),
+	adminRotateKNPKey: (graceSeconds?: number) =>
+		request<{
+			rotation: { keyId: string; publicKey: string; previous_keys: number; grace_until: string };
+		}>('/api/v1/admin/knp/rotate-key', {
+			method: 'POST',
+			body: JSON.stringify(graceSeconds ? { grace_seconds: graceSeconds } : {})
+		}),
 	adminDeliveries: (params: { status?: string; dead_letter?: boolean } = {}) => {
 		const query = new URLSearchParams();
 		if (params.status) query.set('status', params.status);

@@ -1287,6 +1287,25 @@
 		}
 	}
 
+	async function rotateKNPKey() {
+		if (adminBusy) return;
+		if (!window.confirm('KNP インスタンス鍵をローテーションします。旧鍵は猶予期間中も検証に使われます。続けますか？')) {
+			return;
+		}
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminRotateKNPKey();
+			const rotation = res.rotation;
+			adminNotice = `KNP 鍵をローテーションしました（新公開鍵: ${rotation.publicKey.slice(0, 16)}… / 旧鍵の猶予期限: ${new Date(rotation.grace_until).toLocaleString('ja-JP')}）`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
+	}
+
 	async function toggleUserRole(user: Account) {
 		if (adminBusy || !me) return;
 		adminBusy = true;
@@ -2763,6 +2782,13 @@
 								<textarea rows="4" bind:value={adminAllowedText} placeholder="friend.example"></textarea>
 							</label>
 							<button class="primary sm" onclick={saveFederation} disabled={adminBusy}>保存</button>
+						</div>
+						<div class="settings-card">
+							<h2>KNP インスタンス鍵</h2>
+							<p class="muted small">
+								インスタンス署名鍵（Ed25519）をローテーションします。旧公開鍵は猶予期間（既定 7 日）中も検証に使われ、期限後に無効になります。
+							</p>
+							<button class="ghost sm" onclick={rotateKNPKey} disabled={adminBusy}>鍵をローテーション</button>
 						</div>
 					{:else if adminTab === 'deliveries'}
 						<div class="settings-card">

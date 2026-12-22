@@ -174,6 +174,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/admin/federation", s.handleAdminFederation)
 	mux.HandleFunc("PUT /api/v1/admin/federation", s.handleAdminFederationUpdate)
 	mux.HandleFunc("GET /api/v1/admin/deliveries", s.handleAdminDeliveries)
+	mux.HandleFunc("GET /api/v1/admin/reports", s.handleAdminReports)
+	mux.HandleFunc("POST /api/v1/admin/reports/{id}/resolve", s.handleAdminResolveReport)
+	mux.HandleFunc("DELETE /api/v1/admin/posts/{id}", s.handleAdminDeletePost)
+	mux.HandleFunc("GET /api/v1/admin/audit", s.handleAdminAudit)
+	mux.HandleFunc("POST /api/v1/reports", s.handleCreateReport)
 
 	for _, r := range s.registrars {
 		r.Register(mux)
@@ -652,16 +657,80 @@ func (s *Server) handleFollow(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type searchTagCount struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	limit := queryInt(r, "limit", 50, 1, 200)
-	posts := s.store.SearchPosts(q, limit)
+	protocol := model.Protocol(strings.ToLower(strings.TrimSpace(r.URL.Query().Get("protocol"))))
+	if protocol != "" && !protocol.Valid() {
+		s.writeError(w, fmt.Errorf("%w: unknown protocol %q", interop.ErrInvalidInput, protocol))
+		return
+	}
+	scope := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("scope")))
+	if scope != "" && scope != "all" && scope != "local" {
+		s.writeError(w, fmt.Errorf("%w: unknown search scope %q", interop.ErrInvalidInput, scope))
+		return
+	}
+	posts := s.store.SearchPosts(q, 0)
+	if protocol != "" || scope == "local" {
+		filtered := make([]model.Post, 0, len(posts))
+		for _, p := range posts {
+			if protocol != "" && p.Source.Protocol != protocol {
+				continue
+			}
+			if scope == "local" && p.Author.LocalAccountID == "" {
+				continue
+			}
+			filtered = append(filtered, p)
+		}
+		posts = filtered
+	}
+	if len(posts) > limit {
+		posts = posts[:limit]
+	}
 	views := s.postViews(posts)
+	accounts := s.store.SearchAccounts(q, limit)
+	accountViews := make([]accountView, 0, len(accounts))
+	for i := range accounts {
+		accountViews = append(accountViews, s.accountView(&accounts[i]))
+	}
+	tagCounts := make(map[string]int)
+	tagNames := make(map[string]string)
+	for _, p := range posts {
+		for _, tag := range p.Tags {
+			name := strings.TrimSpace(tag.Name)
+			if name == "" {
+				continue
+			}
+			key := strings.ToLower(name)
+			tagCounts[key]++
+			if _, ok := tagNames[key]; !ok {
+				tagNames[key] = name
+			}
+		}
+	}
+	tags := make([]searchTagCount, 0, len(tagCounts))
+	for key, count := range tagCounts {
+		tags = append(tags, searchTagCount{Name: tagNames[key], Count: count})
+	}
+	sort.Slice(tags, func(i, j int) bool {
+		if tags[i].Count != tags[j].Count {
+			return tags[i].Count > tags[j].Count
+		}
+		return tags[i].Name < tags[j].Name
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
-		"query": q,
-		"scope": "local",
-		"posts": views,
-		"count": len(views),
+		"query":         q,
+		"scope":         scope,
+		"posts":         views,
+		"count":         len(views),
+		"accounts":      accountViews,
+		"account_count": len(accountViews),
+		"tags":          tags,
 	})
 }
 
@@ -678,10 +747,32 @@ func (s *Server) handleNotifications(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, interop.ErrForbidden)
 		return
 	}
-	notifications := s.store.ListNotifications(accountID)
+	all := s.store.ListNotifications(accountID)
+	groups := make(map[string]map[string]int)
+	for _, n := range all {
+		key := string(n.Actor.Protocol)
+		if groups[key] == nil {
+			groups[key] = map[string]int{"total": 0, "unread": 0}
+		}
+		groups[key]["total"]++
+		if !n.Read {
+			groups[key]["unread"]++
+		}
+	}
+	filtered := all
+	if protocol := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("protocol"))); protocol != "" {
+		filtered = make([]model.Notification, 0, len(all))
+		for _, n := range all {
+			if string(n.Actor.Protocol) == protocol {
+				filtered = append(filtered, n)
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"notifications": notifications,
-		"count":         len(notifications),
+		"notifications": filtered,
+		"count":         len(filtered),
+		"total":         len(all),
+		"groups":        groups,
 	})
 }
 

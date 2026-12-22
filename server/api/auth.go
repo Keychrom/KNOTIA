@@ -83,13 +83,13 @@ func (s *Server) authenticate(r *http.Request) (*model.Account, error) {
 		return nil, errUnauthenticated
 	}
 	if sess, err := s.store.GetSession(token); err == nil {
-		if acct, err := s.store.GetAccount(sess.AccountID); err == nil {
+		if acct, err := s.store.GetAccount(sess.AccountID); err == nil && !acct.Disabled {
 			return acct, nil
 		}
 		return nil, errUnauthenticated
 	}
 	if meta, ok := s.store.FindAPIToken(token); ok {
-		if acct, err := s.store.GetAccount(meta.AccountID); err == nil {
+		if acct, err := s.store.GetAccount(meta.AccountID); err == nil && !acct.Disabled {
 			return acct, nil
 		}
 	}
@@ -201,6 +201,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	hash, err := s.store.GetPasswordHash(account.ID)
 	if err != nil || !auth.VerifyPassword(req.Password, hash) {
 		s.writeError(w, badCredentials)
+		return
+	}
+	if account.Disabled {
+		s.writeError(w, newAPIError(http.StatusForbidden, "account_disabled", "this account has been disabled"))
 		return
 	}
 	now := s.clock().UTC()

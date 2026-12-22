@@ -13,10 +13,12 @@
 		type Account,
 		type AdminOverview,
 		type APITokenInfo,
+		type AuditEntry,
 		type CapabilitySet,
 		type Delivery,
 		type NotificationItem,
 		type PostView,
+		type ReportItem,
 		type TrendTag
 	} from '$lib/api';
 
@@ -93,6 +95,8 @@
 	let capabilities = $state<CapabilitySet[]>([]);
 	let searchQuery = $state('');
 	let searchResults = $state<PostView[] | null>(null);
+	let searchAccounts = $state<Account[]>([]);
+	let notifFilter = $state('');
 	let profilePosts = $state<PostView[]>([]);
 	let tokens = $state<APITokenInfo[]>([]);
 	let tokenName = $state('');
@@ -117,7 +121,7 @@
 	let atprotoStatus = $state('');
 
 	// Admin console
-	let adminTab = $state<'overview' | 'users' | 'federation' | 'deliveries'>('overview');
+	let adminTab = $state<'overview' | 'users' | 'federation' | 'deliveries' | 'reports' | 'audit'>('overview');
 	let adminOverview = $state<AdminOverview | null>(null);
 	let adminUsers = $state<Account[]>([]);
 	let adminDeliveriesList = $state<Delivery[]>([]);
@@ -128,6 +132,9 @@
 	let adminFilterDead = $state(false);
 	let adminBusy = $state(false);
 	let adminNotice = $state('');
+	let adminReports = $state<ReportItem[]>([]);
+	let adminAudit = $state<AuditEntry[]>([]);
+	let adminReportFilter = $state('all');
 
 	let composerText = $state('');
 	let composerVisibility = $state('public');
@@ -164,6 +171,9 @@
 							: '設定'
 	);
 	let displayedNotifications = $derived(notifications.slice(0, 4));
+	let visibleNotifications = $derived(
+		notifFilter ? notifications.filter((n) => n.actor.protocol === notifFilter) : notifications
+	);
 
 	onMount(() => {
 		const saved = localStorage.getItem('knotia-theme');
@@ -685,17 +695,72 @@
 	}
 
 	async function loadAdmin() {
-		const [ov, users, fed] = await Promise.all([
+		const [ov, users, fed, reports, audit] = await Promise.all([
 			api.adminOverview(),
 			api.adminUsers(),
-			api.adminFederation()
+			api.adminFederation(),
+			api.adminReports(adminReportFilter),
+			api.adminAudit(100)
 		]);
 		adminOverview = ov;
 		adminUsers = users.users ?? [];
 		adminMode = fed.mode === 'allowlist' ? 'allowlist' : 'open';
 		adminBlockedText = (fed.blocked ?? []).join('\n');
 		adminAllowedText = (fed.allowed ?? []).join('\n');
+		adminReports = reports.reports ?? [];
+		adminAudit = audit.entries ?? [];
 		await loadAdminDeliveries();
+	}
+
+	async function loadAdminReports() {
+		const res = await api.adminReports(adminReportFilter);
+		adminReports = res.reports ?? [];
+	}
+
+	async function resolveReport(report: ReportItem, action: 'resolved' | 'dismissed') {
+		if (adminBusy) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminResolveReport(report.id, action);
+			await loadAdmin();
+			adminNotice = action === 'resolved' ? '通報を対応済みにしました' : '通報を却下しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
+	}
+
+	async function adminRemovePost(postId: string) {
+		if (adminBusy) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminDeletePost(postId);
+			await loadAdmin();
+			adminNotice = '投稿を削除しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
+	}
+
+	async function reportPost(post: PostView) {
+		if (!me) return;
+		const reason = window.prompt('通報の理由を入力してください', '');
+		if (!reason || !reason.trim()) return;
+		error = '';
+		notice = '';
+		try {
+			await api.createReport({ target_type: 'post', target_id: post.id, reason: reason.trim() });
+			notice = '通報を送信しました。管理者が確認します。';
+		} catch (e) {
+			error = describeError(e);
+		}
 	}
 
 	async function loadAdminDeliveries() {
@@ -743,9 +808,26 @@
 		adminNotice = '';
 		try {
 			const role = user.role === 'admin' ? 'user' : 'admin';
-			await api.adminUpdateUserRole(user.id, role);
+			await api.adminUpdateUser(user.id, { role });
 			await loadAdmin();
 			adminNotice = `${user.handle} のロールを ${role} に変更しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
+	}
+
+	async function toggleUserDisabled(user: Account) {
+		if (adminBusy) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const disabled = !user.disabled;
+			await api.adminUpdateUser(user.id, { disabled });
+			await loadAdmin();
+			adminNotice = `${user.handle} を${disabled ? '無効化' : '有効化'}しました`;
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -1002,12 +1084,14 @@
 		const q = searchQuery.trim();
 		if (!q) {
 			searchResults = null;
+			searchAccounts = [];
 			return;
 		}
 		view = 'search';
 		try {
 			const res = await api.search(q);
 			searchResults = res.posts ?? [];
+			searchAccounts = res.accounts ?? [];
 		} catch (e) {
 			error = describeError(e);
 		}
@@ -1021,6 +1105,7 @@
 	function clearSearch() {
 		searchQuery = '';
 		searchResults = null;
+		searchAccounts = [];
 	}
 
 	async function markAllRead() {
@@ -1182,6 +1267,9 @@
 						<Icon name="plus" size={18} />
 					</button>
 				{/if}
+				<button class="icon-btn" onclick={() => reportPost(post)} title="通報" aria-label="通報">
+					<Icon name="flag" size={17} />
+				</button>
 				<span class="spacer"></span>
 				{#if post.author.local_account_id === me?.id}
 					<button class="icon-btn danger" onclick={() => removePost(post.id)} title="削除" aria-label="削除">
@@ -1427,13 +1515,22 @@
 				</section>
 			{:else if view === 'notifications'}
 				<section class="list-page">
-					<div class="section-bar">
-						<span>{notifications.length} 件</span>
+					<div class="section-bar" style="flex-wrap: wrap; gap: 8px">
+						<div class="chips">
+							<button class="chip mini {notifFilter === '' ? 'active' : ''}" onclick={() => (notifFilter = '')}>すべて</button>
+							{#each ['knotia', 'activitypub', 'nostr', 'atproto'] as proto}
+								<button class="chip mini {notifFilter === proto ? 'active' : ''}" onclick={() => (notifFilter = proto)}>
+									{protocolLabel(proto)}
+								</button>
+							{/each}
+						</div>
+						<span class="spacer"></span>
+						<span>{visibleNotifications.length} 件</span>
 						<button class="ghost sm" onclick={markAllRead} disabled={busy || notifications.length === 0}>
 							すべて既読
 						</button>
 					</div>
-					{#each notifications as n (n.id)}
+					{#each visibleNotifications as n (n.id)}
 						<div class="notif-row {n.read ? '' : 'unread'}">
 							<div class="avatar sm proto-{n.actor.protocol}">{initial(n.actor.display_name)}</div>
 							<div class="notif-body">
@@ -1441,11 +1538,13 @@
 									<strong>{n.actor.display_name || n.actor.handle || n.actor.id}</strong>
 									<span class="muted"> {n.summary || n.type}</span>
 								</div>
-								<div class="muted small">{timeAgo(n.created_at)} · {n.type}</div>
+								<div class="muted small">
+									{timeAgo(n.created_at)} · {n.type} · <span class="vis-tag">{protocolLabel(n.actor.protocol)}</span>
+								</div>
 							</div>
 						</div>
 					{/each}
-					{#if notifications.length === 0}
+					{#if visibleNotifications.length === 0}
 						<p class="empty">通知はまだありません。</p>
 					{/if}
 				</section>
@@ -1463,14 +1562,28 @@
 					</form>
 					{#if searchResults !== null}
 						<div class="section-bar">
-							<span>「{searchQuery}」の検索結果 — {searchResults.length} 件</span>
+							<span>「{searchQuery}」の検索結果 — 投稿 {searchResults.length} 件 / アカウント {searchAccounts.length} 件</span>
 							<button class="ghost sm" onclick={clearSearch}>クリア</button>
 						</div>
+						{#if searchAccounts.length > 0}
+							<div class="settings-card" style="margin: 12px 16px 0">
+								<h2>アカウント</h2>
+								{#each searchAccounts as acc (acc.id)}
+									<div class="admin-row">
+										<div class="avatar sm">{initial(acc.display_name)}</div>
+										<div class="admin-row-main">
+											<div><strong>{acc.display_name}</strong> <span class="muted small">{acc.handle}</span></div>
+											<div class="muted small">投稿 {acc.stats?.posts ?? 0} · フォロワー {acc.stats?.followers ?? 0}</div>
+										</div>
+									</div>
+								{/each}
+							</div>
+						{/if}
 						{#each searchResults as post (post.id)}
 							{@render postCard(post)}
 						{/each}
-						{#if searchResults.length === 0}
-							<p class="empty">該当する投稿はありません。</p>
+						{#if searchResults.length === 0 && searchAccounts.length === 0}
+							<p class="empty">該当する結果はありません。</p>
 						{/if}
 					{:else}
 						<p class="empty">キーワードを入力して検索してください。</p>
@@ -1735,6 +1848,8 @@
 						<button class="tab {adminTab === 'users' ? 'active' : ''}" onclick={() => (adminTab = 'users')}>ユーザー</button>
 						<button class="tab {adminTab === 'federation' ? 'active' : ''}" onclick={() => (adminTab = 'federation')}>連合ポリシー</button>
 						<button class="tab {adminTab === 'deliveries' ? 'active' : ''}" onclick={() => (adminTab = 'deliveries')}>配信ログ</button>
+						<button class="tab {adminTab === 'reports' ? 'active' : ''}" onclick={() => (adminTab = 'reports')}>通報</button>
+						<button class="tab {adminTab === 'audit' ? 'active' : ''}" onclick={() => (adminTab = 'audit')}>監査ログ</button>
 						<span class="spacer"></span>
 						<button class="ghost sm" onclick={() => loadAdmin()} disabled={adminBusy}>更新</button>
 					</div>
@@ -1773,8 +1888,12 @@
 										</div>
 									</div>
 									<span class="vis-tag">{u.role === 'admin' ? 'admin' : 'user'}</span>
+									{#if u.disabled}<span class="vis-tag" style="color: var(--err)">disabled</span>{/if}
 									<button class="ghost sm" onclick={() => toggleUserRole(u)} disabled={adminBusy}>
 										{u.role === 'admin' ? 'user に変更' : 'admin に昇格'}
+									</button>
+									<button class="ghost sm" onclick={() => toggleUserDisabled(u)} disabled={adminBusy}>
+										{u.disabled ? '有効化' : '無効化'}
 									</button>
 								</div>
 							{/each}
@@ -1838,6 +1957,68 @@
 								{/each}
 								{#if adminDeliveriesList.length === 0}
 									<p class="muted small">該当する配信はありません。</p>
+								{/if}
+							</div>
+						</div>
+					{:else if adminTab === 'reports'}
+						<div class="settings-card">
+							<h2>通報（{adminReports.length}）</h2>
+							<div class="composer-row" style="margin-bottom: 10px">
+								<label class="vis">
+									状態
+									<select bind:value={adminReportFilter} onchange={() => loadAdminReports()}>
+										<option value="all">すべて</option>
+										<option value="open">未対応</option>
+										<option value="resolved">対応済み</option>
+										<option value="dismissed">却下</option>
+									</select>
+								</label>
+								<span class="spacer"></span>
+								<button class="ghost sm" onclick={() => loadAdminReports()} disabled={adminBusy}>再読み込み</button>
+							</div>
+							{#each adminReports as r (r.id)}
+								<div class="log-item {r.status === 'open' ? 'failed' : 'delivered'}" style="margin-bottom: 8px">
+									<div>
+										<strong>{r.target_type}</strong>
+										<span class="muted small">: {r.target_id}</span>
+										<span class="vis-tag" style="margin-left: 6px">{r.status}</span>
+									</div>
+									<div class="small">理由: {r.reason}</div>
+									<div class="muted small">by {r.reporter_account_id} · {timeAgo(r.created_at)}</div>
+									{#if r.resolution_note}<div class="muted small">メモ: {r.resolution_note}</div>{/if}
+									{#if r.status === 'open'}
+										<div class="composer-row">
+											<button class="ghost sm" onclick={() => resolveReport(r, 'resolved')} disabled={adminBusy}>対応済み</button>
+											<button class="ghost sm" onclick={() => resolveReport(r, 'dismissed')} disabled={adminBusy}>却下</button>
+											{#if r.target_type === 'post'}
+												<button class="ghost sm" onclick={() => adminRemovePost(r.target_id)} disabled={adminBusy}>投稿を削除</button>
+											{/if}
+										</div>
+									{/if}
+								</div>
+							{/each}
+							{#if adminReports.length === 0}
+								<p class="muted small">該当する通報はありません。</p>
+							{/if}
+						</div>
+					{:else if adminTab === 'audit'}
+						<div class="settings-card">
+							<h2>監査ログ（{adminAudit.length}）</h2>
+							<div class="delivery-log">
+								{#each adminAudit as a (a.id)}
+									<div class="log-item">
+										<div>
+											<strong>{a.action}</strong>
+											<span class="muted small"> · {a.actor_handle || a.actor_id}</span>
+										</div>
+										<div class="muted small">
+											{a.target_type || ''} {a.target_id || ''} · {timeAgo(a.created_at)}
+										</div>
+										{#if a.detail}<div class="muted small">{a.detail}</div>{/if}
+									</div>
+								{/each}
+								{#if adminAudit.length === 0}
+									<p class="muted small">監査ログはまだありません。</p>
 								{/if}
 							</div>
 						</div>

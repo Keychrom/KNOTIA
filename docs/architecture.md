@@ -247,9 +247,11 @@ Implemented:
 - Persistence: atomic JSON state snapshot (`KNOTIA_STATE_FILE`, default `var/state.json`) saved periodically and on shutdown (contains password/token hashes). When `KNOTIA_DATABASE_URL` is set, the same snapshot is stored in PostgreSQL (`knotia_state` table) instead.
 - Real-time updates: Server-Sent Events at `GET /api/v1/stream` (refresh events after mutations).
 - Hardening: login/registration rate limiting (sliding window, 429 + `Retry-After`), KNP delivery retry queue (1m/5m/30m backoff, `attempts`, `next_attempt_at`, `dead_letter`) with `GET /api/v1/deliveries?dead_letter=1` for operators.
-- Admin console: `/api/v1/admin/*` (admin role required) — overview stats, users and role changes (last-admin guard), federation policy (`open` or `allowlist` with `blocked`/`allowed` instance domains, enforced on KNP and ActivityPub inbound and outbound traffic), delivery/dead-letter log with filters; Web UI "管理" view with overview/users/federation/deliveries tabs.
+- Admin console: `/api/v1/admin/*` (admin role required) — overview stats, users and role changes (last-admin guard), federation policy (`open` or `allowlist` with `blocked`/`allowed` instance domains, enforced on KNP and ActivityPub inbound and outbound traffic), delivery/dead-letter log with filters; Web UI "管理" view with overview/users/federation/deliveries/reports/audit tabs.
+- Moderation & audit (v0.6): user reports (`POST /api/v1/reports`, target post or account), admin report list/resolve/dismiss, admin post removal, account disable/enable (revokes session auth and blocks login via `403 account_disabled`), and an append-only admin audit log.
+- Discovery (v0.6): search returns posts, local accounts and tag counts with `protocol` and `scope=local|all` filters; notifications expose per-protocol `groups` (`total`/`unread`) and support `?protocol=` filtering.
 - HTTP API (REST) + CORS + JSON error codes.
 - Adapter contract and registry; adapters for ActivityPub (native federation + reads), AT Protocol (AppView reads, DID/handle proofs, PDS sessions and repository writes), Nostr (relay pool reads, NIP-05, ownership proofs, client-signed event broadcasting).
 - Demo seed flag (`-demo`) simulating a unified timeline.
 
-Not yet implemented (see roadmap): passkeys (WebAuthn), normalized PostgreSQL schema, KNP key rotation grace period, AT Protocol OAuth/DPoP + Web UI setup, media upload, admin console, moderation.
+Not yet implemented (see roadmap): passkeys (WebAuthn), normalized PostgreSQL schema / full-text search, KNP key rotation grace period, AT Protocol OAuth/DPoP, media upload, advanced abuse protection.

@@ -35,6 +35,9 @@ type Memory struct {
 	notifications map[string]*model.Notification
 	notifOrder    []string
 	deliveries    []model.Delivery
+	reports       map[string]*model.Report
+	reportOrder   []string
+	audit         []model.AuditEntry
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -60,6 +63,7 @@ func NewMemory() *Memory {
 		sessions:         make(map[string]*model.Session),
 		tokens:           make(map[string]*model.APIToken),
 		actorKeys:        make(map[string]model.ActorKey),
+		reports:          make(map[string]*model.Report),
 		federationMode:   FederationModeOpen,
 		blockedInstances: make(map[string]bool),
 		allowedInstances: make(map[string]bool),

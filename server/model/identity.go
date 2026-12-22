@@ -12,6 +12,7 @@ type Account struct {
 	AvatarURL   string    `json:"avatar_url,omitempty"`
 	PublicKey   string    `json:"public_key,omitempty"`
 	Role        string    `json:"role,omitempty"`
+	Disabled    bool      `json:"disabled,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 

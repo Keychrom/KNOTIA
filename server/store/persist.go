@@ -21,6 +21,8 @@ type snapshot struct {
 	Follows       []model.Follow            `json:"follows,omitempty"`
 	Notifications []model.Notification      `json:"notifications,omitempty"`
 	Deliveries    []model.Delivery          `json:"deliveries,omitempty"`
+	Reports       []model.Report            `json:"reports,omitempty"`
+	Audit         []model.AuditEntry        `json:"audit,omitempty"`
 	Passwords     map[string]string         `json:"passwords,omitempty"`
 	Sessions      map[string]model.Session  `json:"sessions,omitempty"`
 	Tokens        map[string]model.APIToken `json:"tokens,omitempty"`
@@ -67,6 +69,12 @@ func (m *Memory) SaveToFile(path string) error {
 		}
 	}
 	snap.Deliveries = append(snap.Deliveries, m.deliveries...)
+	for _, id := range m.reportOrder {
+		if r := m.reports[id]; r != nil {
+			snap.Reports = append(snap.Reports, *r)
+		}
+	}
+	snap.Audit = append(snap.Audit, m.audit...)
 	snap.Passwords = make(map[string]string, len(m.passwords))
 	for k, v := range m.passwords {
 		snap.Passwords[k] = v
@@ -177,6 +185,14 @@ func (m *Memory) LoadFromFile(path string) error {
 		m.notifOrder = append(m.notifOrder, n.ID)
 	}
 	m.deliveries = append([]model.Delivery(nil), snap.Deliveries...)
+	m.reports = make(map[string]*model.Report, len(snap.Reports))
+	m.reportOrder = m.reportOrder[:0]
+	for i := range snap.Reports {
+		r := snap.Reports[i]
+		m.reports[r.ID] = &r
+		m.reportOrder = append(m.reportOrder, r.ID)
+	}
+	m.audit = append([]model.AuditEntry(nil), snap.Audit...)
 
 	m.passwords = make(map[string]string, len(snap.Passwords))
 	for k, v := range snap.Passwords {

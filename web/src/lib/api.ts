@@ -79,6 +79,7 @@ export interface Account {
 	bio?: string;
 	avatar_url?: string;
 	role?: string;
+	disabled?: boolean;
 	created_at: string;
 	linked_identities: LinkedIdentity[];
 	stats?: { posts: number; following: number; followers: number };
@@ -134,6 +135,30 @@ export interface FederationPolicy {
 	mode: 'open' | 'allowlist' | string;
 	blocked: string[];
 	allowed: string[];
+}
+
+export interface ReportItem {
+	id: string;
+	reporter_account_id: string;
+	target_type: 'post' | 'account' | string;
+	target_id: string;
+	reason: string;
+	status: 'open' | 'resolved' | 'dismissed' | string;
+	resolution_note?: string;
+	resolved_by?: string;
+	created_at: string;
+	resolved_at?: string;
+}
+
+export interface AuditEntry {
+	id: string;
+	actor_id: string;
+	actor_handle?: string;
+	action: string;
+	target_type?: string;
+	target_id?: string;
+	detail?: string;
+	created_at: string;
 }
 
 export interface AdminOverview {
@@ -264,11 +289,26 @@ export const api = {
 	// ---- Admin ----
 	adminOverview: () => request<AdminOverview>('/api/v1/admin/overview'),
 	adminUsers: () => request<{ users: Account[]; count: number }>('/api/v1/admin/users'),
-	adminUpdateUserRole: (id: string, role: string) =>
+	adminUpdateUser: (id: string, body: { role?: string; disabled?: boolean }) =>
 		request<Account>(`/api/v1/admin/users/${encodeURIComponent(id)}`, {
 			method: 'PATCH',
-			body: JSON.stringify({ role })
+			body: JSON.stringify(body)
 		}),
+	adminReports: (status = 'all') =>
+		request<{ reports: ReportItem[]; count: number }>(
+			`/api/v1/admin/reports?status=${encodeURIComponent(status)}`
+		),
+	adminResolveReport: (id: string, action: 'resolved' | 'dismissed', note = '') =>
+		request<ReportItem>(`/api/v1/admin/reports/${encodeURIComponent(id)}/resolve`, {
+			method: 'POST',
+			body: JSON.stringify({ action, note })
+		}),
+	adminDeletePost: (id: string) =>
+		request<void>(`/api/v1/admin/posts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	adminAudit: (limit = 100) =>
+		request<{ entries: AuditEntry[]; count: number }>(`/api/v1/admin/audit?limit=${limit}`),
+	createReport: (body: { target_type: 'post' | 'account'; target_id: string; reason: string }) =>
+		request<ReportItem>('/api/v1/reports', { method: 'POST', body: JSON.stringify(body) }),
 	adminFederation: () => request<FederationPolicy>('/api/v1/admin/federation'),
 	adminFederationUpdate: (policy: { mode: string; blocked: string[]; allowed: string[] }) =>
 		request<FederationPolicy>('/api/v1/admin/federation', {
@@ -327,8 +367,18 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ target })
 		}),
-	search: (q: string) =>
-		request<{ posts: PostView[]; count: number }>(`/api/v1/search?q=${encodeURIComponent(q)}`),
+	search: (q: string, params: { protocol?: string; scope?: string } = {}) => {
+		const query = new URLSearchParams({ q });
+		if (params.protocol) query.set('protocol', params.protocol);
+		if (params.scope) query.set('scope', params.scope);
+		return request<{
+			posts: PostView[];
+			count: number;
+			accounts: Account[];
+			account_count: number;
+			tags: { name: string; count: number }[];
+		}>(`/api/v1/search?${query.toString()}`);
+	},
 	notifications: () =>
 		request<{ notifications: NotificationItem[]; count: number }>('/api/v1/notifications'),
 	notificationsRead: () =>

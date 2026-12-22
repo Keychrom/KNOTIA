@@ -66,37 +66,61 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	current, ok := s.requireAdmin(w, r)
+	if !ok {
 		return
 	}
 	var req struct {
-		Role string `json:"role"`
+		Role     string `json:"role"`
+		Disabled *bool  `json:"disabled"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
 		return
 	}
-	role := strings.ToLower(strings.TrimSpace(req.Role))
-	if role != model.RoleAdmin && role != model.RoleUser {
-		s.writeError(w, fmt.Errorf("%w: role must be admin or user", interop.ErrInvalidInput))
+	targetID := r.PathValue("id")
+	if _, err := s.store.GetAccount(targetID); err != nil {
+		s.writeError(w, err)
 		return
 	}
-	targetID := r.PathValue("id")
-	if err := s.store.UpdateAccountRole(targetID, role); err != nil {
-		switch err {
-		case store.ErrConflict:
-			s.writeError(w, newAPIError(http.StatusConflict, "conflict", "cannot demote the last remaining admin"))
-		case store.ErrForbidden:
-			s.writeError(w, fmt.Errorf("%w: invalid role", interop.ErrInvalidInput))
-		default:
-			s.writeError(w, err)
+	changes := make([]string, 0, 2)
+	if role := strings.ToLower(strings.TrimSpace(req.Role)); role != "" {
+		if role != model.RoleAdmin && role != model.RoleUser {
+			s.writeError(w, fmt.Errorf("%w: role must be admin or user", interop.ErrInvalidInput))
+			return
 		}
-		return
+		if err := s.store.UpdateAccountRole(targetID, role); err != nil {
+			if err == store.ErrConflict {
+				s.writeError(w, newAPIError(http.StatusConflict, "conflict", "cannot demote the last remaining admin"))
+			} else {
+				s.writeError(w, fmt.Errorf("%w: invalid role", interop.ErrInvalidInput))
+			}
+			return
+		}
+		changes = append(changes, "role="+role)
+	}
+	if req.Disabled != nil {
+		if *req.Disabled && targetID == current.ID {
+			s.writeError(w, fmt.Errorf("%w: you cannot disable your own account", interop.ErrInvalidInput))
+			return
+		}
+		if err := s.store.UpdateAccountDisabled(targetID, *req.Disabled); err != nil {
+			if err == store.ErrConflict {
+				s.writeError(w, newAPIError(http.StatusConflict, "conflict", "cannot disable the last remaining admin"))
+			} else {
+				s.writeError(w, err)
+			}
+			return
+		}
+		changes = append(changes, fmt.Sprintf("disabled=%v", *req.Disabled))
 	}
 	updated, err := s.store.GetAccount(targetID)
 	if err != nil {
 		s.writeError(w, err)
 		return
+	}
+	if len(changes) > 0 {
+		s.audit(current, "user.update", "account", targetID, strings.Join(changes, " "))
 	}
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
 	writeJSON(w, http.StatusOK, s.accountView(updated))

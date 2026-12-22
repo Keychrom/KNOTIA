@@ -90,14 +90,17 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] Web UI for AT Protocol linking, PDS session setup (app password) and status display in Settings
 - [ ] Full OAuth (DPoP/PKCE) flow (app-password PDS sessions are implemented instead)
 
-## v0.6 — Search, discovery, admin & trust/safety
+## v0.6 — Search, discovery, admin & trust/safety (current)
 
 - [x] Admin console: overview stats, user list and role changes (last-admin guard), federation policy (open/allowlist with block/allow lists, enforced for KNP and ActivityPub inbound/outbound), delivery/dead-letter log with filters
-- [ ] Moderation reports workflow, content actions and admin audit log
-- [ ] Cross-protocol search (PostgreSQL FTS / OpenSearch)
-- [ ] Unified notifications with per-protocol grouping
-- [ ] Moderation tools (instance-level block lists, report handling)
-- [ ] Rate limiting, abuse protection, audit logs
+- [x] Moderation reports: user report API (`POST /api/v1/reports`), admin list/filter, resolve/dismiss with notes, admin post removal, account disable/enable (revokes sessions and blocks login), last-admin/self-disable guards
+- [x] Admin audit log (role changes, disable/enable, federation updates, report resolutions, admin post deletion) with `GET /api/v1/admin/audit` and Web UI tab
+- [x] Unified notifications: per-protocol groups (`groups` with total/unread), `?protocol=` filter, and Web UI protocol filter chips
+- [x] Search: posts + accounts + tag aggregation, `protocol` / `scope=local|all` filters, Web UI account results (in-memory search)
+- [x] Rate limiting, instance block lists, audit logs
+- [ ] PostgreSQL full-text search / OpenSearch integration
+- [ ] Advanced abuse protection (spam heuristics, captcha, IP reputation)
+- [ ] Real-world verification against live Mastodon/Misskey, Nostr relays and NIP-46 bunker
 
 ## Later
 

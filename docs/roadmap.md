@@ -315,7 +315,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: adapter community metadata/commit/community list, service community ingestion, API communities/commit/community timeline filter
 - [x] Specs (`interoperability/concrnt.md`), READMEs and release notes `server/release/releases/0.8.15.json`
 
-## v0.8.16 — Concrnt identity in user settings & home-composer crossposting (current)
+## v0.8.16 — Concrnt identity in user settings & home-composer crossposting
 
 - [x] Concrnt key/CCID setup moved from the Concrnt page into Settings → 連携・Identity → Concrnt (localStorage only, derived CCID, save/delete)
 - [x] Settings Concrnt card shows the selected posting community and a button to open the Concrnt page to choose it
@@ -323,6 +323,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Home composer shows a Concrnt crosspost checkbox when a key and target community are configured; public text posts are signed client-side and committed to the target community in addition to KNOTIA (and optional Nostr mirror)
 - [x] Concrnt page composer reuses the settings-managed key and links to Settings when unset
 - [x] Release notes `server/release/releases/0.8.16.json`, spec/README updates
+
+## v0.8.17 — Concrnt credential formats: subkeys, recovery phrase & master key (current)
+
+- [x] Accept the Concrnt client session token `concrnt-subkey <hex> <ccid>@<domain> -`: parse CCID/domain, derive CKID (bech32 `cck`), sign with CIP-13 `concrnt-ecrecover-subkey` proof and `key: cckv://<ccid>/keys/<ckid>`
+- [x] Accept 12/24-word BIP39 recovery phrases (English / Japanese NFKD) via `@scure/bip39` + `@scure/bip32` Cosmos path `m/44'/118'/0'/0/0`; keep legacy 64-hex master key support; master credentials sign with `concrnt-ecrecover-direct`
+- [x] `POST /api/v1/concrnt/commit` accepts both direct and subkey proofs, requiring subkey `key` to be the author's own `cckv://<ccid>/keys/...` document
+- [x] Settings Concrnt card explains credential types, shows stored key kind, and clarifies bridge operator private keys are not user logins
+- [x] Tests: adapter accepts valid subkey proof and rejects foreign-owner key reference; Node verification of mnemonic derivation, subkey CKID, recovered signature
+- [x] Release notes `server/release/releases/0.8.17.json`, spec/README updates
 
 ## Later
 

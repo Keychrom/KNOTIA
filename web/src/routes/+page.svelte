@@ -6,11 +6,11 @@
 	import { SimplePool } from 'nostr-tools/pool';
 	import Icon from '$lib/Icon.svelte';
 	import {
-		cleanHex,
-		deriveConcrntCCID,
-		isValidConcrntKey,
+		isValidConcrntCredential,
 		newConcrntCDID,
-		signConcrntDocument
+		parseConcrntCredential,
+		signConcrntDocument,
+		type ConcrntCredential
 	} from '$lib/concrnt';
 	import {
 		api,
@@ -314,13 +314,14 @@
 	let concrntQuery = $state('');
 	let concrntIdentityCCID = $state('');
 	let concrntIdentityKey = $state('');
+	let concrntIdentityKind = $state<'' | 'master' | 'subkey'>('');
 	let concrntIdentityNotice = $state('');
 	let concrntComposerText = $state('');
 	let concrntPostBusy = $state(false);
 	let concrntNotice = $state('');
 	let concrntTargetURI = $state('');
 	let concrntCrosspostEnabled = $state(true);
-	let concrntReady = $derived(isValidConcrntKey(concrntIdentityKey));
+	let concrntReady = $derived(isValidConcrntCredential(concrntIdentityKey));
 	let concrntTargetCommunity = $derived<CommunityInfo | null>(
 		concrntTargetURI
 			? (concrntCommunities.find((c) => c.uri === concrntTargetURI) ?? {
@@ -1069,7 +1070,7 @@
 			]);
 			connectStream();
 			applyRouteFromLocation();
-			if (isValidConcrntKey(concrntIdentityKey)) void loadConcrntCommunities();
+			if (isValidConcrntCredential(concrntIdentityKey)) void loadConcrntCommunities();
 		} finally {
 			loading = false;
 		}
@@ -2061,10 +2062,13 @@
 		if (typeof localStorage === 'undefined') return;
 		concrntIdentityCCID = localStorage.getItem('knotia-concrnt-ccid') ?? '';
 		concrntIdentityKey = localStorage.getItem('knotia-concrnt-key') ?? '';
+		concrntIdentityKind = '';
 		concrntTargetURI = localStorage.getItem('knotia-concrnt-community') ?? '';
-		if (isValidConcrntKey(concrntIdentityKey)) {
+		if (isValidConcrntCredential(concrntIdentityKey)) {
 			try {
-				concrntIdentityCCID = deriveConcrntCCID(concrntIdentityKey);
+				const cred = parseConcrntCredential(concrntIdentityKey);
+				concrntIdentityCCID = cred.ccid;
+				concrntIdentityKind = cred.kind;
 			} catch {
 				// keep stored CCID
 			}
@@ -2079,14 +2083,16 @@
 	}
 
 	async function commitConcrntText(text: string, communityURI: string) {
-		const key = cleanHex(concrntIdentityKey);
-		if (!isValidConcrntKey(key)) {
-			throw new Error('Concrnt の秘密鍵が設定されていません');
+		let cred: ConcrntCredential;
+		try {
+			cred = parseConcrntCredential(concrntIdentityKey);
+		} catch (e) {
+			throw new Error(e instanceof Error ? e.message : 'Concrnt のキーが無効です');
 		}
-		const ccid = deriveConcrntCCID(key);
-		if (concrntIdentityCCID.trim() && concrntIdentityCCID.trim().toLowerCase() !== ccid) {
-			throw new Error('Concrnt Identity の CCID と秘密鍵が一致しません');
+		if (concrntIdentityCCID.trim() && concrntIdentityCCID.trim().toLowerCase() !== cred.ccid) {
+			throw new Error('Concrnt Identity の CCID とキーが一致しません');
 		}
+		const ccid = cred.ccid;
 		const timestamp = new Date();
 		const postId = newConcrntCDID(text, timestamp);
 		const document = {
@@ -2098,40 +2104,48 @@
 			distributes: [`cckv://${ccid}/concrnt.world/profiles/main/home-timeline`, communityURI],
 			createdAt: timestamp.toISOString()
 		};
-		const signed = signConcrntDocument(document, key);
+		const signed = signConcrntDocument(document, cred);
 		await api.concrntCommit(signed as unknown as Record<string, unknown>);
 	}
 
 	function saveConcrntIdentity() {
 		error = '';
 		concrntIdentityNotice = '';
-		const key = cleanHex(concrntIdentityKey);
-		if (!isValidConcrntKey(key)) {
-			error = 'Concrnt の秘密鍵は 64 文字の hex で入力してください';
-			return;
-		}
-		let derived = '';
+		let cred: ConcrntCredential;
 		try {
-			derived = deriveConcrntCCID(key);
-		} catch {
-			error = '秘密鍵から CCID を計算できませんでした';
+			cred = parseConcrntCredential(concrntIdentityKey);
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'Concrnt のキーが無効です';
 			return;
 		}
 		const entered = concrntIdentityCCID.trim().toLowerCase();
-		if (entered && entered !== derived) {
-			error = '入力された CCID と秘密鍵が一致しません';
+		if (entered && entered !== cred.ccid) {
+			error = '入力された CCID とキーが一致しません';
 			return;
 		}
-		concrntIdentityKey = key;
-		concrntIdentityCCID = derived;
-		localStorage.setItem('knotia-concrnt-ccid', derived);
-		localStorage.setItem('knotia-concrnt-key', key);
-		concrntIdentityNotice = 'Concrnt Identity を保存しました（秘密鍵はブラウザ内のみに保存されます）';
+		// Store a canonical credential string so the key can be reloaded later.
+		const raw = concrntIdentityKey.trim();
+		const canonical =
+			cred.kind === 'subkey'
+				? `concrnt-subkey ${cred.privHex} ${cred.ccid}@${cred.domain} -`
+				: /^(?:0x)?[0-9a-fA-F]{64}$/.test(raw)
+					? cred.privHex
+					: raw.normalize('NFKD').trim().replace(/\s+/g, ' ');
+		concrntIdentityKey = canonical;
+		concrntIdentityCCID = cred.ccid;
+		concrntIdentityKind = cred.kind;
+		localStorage.setItem('knotia-concrnt-ccid', cred.ccid);
+		localStorage.setItem('knotia-concrnt-key', canonical);
+		concrntIdentityNotice =
+			cred.kind === 'subkey'
+				? 'Concrnt サブキーを保存しました（ブラウザ内のみ・サーバーには送信されません）'
+				: 'Concrnt マスターキーを保存しました（ブラウザ内のみ・サーバーには送信されません）';
 	}
 
 	function clearConcrntIdentity() {
 		concrntIdentityCCID = '';
 		concrntIdentityKey = '';
+		concrntIdentityKind = '';
 		concrntIdentityNotice = '';
 		localStorage.removeItem('knotia-concrnt-ccid');
 		localStorage.removeItem('knotia-concrnt-key');
@@ -2189,20 +2203,8 @@
 		if (!community || !text || concrntPostBusy) return;
 		error = '';
 		concrntNotice = '';
-		const key = cleanHex(concrntIdentityKey);
-		if (!isValidConcrntKey(key)) {
-			error = '先に Concrnt の秘密鍵を設定してください';
-			return;
-		}
-		let ccid = '';
-		try {
-			ccid = deriveConcrntCCID(key);
-		} catch {
-			error = 'Concrnt の秘密鍵が無効です';
-			return;
-		}
-		if (concrntIdentityCCID.trim() && concrntIdentityCCID.trim().toLowerCase() !== ccid) {
-			error = 'Concrnt Identity の CCID と秘密鍵が一致しません';
+		if (!concrntReady) {
+			error = '先に設定の「連携・Identity」で Concrnt のキーを設定してください';
 			return;
 		}
 		concrntPostBusy = true;
@@ -6656,25 +6658,34 @@
 								<div class="settings-card">
 									<h2><Icon name="hash" size={16} /> Concrnt</h2>
 									<p class="muted small">
-										Concrnt の秘密鍵（secp256k1 64桁 hex）をこのブラウザー（localStorage）にのみ保存します。
-										KNOTIA サーバーへは送信されません。CCID は秘密鍵から自動計算されます。
+										Concrnt クライアントのログイン情報をこのブラウザー（localStorage）にのみ保存します。
+										KNOTIA サーバーへは送信されません。対応形式:
+										<strong>concrnt-subkey で始まるサブキー文字列</strong>（通常はこちらを推奨）、
+										<strong>12語のリカバリーフレーズ</strong>（英語 / 日本語）、または旧形式の 64桁 hex マスターキー。
+									</p>
+									<p class="muted small">
+										マスターキーはアカウントのルート鍵です。ActivityPub / Bluesky ブリッジ用の Private Key は
+										サーバー運営者がブリッジ用アカウントを作るためのもので、通常ユーザーの投稿には使いません。
+										サブキーで署名する場合は <code>concrnt-ecrecover-subkey</code>、マスターキーでは
+										<code>concrnt-ecrecover-direct</code> として送信します。
 									</p>
 									{#if concrntReady}
 										<p class="small">
+											<span class="vis-tag">{concrntIdentityKind === 'subkey' ? 'サブキー' : 'マスターキー'}</span>
 											設定済み CCID: <code>{concrntIdentityCCID}</code>
-											<button class="link-btn" onclick={clearConcrntIdentity}>鍵を削除</button>
+											<button class="link-btn" onclick={clearConcrntIdentity}>キーを削除</button>
 										</p>
 									{:else}
 										<label class="field">
-											秘密鍵（64 hex）
+											Concrnt キー（サブキー / リカバリーフレーズ / 64 hex）
 											<input
 												type="password"
 												bind:value={concrntIdentityKey}
-												placeholder="64 hex"
+												placeholder="concrnt-subkey … / 12語リカバリーフレーズ / 64 hex"
 												autocomplete="off" />
 										</label>
 										<label class="field">
-											CCID（空欄なら秘密鍵から自動計算）
+											CCID（空欄ならキーから自動計算）
 											<input bind:value={concrntIdentityCCID} placeholder="con1..." autocomplete="off" />
 										</label>
 										<button class="primary sm" onclick={saveConcrntIdentity}>Concrnt キーを保存</button>

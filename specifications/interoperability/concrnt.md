@@ -96,22 +96,40 @@ name. The handle is `@<alias>` when an alias exists, otherwise
   posting target community; the community composer posts to the viewed
   community.
 - Concrnt identity setup lives in **Settings → 連携・Identity → Concrnt**
-  (v0.8.16): the secp256k1 private key is stored only in browser
-  `localStorage`, the CCID is derived automatically, and the card shows the
-  selected posting community with a button that opens the Concrnt page.
+  (v0.8.16, credentials expanded in v0.8.17) and is stored only in browser
+  `localStorage`. Accepted credential formats:
+  - **CIP-13 subkey session token** from Concrnt clients:
+    `concrnt-subkey <subkey-hex> <ccid>@<domain> -`. The browser derives the
+    CKID (bech32 `cck` with the same RIPEMD160(SHA256(compressed pubkey))
+    derivation as CCID) and signs with proof type
+    `concrnt-ecrecover-subkey` plus
+    `key: cckv://<ccid>/keys/<ckid>` (the Enact document registered by the
+    user's Concrnt client). This is the recommended credential.
+  - **Master recovery phrase**: 12/24-word BIP39 mnemonic (English or
+    Japanese, NFKD-normalized) derived with the Cosmos HD path
+    `m/44'/118'/0'/0/0`; signs with `concrnt-ecrecover-direct`.
+  - **Legacy master private key**: 64-hex secp256k1 key; signs with
+    `concrnt-ecrecover-direct`.
+  - ActivityPub/Bluesky bridge operator Private Keys are for dedicated bridge
+    accounts and are not user login credentials.
+  - The CCID/CKID is derived automatically; the settings card shows the key
+    type, CCID and selected posting community with a button that opens the
+    Concrnt page.
 - When a Concrnt key and target community are configured, the home composer
   shows a 「Concrnt『…』にも投稿」 checkbox; public posts with text are
   cross-posted to that community using the same client-side signing flow
   (in addition to the native KNOTIA post and optional Nostr mirror).
 - `POST /api/v1/concrnt/commit` (authenticated) forwards a client-signed
-  `concrnt-ecrecover-direct` document to the author's home server. The browser
-  builds a `kind: record` markdown message with a time-based CDID key and
-  `distributes` containing the author's home timeline and the target community
-  URI, signs the exact document JSON with Keccak256 + secp256k1 ECDSA
-  (65-byte `r,s,v` hex), and submits it; the Concrnt server verifies the
-  signature and community write policy. The API validates the envelope shape,
-  author CCID, allowed message schemas, posting key prefix and distributes
-  list before forwarding.
+  document to the author's home server. The browser builds a `kind: record`
+  markdown message with a time-based CDID key and `distributes` containing
+  the author's home timeline and the target community URI, signs the exact
+  document JSON with Keccak256 + secp256k1 ECDSA (65-byte `r,s,v` hex), and
+  submits it; the Concrnt server verifies the signature/Enact document and
+  community write policy. The API validates the envelope shape, author CCID,
+  allowed proof types (`concrnt-ecrecover-direct`, or
+  `concrnt-ecrecover-subkey` with the author's `cckv://<ccid>/keys/…` Enact
+  URI), allowed message schemas, posting key prefix and distributes list
+  before forwarding.
 - Community association/reaction/follow writes are not yet implemented.
 
 ## 7. Capabilities and limitations

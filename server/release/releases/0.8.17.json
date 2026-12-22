@@ -1,0 +1,20 @@
+{
+  "version": "0.8.17",
+  "released_at": "2026-12-24T01:30:00+09:00",
+  "title": "Concrnt のキー形式を実運用に合わせて修正（サブキー / リカバリーフレーズ / マスターキー）",
+  "summary": "Concrnt の実際の認証モデルに合わせ、サブキー文字列（concrnt-subkey ...）と 12語リカバリーフレーズ（英語・日本語 BIP39）に対応しました。サブキーは CIP-13 の concrnt-ecrecover-subkey 署名、マスターキーは concrnt-ecrecover-direct 署名でコミットします。",
+  "sections": [
+    {
+      "title": "修正・追加",
+      "items": [
+        "Concrnt クライアントが発行するサブキー文字列（concrnt-subkey <64hex> <ccid>@<domain> ...）を設定の Concrnt 欄で入力できるようにしました。CCID とドメインを読み取り、CKID（bech32 cck）を自動計算し、CIP-13 の concrnt-ecrecover-subkey 署名（key: cckv://<ccid>/keys/<ckid>）でコミットします。通常ユーザーはこちらを利用できます。",
+        "12語/24語の BIP39 リカバリーフレーズ（英語・日本語、NFKD 正規化）をマスターキーとして受け付け、Cosmos HD パス m/44'/118'/0'/0/0 から secp256k1 秘密鍵と CCID を導出するようにしました。旧形式の 64桁 hex マスターキーも引き続き利用できます。",
+        "マスターキー（リカバリーフレーズ / 64 hex）は従来どおり concrnt-ecrecover-direct 署名、サブキーは concrnt-ecrecover-subkey 署名を使い分けます。",
+        "サーバー側の POST /api/v1/concrnt/commit が concrnt-ecrecover-subkey の proof と key（投稿者本人の cckv://<ccid>/keys/... の Enact ドキュメント URI）を受け入れるようにしました。他者の key ドキュメントを指す subkey proof は拒否します。",
+        "設定画面の Concrnt 欄に、対応するキー形式（サブキー / リカバリーフレーズ / 64 hex）と、保存済みキーの種類（サブキー / マスターキー）を表示するようにしました。ActivityPub / Bluesky ブリッジ用の Private Key はサーバー運営者がブリッジ用アカウントを作るためのもので、通常ユーザーのログインには使わない旨を明記しました。",
+        "ブラウザー用に @scure/bip32 と @scure/bip39 を明示的な依存に追加しました。",
+        "ユニットテストを追加: サブキー proof の受理と他人の key ドキュメント参照の拒否。"
+      ]
+    }
+  ]
+}

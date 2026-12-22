@@ -855,13 +855,11 @@ func (a *Adapter) Commit(ctx context.Context, signedDocument []byte) ([]byte, er
 		Proof    struct {
 			Type      string `json:"type"`
 			Signature string `json:"signature"`
+			Key       string `json:"key"`
 		} `json:"proof"`
 	}
 	if err := json.Unmarshal(signedDocument, &envelope); err != nil || strings.TrimSpace(envelope.Document) == "" {
 		return nil, fmt.Errorf("%w: signed document must contain a document string", adapter.ErrInvalidInput)
-	}
-	if envelope.Proof.Type != "concrnt-ecrecover-direct" {
-		return nil, fmt.Errorf("%w: only concrnt-ecrecover-direct proofs are supported", adapter.ErrInvalidInput)
 	}
 	if len(envelope.Proof.Signature) != 130 {
 		return nil, fmt.Errorf("%w: signature must be 65-byte hex", adapter.ErrInvalidInput)
@@ -875,6 +873,18 @@ func (a *Adapter) Commit(ctx context.Context, signedDocument []byte) ([]byte, er
 	}
 	if !isCCID(doc.Author) {
 		return nil, fmt.Errorf("%w: document author must be a Concrnt CCID", adapter.ErrInvalidInput)
+	}
+	switch envelope.Proof.Type {
+	case "concrnt-ecrecover-direct":
+		// Master-key proof; nothing else to validate here.
+	case "concrnt-ecrecover-subkey":
+		// CIP-13 subkey proof must reference the author's Enact document.
+		key := strings.TrimSpace(envelope.Proof.Key)
+		if !strings.HasPrefix(key, "cckv://"+doc.Author+"/keys/") {
+			return nil, fmt.Errorf("%w: subkey proof key must reference the author's key document", adapter.ErrInvalidInput)
+		}
+	default:
+		return nil, fmt.Errorf("%w: proof type must be concrnt-ecrecover-direct or concrnt-ecrecover-subkey", adapter.ErrInvalidInput)
 	}
 	if doc.Kind != "record" || !allowedCommitSchemas[doc.Schema] {
 		return nil, fmt.Errorf("%w: unsupported Concrnt commit document kind/schema", adapter.ErrInvalidInput)

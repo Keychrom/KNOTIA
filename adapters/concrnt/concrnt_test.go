@@ -182,4 +182,26 @@ func TestConcrntAdapterReads(t *testing.T) {
 	if !strings.Contains(string(result), "profiles/main/posts/new") {
 		t.Errorf("commit result = %s", result)
 	}
+	// CIP-13 subkey proofs referencing the author's Enact document are accepted.
+	subkeyEnvelope, _ := json.Marshal(map[string]any{
+		"document": string(docJSON),
+		"proof": map[string]any{
+			"type": "concrnt-ecrecover-subkey", "signature": strings.Repeat("cd", 65),
+			"key": "cckv://" + ccid + "/keys/cck1subkey",
+		},
+	})
+	if _, err := a.Commit(ctx, subkeyEnvelope); err != nil {
+		t.Errorf("Commit subkey: %v", err)
+	}
+	// A subkey proof pointing at another owner's key document is rejected.
+	badSubkey, _ := json.Marshal(map[string]any{
+		"document": string(docJSON),
+		"proof": map[string]any{
+			"type": "concrnt-ecrecover-subkey", "signature": strings.Repeat("cd", 65),
+			"key": "cckv://con1other/keys/cck1subkey",
+		},
+	})
+	if _, err := a.Commit(ctx, badSubkey); err == nil {
+		t.Errorf("subkey proof with foreign key document should be rejected")
+	}
 }

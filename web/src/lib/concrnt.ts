@@ -2,6 +2,10 @@ import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { keccak_256 } from '@noble/hashes/sha3.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { ripemd160 } from '@noble/hashes/legacy.js';
+import { HDKey } from '@scure/bip32';
+import { mnemonicToSeedSync, validateMnemonic } from '@scure/bip39';
+import { wordlist as englishWordlist } from '@scure/bip39/wordlists/english.js';
+import { wordlist as japaneseWordlist } from '@scure/bip39/wordlists/japanese.js';
 
 const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 
@@ -92,6 +96,84 @@ export function deriveConcrntCCID(privHex: string): string {
 	return bech32Encode('con', hash);
 }
 
+// deriveConcrntCKID derives the CIP-13 subkey identifier (bech32 "cck1...").
+export function deriveConcrntCKID(privHex: string): string {
+	const priv = hexToBytes(cleanHex(privHex));
+	const pub = secp256k1.getPublicKey(priv, true);
+	const hash = ripemd160(sha256(pub));
+	return bech32Encode('cck', hash);
+}
+
+export type ConcrntCredential =
+	| { kind: 'master'; ccid: string; privHex: string; domain?: string }
+	| { kind: 'subkey'; ccid: string; privHex: string; ckid: string; domain: string };
+
+// parseConcrntCredential accepts the credentials Concrnt users actually have:
+// - 12/24-word BIP39 master recovery phrase (English or Japanese)
+// - legacy 64-hex master private key
+// - "concrnt-subkey <hex> <ccid>@<domain> ..." session token issued by Concrnt clients
+export function parseConcrntCredential(input: string): ConcrntCredential {
+	const raw = input.trim();
+	if (!raw) throw new Error('Concrnt のキーが入力されていません');
+	if (raw.startsWith('concrnt-subkey')) {
+		const match = raw.match(/^concrnt-subkey\s+([0-9a-fA-F]{64})\s+([^@\s]+)@([^\s]+)/);
+		if (!match) throw new Error('concrnt-subkey の形式が正しくありません');
+		const privHex = cleanHex(match[1]);
+		let ccid = '';
+		try {
+			ccid = deriveConcrntCCID(privHex);
+		} catch {
+			throw new Error('サブキーが無効です');
+		}
+		const tokenCCID = match[2].toLowerCase();
+		if (tokenCCID !== ccid) {
+			throw new Error('サブキーの CCID が鍵と一致しません');
+		}
+		return {
+			kind: 'subkey',
+			ccid,
+			privHex,
+			ckid: deriveConcrntCKID(privHex),
+			domain: match[3]
+		};
+	}
+	const hexMatch = raw.match(/^(?:0x)?([0-9a-fA-F]{64})$/);
+	if (hexMatch) {
+		const privHex = cleanHex(hexMatch[1]);
+		try {
+			return { kind: 'master', ccid: deriveConcrntCCID(privHex), privHex };
+		} catch {
+			throw new Error('秘密鍵が無効です');
+		}
+	}
+	const normalized = raw.normalize('NFKD').trim().replace(/\s+/g, ' ');
+	const words = normalized.split(' ');
+	if (words.length === 12 || words.length === 24) {
+		const valid =
+			validateMnemonic(normalized, englishWordlist) ||
+			validateMnemonic(normalized, japaneseWordlist) ||
+			validateMnemonic(normalized.toLowerCase(), englishWordlist);
+		if (!valid) {
+			throw new Error('リカバリーフレーズの単語またはチェックサムが正しくありません');
+		}
+		const seed = mnemonicToSeedSync(normalized);
+		const node = HDKey.fromMasterSeed(seed).derive("m/44'/118'/0'/0/0");
+		if (!node.privateKey) throw new Error('マスターキーを導出できませんでした');
+		const privHex = bytesToHex(node.privateKey);
+		return { kind: 'master', ccid: deriveConcrntCCID(privHex), privHex };
+	}
+	throw new Error('Concrnt のリカバリーフレーズ、concrnt-subkey、または 64桁 hex を入力してください');
+}
+
+export function isValidConcrntCredential(input: string): boolean {
+	try {
+		parseConcrntCredential(input);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 const CDID_ENCODING = '0123456789abcdefghjkmnpqrstuvwyz';
 
 function base32Encode(bytes: Uint8Array): string {
@@ -127,28 +209,46 @@ export function newConcrntCDID(text: string, date: Date): string {
 export interface ConcrntSignedDocument {
 	document: string;
 	proof: {
-		type: 'concrnt-ecrecover-direct';
+		type: 'concrnt-ecrecover-direct' | 'concrnt-ecrecover-subkey';
 		signature: string;
+		key?: string;
 	};
 }
 
 // signConcrntDocument signs the exact JSON serialization of a Concrnt document
 // with Keccak256 + secp256k1 ECDSA and returns the SignedDocument envelope.
-export function signConcrntDocument(document: unknown, privHex: string): ConcrntSignedDocument {
+// Master credentials produce concrnt-ecrecover-direct; Concrnt subkey session
+// tokens produce concrnt-ecrecover-subkey with the Enact document URI.
+export function signConcrntDocument(
+	document: unknown,
+	credential: ConcrntCredential | string
+): ConcrntSignedDocument {
+	const cred = typeof credential === 'string' ? parseConcrntCredential(credential) : credential;
 	const documentString = JSON.stringify(document);
 	const digest = keccak_256(new TextEncoder().encode(documentString));
-	const priv = hexToBytes(cleanHex(privHex));
+	const priv = hexToBytes(cred.privHex);
 	const raw = secp256k1.sign(digest, priv, { prehash: false, format: 'recovered' });
 	// @noble/curves encodes recovered signatures as [recovery, r, s]; Concrnt
 	// CIP-0 expects 65-byte (r, s, v) hex with v in {0, 1}.
 	const ordered = new Uint8Array(65);
 	ordered.set(raw.slice(1), 0);
 	ordered[64] = raw[0] & 1;
+	const signature = bytesToHex(ordered);
+	if (cred.kind === 'subkey') {
+		return {
+			document: documentString,
+			proof: {
+				type: 'concrnt-ecrecover-subkey',
+				signature,
+				key: `cckv://${cred.ccid}/keys/${cred.ckid}`
+			}
+		};
+	}
 	return {
 		document: documentString,
 		proof: {
 			type: 'concrnt-ecrecover-direct',
-			signature: bytesToHex(ordered)
+			signature
 		}
 	};
 }

@@ -14,6 +14,11 @@ import (
 	"github.com/knotia-project/knotia/server/model"
 )
 
+// relayRenewalInterval is how often an active relay Follow subscription is
+// refreshed even when the relay already accepted it. Persisted Follow state is
+// reused across restarts until this interval elapses.
+const relayRenewalInterval = 24 * time.Hour
+
 // enabledRelays returns the admin-configured, enabled ActivityPub relay URLs
 // (Mastodon/Misskey-style inbox URLs).
 func (s *Service) enabledRelays() []model.Relay {
@@ -158,6 +163,14 @@ func (s *Service) SyncRelays(ctx context.Context, relays []model.Relay) {
 		if relay.Protocol != model.ProtocolActivityPub || !relay.Enabled || relay.URL == "" {
 			continue
 		}
+		// Refresh from the store so persisted Follow/Accept state is always
+		// current even when the caller passes a stale relay list.
+		if stored, serr := s.store.GetRelay(relay.ID); serr == nil && stored != nil {
+			relay = *stored
+			if !relay.Enabled || relay.URL == "" {
+				continue
+			}
+		}
 		actor, err := s.relayActor(ctx, relay.URL)
 		inbox := relayInboxURL(relay.URL, actor)
 		if err != nil || actor == nil || inbox == "" {
@@ -173,7 +186,7 @@ func (s *Service) SyncRelays(ctx context.Context, relays []model.Relay) {
 		// entry to the inbox URL advertised by the relay actor document).
 		if inbox != relay.URL {
 			if updated, uerr := s.store.UpdateRelayURL(relay.ID, inbox); uerr == nil && updated != nil {
-				relay.URL = updated.URL
+				relay = *updated
 			}
 		}
 		desired[relay.ID] = true
@@ -184,8 +197,28 @@ func (s *Service) SyncRelays(ctx context.Context, relays []model.Relay) {
 		s.relayMu.Lock()
 		existing := s.relaySubs[relay.ID]
 		s.relayMu.Unlock()
+		// Restore the in-process subscription from persisted state after a
+		// restart so a recent Follow is not duplicated.
+		if existing == nil && relay.FollowID != "" && relay.FollowSentAt != nil {
+			s.relayMu.Lock()
+			s.relaySubs[relay.ID] = &relaySubscription{
+				relayID:   relay.ID,
+				actorID:   actor.ID,
+				inbox:     inbox,
+				followID:  relay.FollowID,
+				accountID: account.ID,
+			}
+			existing = s.relaySubs[relay.ID]
+			s.relayMu.Unlock()
+			s.logger.Info("apub: relay subscription restored", "relay", actor.ID, "inbox", inbox, "follow_id", relay.FollowID)
+		}
+		renewal := false
 		if existing != nil && existing.actorID == actor.ID {
-			continue
+			// Keep the subscription alive: reuse it for 24 hours, then renew.
+			if relay.FollowSentAt == nil || s.clock().Sub(*relay.FollowSentAt) < relayRenewalInterval {
+				continue
+			}
+			renewal = true
 		}
 		followID := s.instanceURL + "/ap/activities/relay-follow/" + model.RandomToken(8)
 		// Mastodon-compatible relay subscription: a Follow whose object is the
@@ -202,6 +235,10 @@ func (s *Service) SyncRelays(ctx context.Context, relays []model.Relay) {
 			s.recordRelayDelivery(account.ID, HostFromURL(inbox), "relay_follow", model.DeliveryFailed, err.Error(), followID)
 			continue
 		}
+		sentAt := s.clock()
+		if updated, uerr := s.store.UpdateRelayFollow(relay.ID, followID, sentAt); uerr == nil && updated != nil {
+			relay = *updated
+		}
 		s.recordRelayDelivery(account.ID, HostFromURL(inbox), "relay_follow", model.DeliveryDelivered, "", followID)
 		s.relayMu.Lock()
 		s.relaySubs[relay.ID] = &relaySubscription{
@@ -212,7 +249,11 @@ func (s *Service) SyncRelays(ctx context.Context, relays []model.Relay) {
 			accountID: account.ID,
 		}
 		s.relayMu.Unlock()
-		s.logger.Info("apub: relay subscription sent", "relay", actor.ID, "inbox", inbox, "actor", s.actorURL(account))
+		if renewal {
+			s.logger.Info("apub: relay subscription renewed", "relay", actor.ID, "inbox", inbox, "follow_id", followID)
+		} else {
+			s.logger.Info("apub: relay subscription sent", "relay", actor.ID, "inbox", inbox, "follow_id", followID)
+		}
 	}
 
 	// Unsubscribe relays that were removed or disabled in this process.
@@ -249,7 +290,47 @@ func (s *Service) sendRelayUndo(ctx context.Context, sub *relaySubscription) {
 		s.recordRelayDelivery(account.ID, HostFromURL(sub.actorID), "relay_unfollow", model.DeliveryFailed, err.Error(), undo.ID)
 		return
 	}
+	s.store.ClearRelayFollow(sub.relayID)
 	s.recordRelayDelivery(account.ID, HostFromURL(sub.actorID), "relay_unfollow", model.DeliveryDelivered, "", undo.ID)
+}
+
+// handleRelayAccept processes an ActivityStreams Accept from a configured
+// relay whose object is one of our relay Follow activity IDs.
+func (s *Service) handleRelayAccept(act *Activity) bool {
+	followID := ObjectID(act.Object)
+	if followID == "" {
+		return false
+	}
+	relayID, actorID, accountID := "", "", ""
+	s.relayMu.Lock()
+	for id, sub := range s.relaySubs {
+		if sub.followID == followID {
+			relayID, actorID, accountID = id, sub.actorID, sub.accountID
+			break
+		}
+	}
+	s.relayMu.Unlock()
+	if relayID == "" {
+		for _, r := range s.store.ListRelays(model.ProtocolActivityPub) {
+			if r.FollowID == followID {
+				relayID, actorID = r.ID, r.URL
+				break
+			}
+		}
+	}
+	if relayID == "" {
+		return false
+	}
+	updated, err := s.store.MarkRelayAccepted(relayID, s.clock())
+	if err != nil {
+		return false
+	}
+	if actorID == "" && updated != nil {
+		actorID = updated.URL
+	}
+	s.recordRelayDelivery(accountID, HostFromURL(actorID), "relay_accept", model.DeliveryDelivered, "", followID)
+	s.logger.Info("apub: relay subscription accepted", "relay", actorID, "follow_id", followID)
+	return true
 }
 
 // applyRelayedAnnounce handles a relay-authored Announce (LitePub/FEP-1b12

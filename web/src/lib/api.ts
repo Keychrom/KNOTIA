@@ -409,6 +409,9 @@ export interface RelayInfo {
 	label?: string;
 	enabled: boolean;
 	created_at: string;
+	follow_id?: string;
+	follow_sent_at?: string;
+	accepted_at?: string;
 }
 
 export interface FederationPolicy {
@@ -520,7 +523,14 @@ export interface MediaInfo {
 	filename?: string;
 	content_type: string;
 	size: number;
+	width?: number;
+	height?: number;
+	storage?: string;
 	created_at: string;
+}
+
+export interface MediaListItem extends MediaInfo {
+	url: string;
 }
 
 async function uploadMediaFile(file: File): Promise<{ media: MediaInfo; url: string }> {
@@ -645,6 +655,8 @@ export const api = {
 			body: JSON.stringify(body)
 		}),
 	uploadMedia: uploadMediaFile,
+	listMedia: () =>
+		request<{ media: MediaListItem[]; count: number; storage: string }>('/api/v1/media'),
 	deleteMedia: (id: string) =>
 		request<void>(`/api/v1/media/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 	linkIdentity: (

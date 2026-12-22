@@ -2,6 +2,7 @@ package store
 
 import (
 	"strings"
+	"time"
 
 	"github.com/knotia-project/knotia/server/model"
 )
@@ -65,6 +66,49 @@ func (m *Memory) UpdateRelayURL(id, url string) (*model.Relay, error) {
 	r.URL = url
 	cp := *r
 	return &cp, nil
+}
+
+// UpdateRelayFollow records the active ActivityPub relay Follow subscription
+// and clears any previous Accept timestamp.
+func (m *Memory) UpdateRelayFollow(id, followID string, sentAt time.Time) (*model.Relay, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.relays[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	t := sentAt.UTC()
+	r.FollowID = followID
+	r.FollowSentAt = &t
+	r.AcceptedAt = nil
+	cp := *r
+	return &cp, nil
+}
+
+// MarkRelayAccepted records that the relay accepted the current Follow.
+func (m *Memory) MarkRelayAccepted(id string, acceptedAt time.Time) (*model.Relay, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.relays[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	t := acceptedAt.UTC()
+	r.AcceptedAt = &t
+	cp := *r
+	return &cp, nil
+}
+
+// ClearRelayFollow removes persisted Follow subscription state (used after an
+// Undo so a later re-enable starts a fresh subscription).
+func (m *Memory) ClearRelayFollow(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r, ok := m.relays[id]; ok {
+		r.FollowID = ""
+		r.FollowSentAt = nil
+		r.AcceptedAt = nil
+	}
 }
 
 // SetRelayEnabled updates the enabled flag of a relay configuration.

@@ -120,9 +120,9 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Post attachments: validated uploads tied to the owning account (up to 4 per post, alt text), absolute URLs on ActivityPub Notes and KNP objects
 - [x] Post editing: `PATCH /api/v1/posts/{id}` for own native posts (content, CW, attachments, `edited` / `updated_at`) with Update delivery over KNP and ActivityPub
 - [x] Web UI: profile editing form with avatar upload/image previews in the composer, inline post editing with "編集済み" marker
-- [ ] Media storage backends (S3-compatible), video/audio uploads, image dimension probing
+- [x] Media storage backends (S3-compatible via `KNOTIA_S3_*` env vars, local disk fallback), image dimension probing (JPEG/PNG/GIF/WebP), owner media library API/UI (v0.8.12); video/audio uploads shipped in v0.9
 - [x] Post edit history: previous-version snapshots saved on edit, `GET /api/v1/posts/{id}/revisions`, Web UI history panel (v0.8.2)
-- [ ] Edit-window policy
+- [x] Edit-window policy: `KNOTIA_EDIT_WINDOW` duration env var enforces an edit deadline with `403 edit_window_expired` (v0.8.12)
 
 ## v0.8 — RSS / Atom feeds
 
@@ -171,7 +171,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] **AT Protocol relays/AppViews**: add/remove/toggle AppView/relay base URLs used for public reads (profiles, posts, handle resolution, post refs) with ordered fallback; empty list falls back to the public AppView (`https://public.api.bsky.app`)
 - [x] **AT Protocol Jetstream relays** (v0.8.11): add/remove/toggle `ws://` / `wss://` Jetstream endpoints for real-time inbound public post ingestion; when none are configured the public Jetstream endpoint (or `KNOTIA_ATPROTO_JETSTREAM`) is used
 - [x] ActivityPub relay subscription and inbound forwarding: `/inbox` → actor URL resolution, automatic Follow subscription from the admin actor, Undo on disable/remove, relay-signed forwarded activity acceptance and LitePub Announce dereferencing (v0.8.9)
-- [ ] ActivityPub relay Accept tracking and subscription expiry/renewal
+- [x] ActivityPub relay Accept tracking (`relay_accept`, persisted `accepted_at`), persisted Follow state reused across restarts, 24h subscription renewal and Undo state cleanup (v0.8.12)
 - [x] AT Protocol firehose/Jetstream relay ingestion (v0.8.11)
 
 ## v0.12 — Custom federation timeline tabs
@@ -260,7 +260,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Admin relay UI, API validation message, spec §3.2, READMEs and release notes updated
 - [x] Tests cover stored `/inbox` URL, Public-object Follow delivery to the inbox, and inbound relay forwarding
 
-## v0.8.11 — Major update: Nostr & AT Protocol inbound federation (current)
+## v0.8.11 — Major update: Nostr & AT Protocol inbound federation
 
 - [x] Nostr global public note ingestion without a linked identity: startup + 60s background sync from configured relays, 24h initial lookback, incremental cursor, reply notifications, encrypted/Base64 spam filtering, 60s sync timeout
 - [x] Nostr adapter `FetchRecentNotes` (public kind 1 query), service `SyncGlobal`, parallel per-relay queries with 7s timeout, batched kind 0 metadata lookup, and idempotency/spam-filter tests against an in-process relay
@@ -270,6 +270,17 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Admin relay API/UI accepts `ws://` / `wss://` AT Protocol URLs as Jetstream endpoints while `http(s)` URLs remain AppView read bases; `KNOTIA_ATPROTO_JETSTREAM` overrides the default public Jetstream endpoint
 - [x] Tests: Jetstream WebSocket mock ingestion, query params, profile cache, duplicate idempotency, relay URL validation, store retention
 - [x] Specs, roadmap, READMEs and release notes `server/release/releases/0.8.11.json`
+
+## v0.8.12 — Major update: S3-compatible media storage, media library, relay lifecycle & edit window (current)
+
+- [x] Media storage abstraction (`server/media`): `Local` disk backend and `S3` backend with AWS SigV4 PUT/GET/DELETE, path-style requests, configurable region/prefix/bucket/endpoint (`KNOTIA_S3_*`), startup validation and local fallback
+- [x] Image dimension probing for JPEG / PNG / GIF / WebP (including a manual WebP VP8/VP8L/VP8X header parser); `width`/`height` saved on media records and returned by upload APIs
+- [x] Owner media library: `GET /api/v1/media` (own uploads, URL, dimensions, storage backend, newest first), `DELETE /api/v1/media/{id}` backend-aware, Web UI Settings → メディアライブラリ tab with previews, metadata and deletion
+- [x] Media records expose `storage` (`local`/`s3`) and existing local API behavior remains compatible (including `SetMediaDir`)
+- [x] ActivityPub relay subscription lifecycle: persisted `follow_id` / `follow_sent_at` / `accepted_at`; inbound relay `Accept` marks accepted and logs `relay_accept`; persisted Follow reused after restart; 24h renewal; Undo clears stored state; admin relay UI shows accepted/waiting/unsubscribed
+- [x] Edit-window policy: `KNOTIA_EDIT_WINDOW` Go duration; expired own native post edits return `403 edit_window_expired`; 0/unset remains unlimited
+- [x] Tests: local/S3 storage round trips and SigV4 header, image dimensions (PNG + WebP), media list API, relay Accept/renewal/Undo, edit window
+- [x] Specs (`core/media.md`, `core/objects.md`, `interoperability/relays.md`), roadmap, READMEs and release notes `server/release/releases/0.8.12.json`
 
 ## Later
 

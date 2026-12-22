@@ -19,6 +19,7 @@ import (
 	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
+	mediapkg "github.com/knotia-project/knotia/server/media"
 	"github.com/knotia-project/knotia/server/model"
 	"github.com/knotia-project/knotia/server/release"
 	"github.com/knotia-project/knotia/server/store"
@@ -88,12 +89,13 @@ type Server struct {
 	loginLimiter    *rateLimiter
 	registerLimiter *rateLimiter
 	feedbackLimiter *rateLimiter
-	mediaDir        string
+	mediaStorage    mediapkg.Storage
 	feeds           *feedssvc.Service
 	instanceURL     string
 	knpKeys         KNPKeyRotator
 	knpFetcher      KNPObjectFetcher
 	relayHooks      RelayHooks
+	editWindow      time.Duration
 }
 
 // SetRelayHooks installs runtime hooks applied after admin relay changes.
@@ -111,9 +113,28 @@ func (s *Server) SetKNPObjectFetcher(f KNPObjectFetcher) {
 	s.knpFetcher = f
 }
 
-// SetMediaDir sets the directory where uploaded media files are stored.
+// SetMediaDir enables media storage on the local filesystem under dir.
 func (s *Server) SetMediaDir(dir string) {
-	s.mediaDir = dir
+	if strings.TrimSpace(dir) == "" {
+		s.mediaStorage = nil
+		return
+	}
+	s.mediaStorage = mediapkg.NewLocal(dir)
+}
+
+// SetMediaStorage installs a custom media backend (for example S3-compatible
+// object storage). Passing nil disables media uploads.
+func (s *Server) SetMediaStorage(storage mediapkg.Storage) {
+	s.mediaStorage = storage
+}
+
+// SetEditWindow limits how long after creation a native post may be edited.
+// Zero disables the limit.
+func (s *Server) SetEditWindow(window time.Duration) {
+	if window < 0 {
+		window = 0
+	}
+	s.editWindow = window
 }
 
 // SetFeeds enables RSS/Atom feed subscriptions and outbound feeds.
@@ -244,6 +265,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/v1/accounts/me", s.handleUpdateProfile)
 	mux.HandleFunc("GET /api/v1/accounts/me/export", s.handleExportAccount)
 	mux.HandleFunc("POST /api/v1/accounts/me/import", s.handleImportAccount)
+	mux.HandleFunc("GET /api/v1/media", s.handleListOwnMedia)
 	mux.HandleFunc("POST /api/v1/media", s.handleUploadMedia)
 	mux.HandleFunc("DELETE /api/v1/media/{id}", s.handleDeleteMedia)
 	mux.HandleFunc("GET /media/{id}", s.handleGetMedia)

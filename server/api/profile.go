@@ -120,6 +120,21 @@ func (s *Server) handleEditPost(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	if s.editWindow > 0 {
+		existing, err := s.store.GetPost(r.PathValue("id"))
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		if existing.Deleted {
+			s.writeError(w, interop.ErrNotFound)
+			return
+		}
+		if existing.Author.LocalAccountID == current.ID && s.clock().Sub(existing.CreatedAt) > s.editWindow {
+			s.writeError(w, newAPIError(http.StatusForbidden, "edit_window_expired", "post edit window has expired"))
+			return
+		}
+	}
 	var pollEdit *model.Poll
 	if req.Poll != nil {
 		existing, err := s.store.GetPost(r.PathValue("id"))

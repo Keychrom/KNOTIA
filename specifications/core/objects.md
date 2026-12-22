@@ -119,6 +119,16 @@ Every edit of a native post that changes `content`, `content_warning` or
   federated.
 - The Web UI exposes the history from the "編集済み" label on edited posts.
 
+### 1.5 Edit-window policy (v0.8.12)
+
+`KNOTIA_EDIT_WINDOW` accepts a Go duration string (for example `24h` or
+`1h30m`). When set to a positive duration, editing (including poll edits and
+closing a poll) a native post whose `created_at` is older than the window
+returns `403` with error code `edit_window_expired`. The check only applies to
+posts owned by the caller; other owners still receive the normal `403`
+forbidden response. Unset, empty, zero or invalid values keep edits unlimited
+(invalid values log a startup warning).
+
 ## 2. Provenance
 
 Every object carries `source`:

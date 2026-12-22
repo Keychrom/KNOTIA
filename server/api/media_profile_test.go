@@ -109,6 +109,27 @@ func TestProfileMediaAndPostEditing(t *testing.T) {
 		t.Fatalf("upload response = %s", rec.Body.String())
 	}
 	mediaURL := uploaded.URL
+	if uploaded.Media["storage"] != "local" {
+		t.Errorf("uploaded storage backend = %v, want local", uploaded.Media["storage"])
+	}
+
+	// Owner media library lists only the caller's uploads.
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/media", nil, aliceToken)
+	if rec.Code != http.StatusOK || out["count"].(float64) != 1 {
+		t.Fatalf("alice media list: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	items := out["media"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["url"] != mediaURL || out["storage"] != "local" {
+		t.Errorf("alice media list = %s", rec.Body.String())
+	}
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/media", nil, bobToken)
+	if rec.Code != http.StatusOK || out["count"].(float64) != 0 {
+		t.Errorf("bob media list: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec, _ = doJSON(t, h, http.MethodGet, "/api/v1/media", nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("unauthenticated media list status=%d, want 401", rec.Code)
+	}
 
 	// Public serve with correct headers.
 	req := httptest.NewRequest(http.MethodGet, mediaURL, nil)

@@ -73,8 +73,17 @@ Every change is recorded in the audit log with action `relay.add`,
   from the instance's admin actor to the relay inbox with
   `object = https://www.w3.org/ns/activitystreams#Public` and records a
   `relay_follow` delivery. Disabled/removed relays receive a best-effort
-  `Undo` wrapping that Follow (`relay_unfollow`). Repeated syncs in one
-  process do not send duplicate Follows.
+  `Undo` wrapping that Follow (`relay_unfollow`).
+- **Subscription lifecycle (v0.8.12):** relay records persist `follow_id`,
+  `follow_sent_at` and `accepted_at`. A recent Follow (sent less than 24 hours
+  ago) is reused after restart instead of being sent again. After 24 hours the
+  Follow is renewed and the previous `accepted_at` is cleared until a new
+  `Accept` arrives. An `Accept` activity signed by the enabled relay actor
+  whose `object` matches the current Follow ID (string or object `id`) marks
+  the relay accepted and records a `relay_accept` delivery. A successful `Undo`
+  clears the persisted Follow/Accept state so re-enabling starts a fresh
+  subscription. The admin console shows 購読承認済み / 購読承認待ち / 未購読 for
+  ActivityPub relays.
 - Public native posts are delivered to relay inboxes as `Create` activities;
   edits and deletes are delivered as `Update` and `Delete` when the post is
   public. Deliveries are recorded as normal ActivityPub deliveries and use the

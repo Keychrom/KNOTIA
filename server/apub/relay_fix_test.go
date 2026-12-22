@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/knotia-project/knotia/server/apub"
 	"github.com/knotia-project/knotia/server/model"
@@ -29,7 +30,6 @@ func TestRelaySubscriptionNormalizesInboxURLAndSubscribes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateKeyPair: %v", err)
 	}
-	_ = priv
 	var mu sync.Mutex
 	delivered := make([]map[string]any, 0)
 	var relay *httptest.Server
@@ -79,6 +79,9 @@ func TestRelaySubscriptionNormalizesInboxURLAndSubscribes(t *testing.T) {
 	if stored.URL != relay.URL+"/inbox" {
 		t.Errorf("stored relay URL = %q, want %q", stored.URL, relay.URL+"/inbox")
 	}
+	if stored.FollowID == "" || stored.FollowSentAt == nil || stored.AcceptedAt != nil {
+		t.Errorf("stored follow state = %+v, want sent & not accepted", stored)
+	}
 	mu.Lock()
 	if len(delivered) != 1 {
 		t.Fatalf("relay received %d deliveries, want 1 Follow: %v", len(delivered), delivered)
@@ -96,16 +99,74 @@ func TestRelaySubscriptionNormalizesInboxURLAndSubscribes(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// Disabling the relay triggers an Undo Follow.
+	// The relay returns an Accept for the Follow activity; KNOTIA records it.
+	acceptBody := mustJSON(t, map[string]any{
+		"id":     relay.URL + "/activities/accept-1",
+		"type":   "Accept",
+		"actor":  relay.URL + "/actor",
+		"object": stored.FollowID,
+	})
+	req, err := http.NewRequest(http.MethodPost, local.url+"/users/bob/inbox", bytes.NewReader(acceptBody))
+	if err != nil {
+		t.Fatalf("new accept request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/activity+json")
+	if err := apub.SignRequest(req, acceptBody, relay.URL+"/actor#main-key", priv, local.now); err != nil {
+		t.Fatalf("SignRequest accept: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST accept: %v", err)
+	}
+	respBody, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("relay Accept status=%d body=%s", resp.StatusCode, respBody)
+	}
+	accepted, err := local.store.GetRelay(relayConfig.ID)
+	if err != nil {
+		t.Fatalf("GetRelay after accept: %v", err)
+	}
+	if accepted.AcceptedAt == nil {
+		t.Errorf("relay Accept was not recorded: %+v", accepted)
+	}
+
+	// A subscription whose Follow is older than 24 hours is renewed.
+	if _, err := local.store.UpdateRelayFollow(relayConfig.ID, stored.FollowID, local.now.Add(-25*time.Hour)); err != nil {
+		t.Fatalf("UpdateRelayFollow old: %v", err)
+	}
+	local.apub.SyncRelays(context.Background(), []model.Relay{*accepted})
+	mu.Lock()
+	if len(delivered) != 2 {
+		t.Fatalf("relay deliveries after renewal = %d, want 2", len(delivered))
+	}
+	renewedFollow := delivered[1]
+	mu.Unlock()
+	if renewedFollow["type"] != "Follow" || renewedFollow["id"] == stored.FollowID {
+		t.Errorf("renewed Follow = %v (old id %s)", renewedFollow, stored.FollowID)
+	}
+	renewed, err := local.store.GetRelay(relayConfig.ID)
+	if err != nil {
+		t.Fatalf("GetRelay after renewal: %v", err)
+	}
+	if renewed.FollowID == stored.FollowID || renewed.AcceptedAt != nil || renewed.FollowSentAt == nil || !renewed.FollowSentAt.Equal(local.now) {
+		t.Errorf("renewed relay state = %+v", renewed)
+	}
+
+	// Disabling the relay triggers an Undo Follow and clears follow state.
 	local.apub.SyncRelays(context.Background(), nil)
 	mu.Lock()
 	defer mu.Unlock()
-	if len(delivered) != 2 {
-		t.Fatalf("relay deliveries after disable = %d, want 2", len(delivered))
+	if len(delivered) != 3 {
+		t.Fatalf("relay deliveries after disable = %d, want 3", len(delivered))
 	}
-	undo := delivered[1]
+	undo := delivered[2]
 	if undo["type"] != "Undo" || undo["actor"] != local.url+"/users/bob" {
 		t.Errorf("relay Undo = %v", undo)
+	}
+	cleared, _ := local.store.GetRelay(relayConfig.ID)
+	if cleared != nil && (cleared.FollowID != "" || cleared.FollowSentAt != nil || cleared.AcceptedAt != nil) {
+		t.Errorf("follow state not cleared after Undo: %+v", cleared)
 	}
 }
 

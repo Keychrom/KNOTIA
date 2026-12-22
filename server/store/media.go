@@ -1,6 +1,10 @@
 package store
 
-import "github.com/knotia-project/knotia/server/model"
+import (
+	"sort"
+
+	"github.com/knotia-project/knotia/server/model"
+)
 
 // AddMedia stores media metadata, rejecting duplicate IDs.
 func (m *Memory) AddMedia(media *model.Media) error {
@@ -27,6 +31,25 @@ func (m *Memory) GetMedia(id string) (*model.Media, error) {
 	}
 	cp := *media
 	return &cp, nil
+}
+
+// ListMedia returns media uploaded by accountID, newest first.
+func (m *Memory) ListMedia(accountID string) []model.Media {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.Media, 0)
+	for _, media := range m.media {
+		if media != nil && media.AccountID == accountID {
+			out = append(out, *media)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
 }
 
 // DeleteMedia removes media metadata when it belongs to accountID.

@@ -224,6 +224,13 @@ func (s *Service) handleInbox(w http.ResponseWriter, r *http.Request) {
 		writeAPJSON(w, http.StatusAccepted, map[string]any{"status": "duplicate", "activity": act.ID})
 		return
 	}
+	// A relay may accept our Follow subscription with an Accept activity.
+	if act.Type == "Accept" && relaySigned {
+		matched := s.handleRelayAccept(&act)
+		s.markProcessed(act.ID)
+		writeAPJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "activity": act.ID, "relay_accept": matched})
+		return
+	}
 	// Relays using the LitePub/FEP-1b12 style wrap the original activity or
 	// note in a relay-authored Announce. Dereference and ingest those objects.
 	if act.Type == "Announce" && relaySigned {

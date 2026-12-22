@@ -28,6 +28,7 @@ import (
 	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
+	mediapkg "github.com/knotia-project/knotia/server/media"
 	"github.com/knotia-project/knotia/server/model"
 	nostrsync "github.com/knotia-project/knotia/server/nostr"
 	"github.com/knotia-project/knotia/server/store"
@@ -51,6 +52,25 @@ func main() {
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	clock := time.Now
+
+	var mediaStorage mediapkg.Storage
+	if s3Endpoint := envOr("KNOTIA_S3_ENDPOINT", ""); s3Endpoint != "" {
+		s3Store, err := mediapkg.NewS3(mediapkg.S3Config{
+			Endpoint:  s3Endpoint,
+			Bucket:    envOr("KNOTIA_S3_BUCKET", ""),
+			AccessKey: envOr("KNOTIA_S3_ACCESS_KEY", ""),
+			SecretKey: envOr("KNOTIA_S3_SECRET_KEY", ""),
+			Region:    envOr("KNOTIA_S3_REGION", "us-east-1"),
+			Prefix:    envOr("KNOTIA_S3_PREFIX", "knotia/"),
+		})
+		if err != nil {
+			logger.Error("invalid S3 media configuration", "err", err)
+			os.Exit(1)
+		}
+		mediaStorage = s3Store
+		logger.Info("media storage backend: S3-compatible", "endpoint", s3Endpoint,
+			"bucket", envOr("KNOTIA_S3_BUCKET", ""), "prefix", envOr("KNOTIA_S3_PREFIX", "knotia/"))
+	}
 
 	st := store.NewMemory()
 	statePath := envOr("KNOTIA_STATE_FILE", filepath.Join("var", "state.json"))
@@ -144,13 +164,25 @@ func main() {
 	}
 
 	apiServer := api.New(st, router, caps, resolver, domain, corsOrigin, logger, clock)
+	if rawWindow := envOr("KNOTIA_EDIT_WINDOW", ""); rawWindow != "" {
+		if window, err := time.ParseDuration(rawWindow); err != nil || window < 0 {
+			logger.Warn("invalid KNOTIA_EDIT_WINDOW ignored; post edits unlimited", "value", rawWindow)
+		} else if window > 0 {
+			apiServer.SetEditWindow(window)
+			logger.Info("post edit window enabled", "window", window.String())
+		}
+	}
 	apiServer.SetKNP(knpService)
 	apiServer.SetKNPKeyRotator(knpService)
 	apiServer.SetKNPObjectFetcher(knpService)
 	apiServer.AddRoutes(apubService)
 	apiServer.SetNostrPublisher(nostrAdapter)
 	apiServer.SetATProtoSessionManager(atprotoAdapter)
-	apiServer.SetMediaDir(mediaDir)
+	if mediaStorage != nil {
+		apiServer.SetMediaStorage(mediaStorage)
+	} else {
+		apiServer.SetMediaDir(mediaDir)
+	}
 	apiServer.SetFeeds(feedService)
 	apiServer.SetInstanceURL(instanceURL)
 	// AT Protocol Jetstream ingestion (inbound public posts). Admin ws/wss

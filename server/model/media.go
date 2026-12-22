@@ -11,6 +11,9 @@ type Media struct {
 	Filename    string    `json:"filename,omitempty"`
 	ContentType string    `json:"content_type"`
 	Size        int64     `json:"size"`
+	Width       int       `json:"width,omitempty"`
+	Height      int       `json:"height,omitempty"`
+	Storage     string    `json:"storage,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 

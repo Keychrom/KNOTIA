@@ -27,6 +27,7 @@
 		type FeedInfo,
 		type FollowInfo,
 		type ListMemberInfo,
+		type MediaListItem,
 		type MuteInfo,
 		type SavedSearchInfo,
 		type ThreadReply,
@@ -273,7 +274,9 @@
 	);
 	let settingsOpen = $state(false);
 	let adminOpen = $state(false);
-	let settingsSection = $state<'profile' | 'links' | 'security' | 'safety' | 'protocols' | 'data'>('profile');
+	let settingsSection = $state<
+		'profile' | 'links' | 'security' | 'safety' | 'protocols' | 'data' | 'media'
+	>('profile');
 	let scope = $state<'home' | 'local' | 'global'>('home');
 	let timelineViews = $state<TimelineViewInfo[]>([]);
 	let activeViewId = $state<string | null>(null);
@@ -387,6 +390,10 @@
 	let profileSaving = $state(false);
 	let profileUploading = $state(false);
 	let profileNotice = $state('');
+	let ownMedia = $state<MediaListItem[]>([]);
+	let mediaStorage = $state('');
+	let mediaBusy = $state(false);
+	let mediaLibraryNotice = $state('');
 	let editingPostId = $state<string | null>(null);
 	let editText = $state('');
 	let editCw = $state('');
@@ -2332,7 +2339,7 @@
 	}
 
 	async function openSettings(
-		section?: 'profile' | 'links' | 'security' | 'safety' | 'protocols' | 'data'
+		section?: 'profile' | 'links' | 'security' | 'safety' | 'protocols' | 'data' | 'media'
 	) {
 		if (section) settingsSection = section;
 		settingsOpen = true;
@@ -2340,12 +2347,57 @@
 		error = '';
 		notice = '';
 		adminNotice = '';
+		mediaLibraryNotice = '';
 		try {
-			await Promise.all([loadTokens(), loadPasskeys(), loadSafety()]);
+			await Promise.all([loadTokens(), loadPasskeys(), loadSafety(), loadMediaLibrary()]);
 			me = await api.me();
 			syncProfileForm();
 		} catch (e) {
 			error = describeError(e);
+		}
+	}
+
+	async function loadMediaLibrary() {
+		try {
+			const res = await api.listMedia();
+			ownMedia = res.media;
+			mediaStorage = res.storage;
+		} catch {
+			// The media section still renders an empty state if loading fails.
+		}
+	}
+
+	function formatMediaSize(n: number) {
+		if (n < 1024) return `${n} B`;
+		const units = ['KB', 'MB', 'GB'];
+		let value = n / 1024;
+		let index = 0;
+		while (value >= 1024 && index < units.length - 1) {
+			value /= 1024;
+			index++;
+		}
+		return `${value.toFixed(1)} ${units[index]}`;
+	}
+
+	async function deleteOwnMedia(item: MediaListItem) {
+		if (mediaBusy) return;
+		if (
+			!window.confirm(
+				`「${item.filename || item.id}」を削除しますか？投稿やプロフィールから参照している場合、表示されなくなります。`
+			)
+		)
+			return;
+		mediaBusy = true;
+		error = '';
+		mediaLibraryNotice = '';
+		try {
+			await api.deleteMedia(item.id);
+			ownMedia = ownMedia.filter((m) => m.id !== item.id);
+			mediaLibraryNotice = 'メディアを削除しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			mediaBusy = false;
 		}
 	}
 
@@ -5898,6 +5950,9 @@
 						<Icon name="globe" size={16} /><span>プロトコル・配信</span>
 					</button>
 					<div class="window-side-label">データ</div>
+					<button class="window-tab {settingsSection === 'media' ? 'active' : ''}" onclick={() => (settingsSection = 'media')}>
+						<Icon name="image" size={16} /><span>メディアライブラリ</span>
+					</button>
 					<button class="window-tab {settingsSection === 'data' ? 'active' : ''}" onclick={() => (settingsSection = 'data')}>
 						<Icon name="download" size={16} /><span>データ・移行</span>
 					</button>
@@ -6243,6 +6298,55 @@
 									</div>
 									{/if}
 							</div>
+					{:else if settingsSection === 'media'}
+						<div class="window-section">
+							<div class="settings-card">
+								<h2><Icon name="image" size={16} /> メディアライブラリ</h2>
+								<p class="muted small">
+									アップロードした画像・動画・音声の一覧です。ストレージ:
+									{mediaStorage === 's3'
+										? 'S3 互換オブジェクトストレージ'
+										: mediaStorage === 'local'
+											? 'ローカルディスク'
+											: '未設定'}。
+								</p>
+								{#if mediaLibraryNotice}<div class="banner info" style="margin-bottom: 10px">{mediaLibraryNotice}</div>{/if}
+								{#each ownMedia as item (item.id)}
+									<div class="admin-row">
+										<div class="admin-row-main">
+											{#if item.content_type.startsWith('image/')}
+												<img
+													src={item.url}
+													alt={item.filename || item.id}
+													style="width: 64px; height: 64px; object-fit: cover; border-radius: 8px; flex-shrink: 0" />
+											{:else if item.content_type.startsWith('video/')}
+												<video
+													src={item.url}
+													muted
+													style="width: 64px; height: 64px; object-fit: cover; border-radius: 8px; flex-shrink: 0"></video>
+											{:else if item.content_type.startsWith('audio/')}
+												<audio src={item.url} controls style="max-width: 180px"></audio>
+											{/if}
+											<div>
+												<strong>{item.filename || item.id}</strong>
+												<div class="muted small">
+													{item.content_type} · {formatMediaSize(item.size)}{item.width
+														? ` · ${item.width}×${item.height}`
+														: ''} · {timeAgo(item.created_at)}
+												</div>
+												<div class="muted small">
+													<a href={item.url} target="_blank" rel="noopener">{item.url}</a>
+												</div>
+											</div>
+										</div>
+										<button class="ghost sm" onclick={() => deleteOwnMedia(item)} disabled={mediaBusy}>削除</button>
+									</div>
+								{/each}
+								{#if ownMedia.length === 0}
+									<p class="muted small">まだアップロードしたメディアはありません。</p>
+								{/if}
+							</div>
+						</div>
 					{:else if settingsSection === 'data'}
 						<div class="window-section">
 							<div class="settings-card">
@@ -6454,6 +6558,15 @@
 											<div>
 												<strong>{relay.label || relay.url}</strong>
 												{#if !relay.enabled}<span class="vis-tag">無効</span>{/if}
+												{#if relay.protocol === 'activitypub' && relay.enabled}
+													{#if relay.accepted_at}
+														<span class="vis-tag" title={`承認日時: ${relay.accepted_at}`}>購読承認済み</span>
+													{:else if relay.follow_sent_at}
+														<span class="vis-tag" title={`送信日時: ${relay.follow_sent_at}`}>購読承認待ち</span>
+													{:else}
+														<span class="vis-tag">未購読</span>
+													{/if}
+												{/if}
 											</div>
 											<div class="muted small">{relay.url}</div>
 										</div>

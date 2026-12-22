@@ -102,6 +102,9 @@
 	let authBusy = $state(false);
 
 	let view = $state<'home' | 'notifications' | 'search' | 'feeds' | 'profile' | 'settings' | 'admin'>('home');
+	let settingsOpen = $state(false);
+	let adminOpen = $state(false);
+	let settingsSection = $state<'profile' | 'links' | 'security' | 'protocols'>('profile');
 	let scope = $state<'home' | 'local' | 'global'>('home');
 	let timelineViews = $state<TimelineViewInfo[]>([]);
 	let activeViewId = $state<string | null>(null);
@@ -1030,6 +1033,8 @@
 		lastDeliveries = [];
 		editingPostId = null;
 		replyingTo = null;
+		settingsOpen = false;
+		adminOpen = false;
 		timelineViews = [];
 		activeViewId = null;
 		viewFormOpen = false;
@@ -1075,7 +1080,7 @@
 			if (view === 'profile') await loadProfilePosts();
 			if (view === 'notifications') await loadNotifications();
 			if (view === 'feeds') await loadFeeds();
-			if (view === 'settings') await loadTokens();
+			if (settingsOpen) await loadTokens();
 		} catch (e) {
 			error = describeError(e);
 		}
@@ -1279,7 +1284,17 @@
 	}
 
 	async function switchView(target: 'home' | 'notifications' | 'search' | 'feeds' | 'profile' | 'settings' | 'admin') {
+		if (target === 'settings') {
+			await openSettings();
+			return;
+		}
+		if (target === 'admin') {
+			await openAdmin();
+			return;
+		}
 		view = target;
+		settingsOpen = false;
+		adminOpen = false;
 		error = '';
 		notice = '';
 		try {
@@ -1292,15 +1307,58 @@
 			} else if (target === 'profile') {
 				await loadProfilePosts();
 				me = await api.me();
-			} else if (target === 'settings') {
-				await Promise.all([loadTokens(), loadPasskeys()]);
-				me = await api.me();
-				syncProfileForm();
-			} else if (target === 'admin') {
-				await loadAdmin();
 			}
 		} catch (e) {
 			error = describeError(e);
+		}
+	}
+
+	async function openSettings(section?: 'profile' | 'links' | 'security' | 'protocols') {
+		if (section) settingsSection = section;
+		settingsOpen = true;
+		adminOpen = false;
+		error = '';
+		notice = '';
+		adminNotice = '';
+		try {
+			await Promise.all([loadTokens(), loadPasskeys()]);
+			me = await api.me();
+			syncProfileForm();
+		} catch (e) {
+			error = describeError(e);
+		}
+	}
+
+	async function openAdmin() {
+		if (!me || me.role !== 'admin') return;
+		adminOpen = true;
+		settingsOpen = false;
+		error = '';
+		notice = '';
+		adminNotice = '';
+		try {
+			await loadAdmin();
+		} catch (e) {
+			error = describeError(e);
+		}
+	}
+
+	function closeSettings() {
+		settingsOpen = false;
+	}
+
+	function closeAdmin() {
+		adminOpen = false;
+	}
+
+	function handleWindowKeydown(e: KeyboardEvent) {
+		if (e.key !== 'Escape') return;
+		if (viewFormOpen) {
+			viewFormOpen = false;
+		} else if (adminOpen) {
+			closeAdmin();
+		} else if (settingsOpen) {
+			closeSettings();
 		}
 	}
 
@@ -1911,6 +1969,8 @@
 	<title>KNOTIA — One Platform. Every Protocol.</title>
 </svelte:head>
 
+<svelte:window onkeydown={handleWindowKeydown} />
+
 {#snippet avatar(user: { display_name?: string; avatar_url?: string }, cls: string, proto?: string)}
 	{#if user.avatar_url}
 		<img class="avatar {cls} {proto ? 'proto-' + proto : ''}" src={user.avatar_url} alt="" loading="lazy" />
@@ -2239,11 +2299,11 @@
 				<button class="nav-item {view === 'profile' ? 'active' : ''}" onclick={() => switchView('profile')}>
 					<Icon name="user" /><span>プロフィール</span>
 				</button>
-				<button class="nav-item {view === 'settings' ? 'active' : ''}" onclick={() => switchView('settings')}>
+				<button class="nav-item {settingsOpen ? 'active' : ''}" onclick={() => openSettings()}>
 					<Icon name="settings" /><span>設定</span>
 				</button>
 				{#if me.role === 'admin'}
-					<button class="nav-item {view === 'admin' ? 'active' : ''}" onclick={() => switchView('admin')}>
+					<button class="nav-item {adminOpen ? 'active' : ''}" onclick={() => openAdmin()}>
 						<Icon name="shield" /><span>管理</span>
 					</button>
 				{/if}
@@ -2663,7 +2723,7 @@
 							<h2>{me.display_name}</h2>
 							<span>{me.handle}</span>
 						</div>
-						<button class="ghost sm" onclick={() => switchView('settings')}>プロフィールを編集</button>
+						<button class="ghost sm" onclick={() => openSettings('profile')}>プロフィールを編集</button>
 						{#if me.bio}<p class="bio">{me.bio}</p>{/if}
 						<div class="profile-stats">
 							<div><strong>{me.stats?.posts ?? 0}</strong><span>投稿</span></div>
@@ -2684,295 +2744,445 @@
 						<p class="empty">まだ投稿がありません。</p>
 					{/if}
 				</section>
-			{:else if view === 'settings'}
-				<section class="list-page settings-page">
-					<div class="settings-card">
-						<h2>プロフィール</h2>
-						{#if profileNotice}<div class="banner info" style="margin-bottom: 10px">{profileNotice}</div>{/if}
-						<div class="profile-edit-avatar">
-							{@render avatar({ display_name: profileDisplayName || me.display_name, avatar_url: profileAvatarUrl }, 'lg')}
-							<label class="ghost sm media-add">
-								<input
-									type="file"
-									accept="image/png,image/jpeg,image/gif,image/webp"
-									onchange={onAvatarFile}
-									disabled={profileUploading} />
-								{profileUploading ? 'アップロード中…' : '画像をアップロード'}
-							</label>
-							{#if profileAvatarUrl}
-								<button class="ghost sm" onclick={() => (profileAvatarUrl = '')} disabled={profileUploading}>削除</button>
-							{/if}
-						</div>
-						<label class="field">
-							表示名
-							<input bind:value={profileDisplayName} maxlength="80" placeholder={me.username} />
-						</label>
-						<label class="field">
-							自己紹介
-							<textarea bind:value={profileBio} rows="3" maxlength="500" placeholder="自己紹介（500文字まで）"></textarea>
-						</label>
-						<div class="composer-row">
-							<span class="muted small">{me.handle} · {me.role === 'admin' ? '管理者' : 'ユーザー'}</span>
-							<div class="spacer"></div>
-							<button class="primary sm" onclick={saveProfile} disabled={profileSaving || profileUploading}>
-								{profileSaving ? '保存中…' : 'プロフィールを保存'}
-							</button>
-						</div>
-					</div>
+			{/if}
+			</main>
 
-					<div class="settings-card">
-						<h2>リンク済み Identity</h2>
-						{#each me.linked_identities as li (li.id)}
-							<div class="identity-row">
-								<span class="proto">{protocolLabel(li.protocol)}</span>
-								<span class="ident" title={displayHandle(li.display_handle, li.identifier)}>
-									{displayHandle(li.display_handle, li.identifier)}
-								</span>
+		<aside class="rightbar">
+			<section class="card profile-mini">
+				<div class="profile-cover small"></div>
+				<div class="profile-mini-body">
+					{@render avatar(me, 'lg')}
+					<strong>{me.display_name}</strong>
+					<span class="muted small">{me.handle}</span>
+					<div class="profile-stats compact">
+						<div><strong>{me.stats?.posts ?? 0}</strong><span>投稿</span></div>
+						<div><strong>{me.stats?.following ?? 0}</strong><span>フォロー中</span></div>
+						<div><strong>{me.stats?.followers ?? 0}</strong><span>フォロワー</span></div>
+					</div>
+					<button class="ghost sm full" onclick={() => switchView('profile')}>プロフィール</button>
+				</div>
+			</section>
+
+			<section class="card clock-card">
+				<div class="clock-time">{clockText || '--:--'}</div>
+				<div class="muted small">{dateText}</div>
+			</section>
+
+			<section class="card notif-card">
+				<div class="card-title">
+					<span><Icon name="bell" size={15} /> 通知</span>
+					{#if unreadCount > 0}<span class="dot"></span>{/if}
+				</div>
+				{#each displayedNotifications as n (n.id)}
+					<div class="notif-mini {n.read ? '' : 'unread'}">
+						{@render avatar(n.actor, 'xs', n.actor.protocol)}
+						<div class="notif-body">
+							<div class="small">
+								<strong>{n.actor.display_name || n.actor.handle || n.actor.id}</strong>
+								<span class="muted">{n.summary || n.type}</span>
 							</div>
-						{/each}
-						{#if me.linked_identities.length === 0}
-							<p class="muted small">連携済みの外部アイデンティティはありません。</p>
-						{/if}
+							<div class="muted tiny">{timeAgo(n.created_at)}</div>
+						</div>
 					</div>
+				{/each}
+				{#if notifications.length === 0}
+					<p class="muted small">通知はまだありません。</p>
+				{/if}
+				<button class="ghost sm full" onclick={() => switchView('notifications')}>通知をすべて見る</button>
+			</section>
 
-					<div class="settings-card">
-						<h2><Icon name="key" size={16} /> Nostr 署名鍵（クライアント保持）</h2>
-						<p class="muted small">
-							秘密鍵（nsec）はサーバーに送信されず、このブラウザー（localStorage）または NIP-07
-							拡張機能の中だけで使われます。
-						</p>
-						{#if nip07Available}
-							<p class="small">
-								<span class="vis-tag">NIP-07</span>
-								{nostrPubkey ? nip19.npubEncode(nostrPubkey) : '拡張機能の鍵を使用します'}
-							</p>
-						{:else if nostrSecretHex}
-							<p class="small">ブラウザー保存鍵: <code>{nip19.npubEncode(nostrPubkey)}</code></p>
-						{/if}
-						{#if nostrBackup}
-							<div class="token-reveal">
-								<p>生成した nsec（この画面でのみ表示されます）:</p>
-								<code>{nostrBackup}</code>
-							</div>
-						{/if}
-						<div class="token-form">
-							<input
-								type="password"
-								bind:value={nostrNsecInput}
-								placeholder="nsec1… または 64桁 hex"
-								autocomplete="off" />
-							<button
-								class="ghost sm"
-								disabled={nostrBusy}
-								onclick={() => {
-									if (saveLocalNostrKey(nostrNsecInput)) {
-										nostrStatus = '鍵を読み込みました（このブラウザー内のみ）';
-										error = '';
-									} else {
-										error = 'nsec（または64桁hex）を正しく入力してください。';
-									}
-								}}>
-								読み込み
-							</button>
-						</div>
-						<div class="composer-row">
-							<button class="ghost sm" onclick={generateNostrKey} disabled={nostrBusy}>新しい鍵を生成</button>
-							{#if nostrSecretHex}
-								<button class="ghost sm" onclick={clearLocalNostrKey} disabled={nostrBusy}>鍵を削除</button>
-							{/if}
-							<span class="spacer"></span>
-							<button
-								class="primary sm"
-								onclick={linkNostrIdentity}
-								disabled={nostrBusy || (!nostrPubkey && !nostrNsecInput.trim())}>
-								Nostr Identity をリンク
-							</button>
-						</div>
-						<div class="token-form" style="margin-top: 10px">
-							<input bind:value={bunkerInput} placeholder="bunker://… または user@domain（NIP-46）" autocomplete="off" />
-							<button class="ghost sm" onclick={() => connectNip46(bunkerInput)} disabled={nip46Busy}>
-								{nip46Busy ? '接続中…' : '接続'}
-							</button>
-							{#if nip46Connected}
-								<button class="ghost sm" onclick={disconnectNip46} disabled={nip46Busy}>切断</button>
-							{/if}
-						</div>
-						{#if nip46Connected}
-							<p class="small"><span class="vis-tag">NIP-46</span> リモートサイナーに接続中: <code>{nip19.npubEncode(nostrPubkey)}</code></p>
-						{/if}
-						{#if nostrStatus}<p class="muted small">{nostrStatus}</p>{/if}
-						{#if linkedNostr}
-							<p class="small">
-								リンク済み: <strong>{linkedNostr.display_handle || linkedNostr.identifier}</strong>
-							</p>
-						{/if}
-						<p class="muted small">
-							公開（public）投稿を作成すると、リンク済みの Nostr 鍵で kind 1
-							イベントに署名してリレーへも配信します。
-						</p>
-					</div>
+			<section class="card trends-card">
+				<div class="card-title"><span><Icon name="hash" size={15} /> トレンド</span></div>
+				{#each trends as t (t.name)}
+					<button class="trend-row" onclick={() => searchTag(t.name)}>
+						<span>{t.name}</span>
+						<span class="muted small">{t.count}</span>
+					</button>
+				{/each}
+				{#if trends.length === 0}
+					<p class="muted small">現在トレンドはありません。</p>
+				{/if}
+			</section>
 
-					<div class="settings-card">
-						<h2><Icon name="lock" size={16} /> パスキー（WebAuthn）</h2>
-						{#if !passkeysEnabled}
-							<p class="muted small">
-								サーバーでパスキーが有効化されていません（`KNOTIA_RPID` / `KNOTIA_RP_ORIGINS` を確認）。
-							</p>
-						{:else}
-							<p class="muted small">
-								Face ID / Touch ID / Windows Hello / セキュリティキーでログインできます。パスワードと併用可能です。
-							</p>
-							{#each passkeys as pk (pk.id)}
-								<div class="admin-row">
-									<div class="admin-row-main">
-										<div><strong>{pk.name || 'Passkey'}</strong></div>
-										<div class="muted small">登録: {timeAgo(pk.created_at)}</div>
+			<div class="right-footer">
+				KNOTIA v0.8 · AGPL-3.0<br />
+				<button class="link-btn" onclick={() => switchView('settings')}>設定</button> ·
+				<a class="link-btn" href="/feed.xml">RSS</a> ·
+				<a class="link-btn" href="/atom.xml">Atom</a><br />
+				<span>{apiBaseLabel()}</span>
+			</div>
+		</aside>
+	</div>
+	{#if settingsOpen}
+		<div
+			class="window-backdrop"
+			role="presentation"
+			onclick={(e) => {
+				if (e.target === e.currentTarget) closeSettings();
+			}}>
+		<div class="app-window" role="dialog" aria-modal="true" aria-label="設定">
+			<header class="window-head">
+				<div class="window-head-title">
+					<span class="window-kicker">KNOTIA</span>
+					<h2>設定</h2>
+				</div>
+				<div class="window-head-actions">
+					<button class="icon-btn" onclick={closeSettings} aria-label="閉じる" title="閉じる">
+						<Icon name="close" size={18} />
+					</button>
+				</div>
+			</header>
+			<div class="window-body">
+				<nav class="window-side" aria-label="設定メニュー">
+					<div class="window-side-label">アカウント</div>
+					<button class="window-tab {settingsSection === 'profile' ? 'active' : ''}" onclick={() => (settingsSection = 'profile')}>
+						<Icon name="user" size={16} /><span>プロフィール</span>
+					</button>
+					<button class="window-tab {settingsSection === 'links' ? 'active' : ''}" onclick={() => (settingsSection = 'links')}>
+						<Icon name="key" size={16} /><span>連携・Identity</span>
+					</button>
+					<div class="window-side-label">セキュリティ</div>
+					<button class="window-tab {settingsSection === 'security' ? 'active' : ''}" onclick={() => (settingsSection = 'security')}>
+						<Icon name="lock" size={16} /><span>認証・API</span>
+					</button>
+					<div class="window-side-label">連合</div>
+					<button class="window-tab {settingsSection === 'protocols' ? 'active' : ''}" onclick={() => (settingsSection = 'protocols')}>
+						<Icon name="globe" size={16} /><span>プロトコル・配信</span>
+					</button>
+				</nav>
+				<div class="window-content">
+					{#if error}<div class="banner error" role="alert">{error}</div>{/if}
+					{#if notice}<div class="banner info">{notice}</div>{/if}
+					{#if settingsSection === 'profile'}
+						<div class="window-section">
+								<div class="settings-card">
+									<h2>プロフィール</h2>
+									{#if profileNotice}<div class="banner info" style="margin-bottom: 10px">{profileNotice}</div>{/if}
+									<div class="profile-edit-avatar">
+										{@render avatar({ display_name: profileDisplayName || me.display_name, avatar_url: profileAvatarUrl }, 'lg')}
+										<label class="ghost sm media-add">
+											<input
+												type="file"
+												accept="image/png,image/jpeg,image/gif,image/webp"
+												onchange={onAvatarFile}
+												disabled={profileUploading} />
+											{profileUploading ? 'アップロード中…' : '画像をアップロード'}
+										</label>
+										{#if profileAvatarUrl}
+											<button class="ghost sm" onclick={() => (profileAvatarUrl = '')} disabled={profileUploading}>削除</button>
+										{/if}
 									</div>
-									<button class="ghost sm" onclick={() => removePasskey(pk.id)} disabled={passkeyBusy}>削除</button>
+									<label class="field">
+										表示名
+										<input bind:value={profileDisplayName} maxlength="80" placeholder={me.username} />
+									</label>
+									<label class="field">
+										自己紹介
+										<textarea bind:value={profileBio} rows="3" maxlength="500" placeholder="自己紹介（500文字まで）"></textarea>
+									</label>
+									<div class="composer-row">
+										<span class="muted small">{me.handle} · {me.role === 'admin' ? '管理者' : 'ユーザー'}</span>
+										<div class="spacer"></div>
+										<button class="primary sm" onclick={saveProfile} disabled={profileSaving || profileUploading}>
+											{profileSaving ? '保存中…' : 'プロフィールを保存'}
+										</button>
+									</div>
 								</div>
-							{/each}
-							{#if passkeys.length === 0}
-								<p class="muted small">登録済みのパスキーはありません。</p>
-							{/if}
-							<button class="primary sm" onclick={addPasskey} disabled={passkeyBusy} style="margin-top: 10px">
-								パスキーを追加
-							</button>
-						{/if}
-					</div>
-
-					<div class="settings-card">
-						<h2><Icon name="globe" size={16} /> AT Protocol（Bluesky）</h2>
-						<p class="muted small">
-							ハンドルまたは DID を公開情報（DNS / DID ドキュメント）で双方向検証してリンクします。
-							PDS への書き込みには Bluesky の「アプリパスワード」でセッションを作成してください。
-							トークンはサーバーメモリ内のみに保持され、再起動で消えます（パスワードは保存されません）。
-						</p>
-						{#if linkedAtproto}
-							<p class="small">
-								リンク済み: <strong>{linkedAtproto.display_handle || linkedAtproto.identifier}</strong>
-							</p>
-						{/if}
-						<div class="token-form">
-							<input
-								bind:value={atprotoIdentifier}
-								placeholder="alice.bsky.social または did:plc:…"
-								autocomplete="off" />
-							<button class="primary sm" onclick={linkAtprotoIdentity} disabled={atprotoBusy}>Identity をリンク</button>
 						</div>
-						<div class="token-form">
-							<input
-								type="password"
-								bind:value={atprotoPassword}
-								placeholder="アプリパスワード（xxxx-xxxx-xxxx-xxxx）"
-								autocomplete="off" />
-							<button class="ghost sm" onclick={createAtprotoSession} disabled={atprotoBusy}>PDS セッション作成</button>
-						</div>
-						{#if atprotoStatus}<p class="muted small">{atprotoStatus}</p>{/if}
-						<p class="muted small">
-							セッション作成後は、公開（public）投稿が Bluesky にもクロスポストされ、Bluesky
-							投稿への返信・いいね・リポストも行えます。
-						</p>
-					</div>
-
-					<div class="settings-card">
-						<h2><Icon name="key" size={16} /> API トークン</h2>
-						<div class="token-form">
-							<input bind:value={tokenName} placeholder="トークン名（例: cli）" />
-							<button class="primary sm" onclick={createToken} disabled={busy}>作成</button>
-						</div>
-						{#if newToken}
-							<div class="token-reveal">
-								<p>このトークンは一度だけ表示されます。安全な場所に保管してください。</p>
-								<code>{newToken}</code>
-							</div>
-						{/if}
-						{#each tokens as t (t.id)}
-							<div class="identity-row">
-								<span>{t.name} <span class="muted small">{t.prefix}…</span></span>
-								<button class="ghost sm" onclick={() => revokeToken(t.id)} disabled={busy}>失効</button>
-							</div>
-						{/each}
-						{#if tokens.length === 0}
-							<p class="muted small">API トークンはありません。</p>
-						{/if}
-					</div>
-
-					<div class="settings-card">
-						<h2><Icon name="globe" size={16} /> 対応プロトコル</h2>
-						<table class="cap-table">
-							<thead>
-								<tr>
-									<th>機能</th>
-									{#each capabilities as cap (cap.protocol)}
-										<th>{cap.display_name}</th>
-									{/each}
-								</tr>
-							</thead>
-							<tbody>
-								{#each CAP_ROWS as row (row.key)}
-									<tr>
-										<td>{row.label}</td>
-										{#each capabilities as cap (cap.protocol)}
-											<td
-												class={capabilityClass(cap.supports[row.key] ?? 'unsupported')}
-												title={cap.notes?.[row.key] ?? ''}>
-												{capabilitySymbol(cap.supports[row.key] ?? 'unsupported')}
-											</td>
-										{/each}
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-						<div class="visibilities">
-							{#each capabilities as cap (cap.protocol)}
-								<div>
-									<span class="muted small">{cap.display_name}:</span>
-									<span class="vis-row">
-										{#each cap.visibilities as v}
-											<span class="vis-tag">{v}</span>
-										{/each}
-									</span>
-								</div>
-							{/each}
-						</div>
-					</div>
-
-					{#if lastDeliveries.length > 0}
-						<div class="settings-card">
-							<h2>最近の配信</h2>
-							<div class="delivery-log">
-								{#each lastDeliveries as d (d.id)}
-									<div class="log-item {d.status}">
-										<div>
-											<strong>{protocolLabel(d.protocol)}</strong>
-											<span class="muted"> · {d.capability} · {statusLabel(d.status)}</span>
-											{#if d.lossy}<span class="muted"> · lossy</span>{/if}
+					{:else if settingsSection === 'links'}
+						<div class="window-section">
+								<div class="settings-card">
+									<h2>リンク済み Identity</h2>
+									{#each me.linked_identities as li (li.id)}
+										<div class="identity-row">
+											<span class="proto">{protocolLabel(li.protocol)}</span>
+											<span class="ident" title={displayHandle(li.display_handle, li.identifier)}>
+												{displayHandle(li.display_handle, li.identifier)}
+											</span>
 										</div>
-										{#if d.reason}<div class="muted small">{d.reason}</div>{/if}
+									{/each}
+									{#if me.linked_identities.length === 0}
+										<p class="muted small">連携済みの外部アイデンティティはありません。</p>
+									{/if}
+								</div>
+								<div class="settings-card">
+									<h2><Icon name="key" size={16} /> Nostr 署名鍵（クライアント保持）</h2>
+									<p class="muted small">
+										秘密鍵（nsec）はサーバーに送信されず、このブラウザー（localStorage）または NIP-07
+										拡張機能の中だけで使われます。
+									</p>
+									{#if nip07Available}
+										<p class="small">
+											<span class="vis-tag">NIP-07</span>
+											{nostrPubkey ? nip19.npubEncode(nostrPubkey) : '拡張機能の鍵を使用します'}
+										</p>
+									{:else if nostrSecretHex}
+										<p class="small">ブラウザー保存鍵: <code>{nip19.npubEncode(nostrPubkey)}</code></p>
+									{/if}
+									{#if nostrBackup}
+										<div class="token-reveal">
+											<p>生成した nsec（この画面でのみ表示されます）:</p>
+											<code>{nostrBackup}</code>
+										</div>
+									{/if}
+									<div class="token-form">
+										<input
+											type="password"
+											bind:value={nostrNsecInput}
+											placeholder="nsec1… または 64桁 hex"
+											autocomplete="off" />
+										<button
+											class="ghost sm"
+											disabled={nostrBusy}
+											onclick={() => {
+												if (saveLocalNostrKey(nostrNsecInput)) {
+													nostrStatus = '鍵を読み込みました（このブラウザー内のみ）';
+													error = '';
+												} else {
+													error = 'nsec（または64桁hex）を正しく入力してください。';
+												}
+											}}>
+											読み込み
+										</button>
 									</div>
-								{/each}
-							</div>
+									<div class="composer-row">
+										<button class="ghost sm" onclick={generateNostrKey} disabled={nostrBusy}>新しい鍵を生成</button>
+										{#if nostrSecretHex}
+											<button class="ghost sm" onclick={clearLocalNostrKey} disabled={nostrBusy}>鍵を削除</button>
+										{/if}
+										<span class="spacer"></span>
+										<button
+											class="primary sm"
+											onclick={linkNostrIdentity}
+											disabled={nostrBusy || (!nostrPubkey && !nostrNsecInput.trim())}>
+											Nostr Identity をリンク
+										</button>
+									</div>
+									<div class="token-form" style="margin-top: 10px">
+										<input bind:value={bunkerInput} placeholder="bunker://… または user@domain（NIP-46）" autocomplete="off" />
+										<button class="ghost sm" onclick={() => connectNip46(bunkerInput)} disabled={nip46Busy}>
+											{nip46Busy ? '接続中…' : '接続'}
+										</button>
+										{#if nip46Connected}
+											<button class="ghost sm" onclick={disconnectNip46} disabled={nip46Busy}>切断</button>
+										{/if}
+									</div>
+									{#if nip46Connected}
+										<p class="small"><span class="vis-tag">NIP-46</span> リモートサイナーに接続中: <code>{nip19.npubEncode(nostrPubkey)}</code></p>
+									{/if}
+									{#if nostrStatus}<p class="muted small">{nostrStatus}</p>{/if}
+									{#if linkedNostr}
+										<p class="small">
+											リンク済み: <strong>{linkedNostr.display_handle || linkedNostr.identifier}</strong>
+										</p>
+									{/if}
+									<p class="muted small">
+										公開（public）投稿を作成すると、リンク済みの Nostr 鍵で kind 1
+										イベントに署名してリレーへも配信します。
+									</p>
+								</div>
+								<div class="settings-card">
+									<h2><Icon name="globe" size={16} /> AT Protocol（Bluesky）</h2>
+									<p class="muted small">
+										ハンドルまたは DID を公開情報（DNS / DID ドキュメント）で双方向検証してリンクします。
+										PDS への書き込みには Bluesky の「アプリパスワード」でセッションを作成してください。
+										トークンはサーバーメモリ内のみに保持され、再起動で消えます（パスワードは保存されません）。
+									</p>
+									{#if linkedAtproto}
+										<p class="small">
+											リンク済み: <strong>{linkedAtproto.display_handle || linkedAtproto.identifier}</strong>
+										</p>
+									{/if}
+									<div class="token-form">
+										<input
+											bind:value={atprotoIdentifier}
+											placeholder="alice.bsky.social または did:plc:…"
+											autocomplete="off" />
+										<button class="primary sm" onclick={linkAtprotoIdentity} disabled={atprotoBusy}>Identity をリンク</button>
+									</div>
+									<div class="token-form">
+										<input
+											type="password"
+											bind:value={atprotoPassword}
+											placeholder="アプリパスワード（xxxx-xxxx-xxxx-xxxx）"
+											autocomplete="off" />
+										<button class="ghost sm" onclick={createAtprotoSession} disabled={atprotoBusy}>PDS セッション作成</button>
+									</div>
+									{#if atprotoStatus}<p class="muted small">{atprotoStatus}</p>{/if}
+									<p class="muted small">
+										セッション作成後は、公開（public）投稿が Bluesky にもクロスポストされ、Bluesky
+										投稿への返信・いいね・リポストも行えます。
+									</p>
+								</div>
 						</div>
-						{/if}
-					</section>
-			{:else if view === 'admin'}
-				<section class="list-page settings-page admin-page">
-					<div class="admin-layout">
-						<nav class="admin-side" aria-label="管理メニュー">
-							<div class="admin-side-title">管理コンソール</div>
-							<button class="admin-tab {adminTab === 'overview' ? 'active' : ''}" aria-current={adminTab === 'overview' ? 'page' : undefined} onclick={() => (adminTab = 'overview')}>概要</button>
-							<button class="admin-tab {adminTab === 'users' ? 'active' : ''}" aria-current={adminTab === 'users' ? 'page' : undefined} onclick={() => (adminTab = 'users')}>ユーザー</button>
-							<button class="admin-tab {adminTab === 'federation' ? 'active' : ''}" aria-current={adminTab === 'federation' ? 'page' : undefined} onclick={() => (adminTab = 'federation')}>連合ポリシー</button>
-							<button class="admin-tab {adminTab === 'relays' ? 'active' : ''}" aria-current={adminTab === 'relays' ? 'page' : undefined} onclick={() => (adminTab = 'relays')}>リレー</button>
-							<button class="admin-tab {adminTab === 'deliveries' ? 'active' : ''}" aria-current={adminTab === 'deliveries' ? 'page' : undefined} onclick={() => (adminTab = 'deliveries')}>配信ログ</button>
-							<button class="admin-tab {adminTab === 'reports' ? 'active' : ''}" aria-current={adminTab === 'reports' ? 'page' : undefined} onclick={() => (adminTab = 'reports')}>通報</button>
-							<button class="admin-tab {adminTab === 'audit' ? 'active' : ''}" aria-current={adminTab === 'audit' ? 'page' : undefined} onclick={() => (adminTab = 'audit')}>監査ログ</button>
-							<div class="admin-side-divider"></div>
-							<button class="ghost sm admin-refresh" onclick={() => loadAdmin()} disabled={adminBusy}>更新</button>
-						</nav>
-						<div class="admin-main">
-							{#if adminNotice}<div class="banner info" style="margin: 0">{adminNotice}</div>{/if}
+					{:else if settingsSection === 'security'}
+						<div class="window-section">
+								<div class="settings-card">
+									<h2><Icon name="lock" size={16} /> パスキー（WebAuthn）</h2>
+									{#if !passkeysEnabled}
+										<p class="muted small">
+											サーバーでパスキーが有効化されていません（`KNOTIA_RPID` / `KNOTIA_RP_ORIGINS` を確認）。
+										</p>
+									{:else}
+										<p class="muted small">
+											Face ID / Touch ID / Windows Hello / セキュリティキーでログインできます。パスワードと併用可能です。
+										</p>
+										{#each passkeys as pk (pk.id)}
+											<div class="admin-row">
+												<div class="admin-row-main">
+													<div><strong>{pk.name || 'Passkey'}</strong></div>
+													<div class="muted small">登録: {timeAgo(pk.created_at)}</div>
+												</div>
+												<button class="ghost sm" onclick={() => removePasskey(pk.id)} disabled={passkeyBusy}>削除</button>
+											</div>
+										{/each}
+										{#if passkeys.length === 0}
+											<p class="muted small">登録済みのパスキーはありません。</p>
+										{/if}
+										<button class="primary sm" onclick={addPasskey} disabled={passkeyBusy} style="margin-top: 10px">
+											パスキーを追加
+										</button>
+									{/if}
+								</div>
+								<div class="settings-card">
+									<h2><Icon name="key" size={16} /> API トークン</h2>
+									<div class="token-form">
+										<input bind:value={tokenName} placeholder="トークン名（例: cli）" />
+										<button class="primary sm" onclick={createToken} disabled={busy}>作成</button>
+									</div>
+									{#if newToken}
+										<div class="token-reveal">
+											<p>このトークンは一度だけ表示されます。安全な場所に保管してください。</p>
+											<code>{newToken}</code>
+										</div>
+									{/if}
+									{#each tokens as t (t.id)}
+										<div class="identity-row">
+											<span>{t.name} <span class="muted small">{t.prefix}…</span></span>
+											<button class="ghost sm" onclick={() => revokeToken(t.id)} disabled={busy}>失効</button>
+										</div>
+									{/each}
+									{#if tokens.length === 0}
+										<p class="muted small">API トークンはありません。</p>
+									{/if}
+								</div>
+						</div>
+					{:else if settingsSection === 'protocols'}
+						<div class="window-section">
+								<div class="settings-card">
+									<h2><Icon name="globe" size={16} /> 対応プロトコル</h2>
+									<table class="cap-table">
+										<thead>
+											<tr>
+												<th>機能</th>
+												{#each capabilities as cap (cap.protocol)}
+													<th>{cap.display_name}</th>
+												{/each}
+											</tr>
+										</thead>
+										<tbody>
+											{#each CAP_ROWS as row (row.key)}
+												<tr>
+													<td>{row.label}</td>
+													{#each capabilities as cap (cap.protocol)}
+														<td
+															class={capabilityClass(cap.supports[row.key] ?? 'unsupported')}
+															title={cap.notes?.[row.key] ?? ''}>
+															{capabilitySymbol(cap.supports[row.key] ?? 'unsupported')}
+														</td>
+													{/each}
+												</tr>
+											{/each}
+										</tbody>
+									</table>
+									<div class="visibilities">
+										{#each capabilities as cap (cap.protocol)}
+											<div>
+												<span class="muted small">{cap.display_name}:</span>
+												<span class="vis-row">
+													{#each cap.visibilities as v}
+														<span class="vis-tag">{v}</span>
+													{/each}
+												</span>
+											</div>
+										{/each}
+									</div>
+								</div>
+								{#if lastDeliveries.length > 0}
+									<div class="settings-card">
+										<h2>最近の配信</h2>
+										<div class="delivery-log">
+											{#each lastDeliveries as d (d.id)}
+												<div class="log-item {d.status}">
+													<div>
+														<strong>{protocolLabel(d.protocol)}</strong>
+														<span class="muted"> · {d.capability} · {statusLabel(d.status)}</span>
+														{#if d.lossy}<span class="muted"> · lossy</span>{/if}
+													</div>
+													{#if d.reason}<div class="muted small">{d.reason}</div>{/if}
+												</div>
+											{/each}
+										</div>
+									</div>
+									{/if}
+						</div>
+					{/if}
+				</div>
+			</div>
+		</div>
+	</div>
+	{/if}
 
+	{#if adminOpen && me.role === 'admin'}
+		<div
+			class="window-backdrop"
+			role="presentation"
+			onclick={(e) => {
+				if (e.target === e.currentTarget) closeAdmin();
+			}}>
+		<div class="app-window" role="dialog" aria-modal="true" aria-label="管理コンソール">
+			<header class="window-head">
+				<div class="window-head-title">
+					<span class="window-kicker">KNOTIA</span>
+					<h2>管理コンソール</h2>
+				</div>
+				<div class="window-head-actions">
+					{#if adminOverview}<span class="window-instance muted small">{adminOverview.instance}</span>{/if}
+					<button class="ghost sm" onclick={() => loadAdmin()} disabled={adminBusy}>更新</button>
+					<button class="icon-btn" onclick={closeAdmin} aria-label="閉じる" title="閉じる">
+						<Icon name="close" size={18} />
+					</button>
+				</div>
+			</header>
+			<div class="window-body">
+				<nav class="window-side" aria-label="管理メニュー">
+					<div class="window-side-label">インスタンス</div>
+					<button class="window-tab {adminTab === 'overview' ? 'active' : ''}" aria-current={adminTab === 'overview' ? 'page' : undefined} onclick={() => (adminTab = 'overview')}>
+						<Icon name="shield" size={16} /><span>概要</span>
+					</button>
+					<button class="window-tab {adminTab === 'users' ? 'active' : ''}" aria-current={adminTab === 'users' ? 'page' : undefined} onclick={() => (adminTab = 'users')}>
+						<Icon name="users" size={16} /><span>ユーザー</span>
+					</button>
+					<button class="window-tab {adminTab === 'federation' ? 'active' : ''}" aria-current={adminTab === 'federation' ? 'page' : undefined} onclick={() => (adminTab = 'federation')}>
+						<Icon name="globe" size={16} /><span>連合ポリシー</span>
+					</button>
+					<button class="window-tab {adminTab === 'relays' ? 'active' : ''}" aria-current={adminTab === 'relays' ? 'page' : undefined} onclick={() => (adminTab = 'relays')}>
+						<Icon name="refresh" size={16} /><span>リレー</span>
+					</button>
+					<div class="window-side-label">モデレーション</div>
+					<button class="window-tab {adminTab === 'deliveries' ? 'active' : ''}" aria-current={adminTab === 'deliveries' ? 'page' : undefined} onclick={() => (adminTab = 'deliveries')}>
+						<Icon name="reply" size={16} /><span>配信ログ</span>
+					</button>
+					<button class="window-tab {adminTab === 'reports' ? 'active' : ''}" aria-current={adminTab === 'reports' ? 'page' : undefined} onclick={() => (adminTab = 'reports')}>
+						<Icon name="flag" size={16} /><span>通報</span>
+					</button>
+					<button class="window-tab {adminTab === 'audit' ? 'active' : ''}" aria-current={adminTab === 'audit' ? 'page' : undefined} onclick={() => (adminTab = 'audit')}>
+						<Icon name="lock" size={16} /><span>監査ログ</span>
+					</button>
+				</nav>
+				<div class="window-content admin-main">
+					{#if error}<div class="banner error" role="alert">{error}</div>{/if}
+					{#if adminNotice}<div class="banner info" style="margin: 0">{adminNotice}</div>{/if}
 					{#if adminTab === 'overview'}
 						{#if adminOverview}
 							<div class="stat-grid">
@@ -3204,76 +3414,10 @@
 							</div>
 						</div>
 					{/if}
-						</div>
-					</div>
-				</section>
-			{/if}
-			</main>
-
-		<aside class="rightbar">
-			<section class="card profile-mini">
-				<div class="profile-cover small"></div>
-				<div class="profile-mini-body">
-					{@render avatar(me, 'lg')}
-					<strong>{me.display_name}</strong>
-					<span class="muted small">{me.handle}</span>
-					<div class="profile-stats compact">
-						<div><strong>{me.stats?.posts ?? 0}</strong><span>投稿</span></div>
-						<div><strong>{me.stats?.following ?? 0}</strong><span>フォロー中</span></div>
-						<div><strong>{me.stats?.followers ?? 0}</strong><span>フォロワー</span></div>
-					</div>
-					<button class="ghost sm full" onclick={() => switchView('profile')}>プロフィール</button>
 				</div>
-			</section>
-
-			<section class="card clock-card">
-				<div class="clock-time">{clockText || '--:--'}</div>
-				<div class="muted small">{dateText}</div>
-			</section>
-
-			<section class="card notif-card">
-				<div class="card-title">
-					<span><Icon name="bell" size={15} /> 通知</span>
-					{#if unreadCount > 0}<span class="dot"></span>{/if}
-				</div>
-				{#each displayedNotifications as n (n.id)}
-					<div class="notif-mini {n.read ? '' : 'unread'}">
-						{@render avatar(n.actor, 'xs', n.actor.protocol)}
-						<div class="notif-body">
-							<div class="small">
-								<strong>{n.actor.display_name || n.actor.handle || n.actor.id}</strong>
-								<span class="muted">{n.summary || n.type}</span>
-							</div>
-							<div class="muted tiny">{timeAgo(n.created_at)}</div>
-						</div>
-					</div>
-				{/each}
-				{#if notifications.length === 0}
-					<p class="muted small">通知はまだありません。</p>
-				{/if}
-				<button class="ghost sm full" onclick={() => switchView('notifications')}>通知をすべて見る</button>
-			</section>
-
-			<section class="card trends-card">
-				<div class="card-title"><span><Icon name="hash" size={15} /> トレンド</span></div>
-				{#each trends as t (t.name)}
-					<button class="trend-row" onclick={() => searchTag(t.name)}>
-						<span>{t.name}</span>
-						<span class="muted small">{t.count}</span>
-					</button>
-				{/each}
-				{#if trends.length === 0}
-					<p class="muted small">現在トレンドはありません。</p>
-				{/if}
-			</section>
-
-			<div class="right-footer">
-				KNOTIA v0.8 · AGPL-3.0<br />
-				<button class="link-btn" onclick={() => switchView('settings')}>設定</button> ·
-				<a class="link-btn" href="/feed.xml">RSS</a> ·
-				<a class="link-btn" href="/atom.xml">Atom</a><br />
-				<span>{apiBaseLabel()}</span>
 			</div>
-		</aside>
+		</div>
 	</div>
+	{/if}
+
 {/if}

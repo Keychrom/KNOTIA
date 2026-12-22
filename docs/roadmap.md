@@ -193,13 +193,21 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Account export/import archive (`format: knotia-account-export`, v1): `GET /api/v1/accounts/me/export` and `POST /api/v1/accounts/me/import`; restores profile, native posts (original timestamps, visibility, tags, attachments, polls with votes reset; no federation delivery), feeds, timeline views and following; skips duplicates; never includes or overwrites credentials, tokens, passkeys or identity proofs; Settings → データ・移行 UI
 - [x] Specs (`core/objects.md` §1.4, `core/timeline-views.md`, `core/account-export.md`, `interoperability/rss-atom.md`) and release notes `server/release/releases/0.8.2.json`
 
-## v0.8.3 — Major update: bookmarks, mutes/blocks, podcast enclosures (current)
+## v0.8.3 — Major update: bookmarks, mutes/blocks, podcast enclosures
 
 - [x] Bookmarks: `POST/DELETE /api/v1/posts/{id}/bookmark`, `GET /api/v1/bookmarks`, per-viewer `bookmarked` flag in `postView`; persisted; Web UI bookmark button and ブックマーク view
 - [x] Mutes: local account and keyword mutes (`GET/POST/DELETE /api/v1/mutes`), keyword 1–100 chars / max 100 per account, duplicates idempotent; hides muted actors and keyword matches from timeline, search, trends, feed items, account posts, notifications and bookmarks; Web UI buttons + Settings → 安全 → ミュート・ブロック
 - [x] Blocks: bidirectional content hiding and interaction refusal (`403 blocked` for follow, reply, like/react/repost, poll vote, bookmark, direct post view), `GET/POST/DELETE /api/v1/blocks`; persisted; Settings management UI
 - [x] Feed enclosures / podcasts: RSS `<enclosure>`, Media RSS `<media:content>`, Atom `<link rel="enclosure">` mapped to up to 4 attachments (image/audio/video, media type inferred from extension when missing/generic); Web UI renders with existing media players
 - [x] Specs (`core/safety.md`, `interoperability/rss-atom.md`) and release notes `server/release/releases/0.8.3.json`
+
+## v0.8.4 — Major update: direct messages (1:1 & group) (current)
+
+- [x] Local direct messages between accounts on the same instance (not federated, server-side storage; E2EE remains future work): conversations (`direct` unique per pair, `group` up to 20 participants with optional title ≤ 80 chars), messages (≤ 4000 chars, up to 4 http(s)/`/media/{id}` attachments), own-message delete, per-participant read markers and unread counts
+- [x] DM API: `GET/POST /api/v1/dm/conversations`, `GET /api/v1/dm/conversations/{id}`, `GET/POST /api/v1/dm/conversations/{id}/messages` (`limit`/`before`), `POST /api/v1/dm/conversations/{id}/read`, `DELETE /api/v1/dm/messages/{id}`; participants-only access (`404` otherwise), block enforcement (`403 blocked`), validation; persisted in the state snapshot (`conversations`, `direct_messages`, `dm_reads`)
+- [x] DM notifications (`type: direct_message` with `conversation_id`) and SSE refresh topics for conversation list, active thread and unread badges
+- [x] Web UI: メッセージ nav with unread badge, conversation list, thread bubbles with group sender names/attachments/media players, auto-scroll and auto-read, composer (Enter to send, Shift+Enter newline, media upload), new message / group modal, notification 「開く」 action
+- [x] Specs (`core/direct-messages.md`) and release notes `server/release/releases/0.8.4.json`
 
 ## Later
 

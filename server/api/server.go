@@ -194,6 +194,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
 	s.registerSafetyRoutes(mux)
+	s.registerDMRoutes(mux)
 	mux.HandleFunc("GET /api/v1/updates", s.handleListUpdates)
 	mux.HandleFunc("GET /api/v1/updates/{version}", s.handleGetUpdate)
 

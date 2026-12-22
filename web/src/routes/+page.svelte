@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
 	import { nip19 } from 'nostr-tools';
 	import { BunkerSigner, parseBunkerInput } from 'nostr-tools/nip46';
@@ -18,6 +18,8 @@
 		type BlockInfo,
 		type CapabilitySet,
 		type Delivery,
+		type DirectMessage,
+		type DMConversation,
 		type FeedInfo,
 		type MuteInfo,
 		type NotificationItem,
@@ -106,8 +108,33 @@
 	let authBusy = $state(false);
 
 	let view = $state<
-		'home' | 'notifications' | 'search' | 'feeds' | 'bookmarks' | 'profile' | 'settings' | 'admin' | 'updates'
+		| 'home'
+		| 'notifications'
+		| 'messages'
+		| 'search'
+		| 'feeds'
+		| 'bookmarks'
+		| 'profile'
+		| 'settings'
+		| 'admin'
+		| 'updates'
 	>('home');
+	let dmConversations = $state<DMConversation[]>([]);
+	let dmUnreadCount = $state(0);
+	let activeDMId = $state<string | null>(null);
+	let activeDM = $state<DMConversation | null>(null);
+	let dmMessages = $state<DirectMessage[]>([]);
+	let dmLoading = $state(false);
+	let dmSending = $state(false);
+	let dmText = $state('');
+	let dmAttachments = $state<Attachment[]>([]);
+	let dmUploading = $state(false);
+	let dmComposeOpen = $state(false);
+	let dmAccounts = $state<Account[]>([]);
+	let dmSelectedParticipants = $state<string[]>([]);
+	let dmGroupTitle = $state('');
+	let dmCreateBusy = $state(false);
+	let dmMessagesEl: HTMLDivElement | undefined = $state();
 	let bookmarkedPosts = $state<PostView[]>([]);
 	let bookmarksLoading = $state(false);
 	let mutedAccounts = $state<MuteInfo[]>([]);
@@ -122,7 +149,9 @@
 	let currentVersion = $state('0.8.1');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
-	let updatesReturnView = $state<'home' | 'notifications' | 'search' | 'feeds' | 'bookmarks' | 'profile'>('home');
+	let updatesReturnView = $state<
+		'home' | 'notifications' | 'messages' | 'search' | 'feeds' | 'bookmarks' | 'profile'
+	>('home');
 	let latestUpdate = $derived(updates[0] ?? null);
 	let updateDetail = $derived(
 		updateDetailVersion ? (updates.find((u) => u.version === updateDetailVersion) ?? null) : null
@@ -254,19 +283,21 @@
 			? 'ホーム'
 			: view === 'notifications'
 				? '通知'
-				: view === 'search'
-					? '検索'
-				: view === 'feeds'
-					? 'フィード'
-					: view === 'bookmarks'
-						? 'ブックマーク'
-						: view === 'profile'
-							? 'プロフィール'
-							: view === 'updates'
-								? '更新履歴'
-								: view === 'admin'
-									? '管理'
-									: '設定'
+				: view === 'messages'
+					? 'メッセージ'
+					: view === 'search'
+						? '検索'
+						: view === 'feeds'
+							? 'フィード'
+							: view === 'bookmarks'
+								? 'ブックマーク'
+								: view === 'profile'
+									? 'プロフィール'
+									: view === 'updates'
+										? '更新履歴'
+										: view === 'admin'
+											? '管理'
+											: '設定'
 	);
 	let displayedNotifications = $derived(notifications.slice(0, 4));
 	let visibleNotifications = $derived(
@@ -783,7 +814,13 @@
 		loading = true;
 		try {
 			syncProfileForm();
-			await Promise.all([loadTimelineViews(), loadTimeline(), loadNotifications(), loadTrends()]);
+			await Promise.all([
+				loadTimelineViews(),
+				loadTimeline(),
+				loadNotifications(),
+				loadTrends(),
+				loadDMConversations()
+			]);
 			connectStream();
 			applyRouteFromLocation();
 		} finally {
@@ -1204,6 +1241,14 @@
 		trends = [];
 		profilePosts = [];
 		bookmarkedPosts = [];
+		dmConversations = [];
+		dmUnreadCount = 0;
+		activeDMId = null;
+		activeDM = null;
+		dmMessages = [];
+		dmText = '';
+		dmAttachments = [];
+		dmComposeOpen = false;
 		mutedAccounts = [];
 		mutedKeywords = [];
 		blockedAccounts = [];
@@ -1264,6 +1309,12 @@
 			if (view === 'home') await loadTimeline();
 			if (view === 'profile') await loadProfilePosts();
 			if (view === 'notifications') await loadNotifications();
+			if (view === 'messages') {
+				if (activeDMId) await loadActiveDMMessages(true);
+				else await loadDMConversations();
+			} else {
+				await loadDMConversations();
+			}
 			if (view === 'feeds') await loadFeeds();
 			if (view === 'bookmarks') await loadBookmarks();
 			if (settingsOpen) await loadTokens();
@@ -1474,6 +1525,170 @@
 			bookmarkedPosts = [];
 		} finally {
 			bookmarksLoading = false;
+		}
+	}
+
+	async function loadDMConversations() {
+		if (!me) return;
+		try {
+			const res = await api.dmConversations();
+			dmConversations = res.conversations ?? [];
+			dmUnreadCount = res.total_unread ?? 0;
+		} catch {
+			// keep the previous conversation snapshot
+		}
+	}
+
+	async function scrollDMMessagesIntoView() {
+		await tick();
+		if (dmMessagesEl) dmMessagesEl.scrollTop = dmMessagesEl.scrollHeight;
+	}
+
+	async function loadActiveDMMessages(markRead = true) {
+		if (!activeDMId) return;
+		dmLoading = dmMessages.length === 0;
+		try {
+			const res = await api.dmMessages(activeDMId, 100);
+			activeDM = res.conversation;
+			dmMessages = res.messages ?? [];
+			if (markRead && res.conversation.unread_count > 0) {
+				const readRes = await api.markDMRead(activeDMId);
+				activeDM = readRes.conversation;
+			}
+			await loadDMConversations();
+			await scrollDMMessagesIntoView();
+		} catch (e) {
+			error = describeError(e);
+			activeDMId = null;
+			activeDM = null;
+			dmMessages = [];
+		} finally {
+			dmLoading = false;
+		}
+	}
+
+	async function openDM(convOrId: DMConversation | string) {
+		const id = typeof convOrId === 'string' ? convOrId : convOrId.id;
+		if (typeof convOrId !== 'string') activeDM = convOrId;
+		activeDMId = id;
+		view = 'messages';
+		settingsOpen = false;
+		adminOpen = false;
+		dmText = '';
+		dmAttachments = [];
+		error = '';
+		notice = '';
+		await loadActiveDMMessages(true);
+	}
+
+	function closeDM() {
+		activeDMId = null;
+		activeDM = null;
+		dmMessages = [];
+		dmText = '';
+		dmAttachments = [];
+	}
+
+	async function sendDM() {
+		if (!activeDM || dmSending) return;
+		const content = dmText.trim();
+		if (!content && dmAttachments.length === 0) return;
+		dmSending = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.sendDM(activeDM.id, content, dmAttachments);
+			dmMessages = [...dmMessages, res.message];
+			activeDM = res.conversation;
+			dmText = '';
+			dmAttachments = [];
+			await loadDMConversations();
+			await scrollDMMessagesIntoView();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			dmSending = false;
+		}
+	}
+
+	async function onDMFile(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file || dmUploading) return;
+		dmUploading = true;
+		error = '';
+		try {
+			const res = await api.uploadMedia(file);
+			dmAttachments = [
+				...dmAttachments,
+				{ url: res.url, media_type: res.media.content_type, description: '' }
+			];
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			dmUploading = false;
+		}
+	}
+
+	async function openDMCreate() {
+		error = '';
+		notice = '';
+		dmSelectedParticipants = [];
+		dmGroupTitle = '';
+		try {
+			const res = await api.accounts();
+			dmAccounts = (res.accounts ?? []).filter((acc) => acc.id !== me?.id && !acc.disabled);
+		} catch (e) {
+			error = describeError(e);
+			dmAccounts = [];
+		}
+		dmComposeOpen = true;
+	}
+
+	function toggleDMParticipant(id: string) {
+		dmSelectedParticipants = dmSelectedParticipants.includes(id)
+			? dmSelectedParticipants.filter((pid) => pid !== id)
+			: [...dmSelectedParticipants, id];
+		if (dmSelectedParticipants.length < 2) dmGroupTitle = '';
+	}
+
+	async function createDMConversation() {
+		if (dmCreateBusy || dmSelectedParticipants.length === 0) return;
+		dmCreateBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const isGroup = dmSelectedParticipants.length > 1;
+			const res = await api.createDMConversation(
+				dmSelectedParticipants,
+				isGroup ? dmGroupTitle.trim() || undefined : undefined
+			);
+			dmComposeOpen = false;
+			dmSelectedParticipants = [];
+			dmGroupTitle = '';
+			await loadDMConversations();
+			await openDM(res.conversation);
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			dmCreateBusy = false;
+		}
+	}
+
+	async function deleteDM(msg: DirectMessage) {
+		if (busy) return;
+		if (!window.confirm('このメッセージを削除しますか？')) return;
+		busy = true;
+		error = '';
+		try {
+			await api.deleteDMMessage(msg.id);
+			dmMessages = dmMessages.filter((m) => m.id !== msg.id);
+			await loadDMConversations();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
 		}
 	}
 
@@ -1733,7 +1948,18 @@
 		}
 	}
 
-	async function switchView(target: 'home' | 'notifications' | 'search' | 'feeds' | 'bookmarks' | 'profile' | 'settings' | 'admin') {
+	async function switchView(
+		target:
+			| 'home'
+			| 'notifications'
+			| 'messages'
+			| 'search'
+			| 'feeds'
+			| 'bookmarks'
+			| 'profile'
+			| 'settings'
+			| 'admin'
+	) {
 		if (target === 'settings') {
 			await openSettings();
 			return;
@@ -1756,6 +1982,9 @@
 				await loadTimeline();
 			} else if (target === 'notifications') {
 				await loadNotifications();
+			} else if (target === 'messages') {
+				if (activeDMId) await loadActiveDMMessages(true);
+				else await loadDMConversations();
 			} else if (target === 'feeds') {
 				await loadFeeds();
 			} else if (target === 'bookmarks') {
@@ -1934,7 +2163,9 @@
 
 	function handleWindowKeydown(e: KeyboardEvent) {
 		if (e.key !== 'Escape') return;
-		if (viewFormOpen) {
+		if (dmComposeOpen) {
+			dmComposeOpen = false;
+		} else if (viewFormOpen) {
 			closeViewForm();
 		} else if (viewManagerOpen) {
 			closeViewManager();
@@ -2921,6 +3152,10 @@
 					<Icon name="bell" /><span>通知</span>
 					{#if unreadCount > 0}<span class="nav-badge">{unreadCount}</span>{/if}
 				</button>
+				<button class="nav-item {view === 'messages' ? 'active' : ''}" onclick={() => switchView('messages')}>
+					<Icon name="mail" /><span>メッセージ</span>
+					{#if dmUnreadCount > 0}<span class="nav-badge">{dmUnreadCount}</span>{/if}
+				</button>
 				<button class="nav-item {view === 'bookmarks' ? 'active' : ''}" onclick={() => switchView('bookmarks')}>
 					<Icon name="bookmark" /><span>ブックマーク</span>
 				</button>
@@ -3141,6 +3376,65 @@
 				</div>
 			{/if}
 
+			{#if dmComposeOpen}
+				<div
+					class="modal-backdrop"
+					role="presentation"
+					onclick={(e) => {
+						if (e.target === e.currentTarget) dmComposeOpen = false;
+					}}>
+					<div class="modal-card dm-compose-modal" role="dialog" aria-modal="true" aria-label="新しいメッセージ">
+						<h2>新しいメッセージ</h2>
+						<p class="muted small">
+							同じ KNOTIA インスタンスのローカルアカウントに送信できます。2人以上選ぶとグループDMになります。
+						</p>
+						<label class="field">
+							グループ名（任意）
+							<input
+								bind:value={dmGroupTitle}
+								maxlength="80"
+								placeholder="例: 開発チーム"
+								disabled={dmSelectedParticipants.length < 2} />
+						</label>
+						<div class="dm-account-list">
+							{#each dmAccounts as acc (acc.id)}
+								<label class="check-label dm-account-item">
+									<input
+										type="checkbox"
+										checked={dmSelectedParticipants.includes(acc.id)}
+										onchange={() => toggleDMParticipant(acc.id)} />
+									{@render avatar(acc, 'xs')}
+									<span>
+										<strong>{acc.display_name}</strong>
+										<span class="muted small">{acc.handle}</span>
+									</span>
+								</label>
+							{/each}
+							{#if dmAccounts.length === 0}
+								<p class="muted small">他のローカルアカウントがいません。</p>
+							{/if}
+						</div>
+						<div class="composer-row">
+							<span class="muted small">{dmSelectedParticipants.length} 人選択</span>
+							<div class="spacer"></div>
+							<button class="ghost sm" onclick={() => (dmComposeOpen = false)} disabled={dmCreateBusy}>
+								キャンセル
+							</button>
+							<button
+								class="primary sm"
+								onclick={createDMConversation}
+								disabled={dmCreateBusy || dmSelectedParticipants.length === 0}>
+								{dmCreateBusy
+									? '作成中…'
+									: dmSelectedParticipants.length > 1
+										? 'グループDMを作成'
+										: '会話を開く'}
+							</button>
+						</div>
+					</div>
+				</div>
+			{/if}
+
 			{#if view === 'home'}
 				<section class="composer-card">
 					<div class="composer-top">
@@ -3328,16 +3622,168 @@
 									{timeAgo(n.created_at)} · {n.type} · <span class="vis-tag">{protocolLabel(n.actor.protocol)}</span>
 								</div>
 							</div>
+							{#if n.type === 'direct_message' && n.conversation_id}
+								<button class="ghost sm" onclick={() => openDM(n.conversation_id!)}>開く</button>
+							{/if}
 						</div>
 					{/each}
 					{#if visibleNotifications.length === 0}
 						<p class="empty">通知はまだありません。</p>
 					{/if}
 				</section>
-			{:else if view === 'bookmarks'}
-				<section class="list-page">
-					<div class="section-bar">
-						<span>保存した投稿</span>
+				{:else if view === 'messages'}
+					{#if activeDMId}
+						<section class="dm-thread">
+							<div class="dm-thread-head">
+								<button class="icon-btn" onclick={closeDM} title="会話一覧へ" aria-label="会話一覧へ">
+									<Icon name="arrowLeft" size={18} />
+								</button>
+								<div class="dm-thread-title">
+									<strong>{activeDM?.display_title || 'メッセージ'}</strong>
+									{#if activeDM?.kind === 'group'}
+										<span class="muted small">
+											{activeDM.participants.length} 人 ·
+											{activeDM.participants.map((p) => p.display_name || p.handle).join(' / ')}
+										</span>
+									{:else if activeDM?.other_participants?.[0]}
+										<span class="muted small">{activeDM.other_participants[0].handle}</span>
+									{/if}
+								</div>
+							</div>
+							<div class="dm-messages" bind:this={dmMessagesEl}>
+								{#if dmLoading}
+									<p class="empty">読み込み中…</p>
+								{/if}
+								{#if !dmLoading && dmMessages.length === 0}
+									<p class="empty">まだメッセージはありません。最初のメッセージを送ってみましょう。</p>
+								{/if}
+								{#each dmMessages as msg (msg.id)}
+									<div class="dm-message {msg.sender_id === me.id ? 'mine' : ''}">
+										{#if msg.sender_id !== me.id}
+											{@render avatar({ display_name: msg.sender.display_name, avatar_url: msg.sender.avatar_url }, 'xs')}
+										{/if}
+										<div class="dm-bubble-wrap">
+											{#if activeDM?.kind === 'group' && msg.sender_id !== me.id}
+												<div class="dm-sender">{msg.sender.display_name || msg.sender.handle || msg.sender.id}</div>
+											{/if}
+											<div class="dm-bubble">
+												{#if msg.content}<div class="dm-content">{msg.content}</div>{/if}
+												{#if msg.attachments && msg.attachments.length > 0}
+													<div class="dm-attachments">
+														{#each msg.attachments as att (att.url)}
+															{#if att.media_type?.startsWith('image/')}
+																<a href={att.url} target="_blank" rel="noreferrer">
+																	<img src={att.url} alt={att.description ?? ''} loading="lazy" />
+																</a>
+															{:else if att.media_type?.startsWith('video/')}
+																<!-- svelte-ignore a11y_media_has_caption -->
+																<video controls preload="metadata" src={att.url}></video>
+															{:else if att.media_type?.startsWith('audio/')}
+																<audio controls src={att.url}></audio>
+															{:else}
+																<a href={att.url} target="_blank" rel="noreferrer">{att.description || att.url}</a>
+															{/if}
+														{/each}
+													</div>
+												{/if}
+											</div>
+											<div class="dm-meta">
+												<span>{new Date(msg.created_at).toLocaleString('ja-JP')}</span>
+												{#if msg.sender_id === me.id}
+													<button class="link-btn" onclick={() => deleteDM(msg)} disabled={busy}>削除</button>
+												{/if}
+											</div>
+										</div>
+									</div>
+								{/each}
+							</div>
+							<div class="dm-composer">
+								{#if dmAttachments.length > 0}
+									<div class="dm-attachment-preview">
+										{#each dmAttachments as att (att.url)}
+											<span class="dm-attachment-chip">
+												{att.media_type?.startsWith('image/')
+													? '画像'
+													: att.media_type?.startsWith('video/')
+														? '動画'
+														: att.media_type?.startsWith('audio/')
+															? '音声'
+															: '添付'}
+												<button
+													class="link-btn"
+													onclick={() => (dmAttachments = dmAttachments.filter((a) => a.url !== att.url))}
+													aria-label="添付を削除">×</button>
+											</span>
+										{/each}
+									</div>
+								{/if}
+								<div class="dm-composer-row">
+									<label class="icon-btn dm-media-btn" title="メディアを添付">
+										<Icon name="plus" size={18} />
+										<input
+											type="file"
+											accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,audio/mpeg"
+											onchange={onDMFile}
+											disabled={dmUploading} />
+									</label>
+									<textarea
+										bind:value={dmText}
+										rows="1"
+										maxlength="4000"
+										placeholder="メッセージを入力…（Enter で送信 / Shift+Enter で改行）"
+										onkeydown={(e) => {
+											if (e.key === 'Enter' && !e.shiftKey) {
+												e.preventDefault();
+												void sendDM();
+											}
+										}}></textarea>
+									<button
+										class="primary sm"
+										onclick={sendDM}
+										disabled={dmSending || dmUploading || (!dmText.trim() && dmAttachments.length === 0)}>
+										{dmSending ? '送信中…' : '送信'}
+									</button>
+								</div>
+							</div>
+						</section>
+					{:else}
+						<section class="list-page dm-list-page">
+							<div class="section-bar">
+								<span>会話一覧</span>
+								<span class="spacer"></span>
+								<button class="primary sm" onclick={openDMCreate}>+ 新しいメッセージ</button>
+							</div>
+							{#if dmConversations.length === 0}
+								<p class="empty">まだ会話がありません。「新しいメッセージ」から始めましょう。</p>
+							{/if}
+							{#each dmConversations as conv (conv.id)}
+								<button class="dm-conv-row" onclick={() => openDM(conv)}>
+									{@render avatar({ display_name: conv.display_title, avatar_url: conv.other_participants?.[0]?.avatar_url }, 'sm')}
+									<div class="dm-conv-main">
+										<div class="dm-conv-top">
+											<strong>{conv.display_title}</strong>
+											{#if conv.kind === 'group'}<span class="vis-tag">グループ</span>{/if}
+											<span class="muted small dm-conv-time">{timeAgo(conv.updated_at)}</span>
+										</div>
+										<div class="dm-conv-preview">
+											{#if conv.last_message}
+												<span class="muted small">
+													{conv.last_message.sender_id === me?.id ? '自分: ' : ''}{conv.last_message.content || '添付ファイル'}
+												</span>
+											{:else}
+												<span class="muted small">メッセージはまだありません</span>
+											{/if}
+											{#if conv.unread_count > 0}<span class="dm-unread-badge">{conv.unread_count}</span>{/if}
+										</div>
+									</div>
+								</button>
+							{/each}
+						</section>
+					{/if}
+				{:else if view === 'bookmarks'}
+					<section class="list-page">
+						<div class="section-bar">
+							<span>保存した投稿</span>
 						<span class="spacer"></span>
 						<span>{bookmarkedPosts.length} 件</span>
 					</div>

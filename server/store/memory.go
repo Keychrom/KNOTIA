@@ -56,6 +56,10 @@ type Memory struct {
 	blockOrder        []string
 	bookmarks         map[string]*model.Bookmark
 	bookmarkOrder     []string
+	conversations     map[string]*model.Conversation
+	conversationOrder []string
+	dmMessages        map[string][]*model.DirectMessage // key: conversation ID, oldest first
+	dmReads           map[string]*model.DMReadState     // key: conversationID|accountID
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -93,6 +97,9 @@ func NewMemory() *Memory {
 		mutes:            make(map[string]*model.Mute),
 		blocks:           make(map[string]*model.Block),
 		bookmarks:        make(map[string]*model.Bookmark),
+		conversations:    make(map[string]*model.Conversation),
+		dmMessages:       make(map[string][]*model.DirectMessage),
+		dmReads:          make(map[string]*model.DMReadState),
 		federationMode:   FederationModeOpen,
 		blockedInstances: make(map[string]bool),
 		allowedInstances: make(map[string]bool),

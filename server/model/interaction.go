@@ -48,18 +48,20 @@ const (
 	NotificationReaction = "reaction"
 	NotificationRepost   = "repost"
 	NotificationMention  = "mention"
+	NotificationDM       = "direct_message"
 )
 
 // Notification is a unified per-account notification.
 type Notification struct {
-	ID        string    `json:"id"`
-	AccountID string    `json:"account_id"`
-	Type      string    `json:"type"`
-	PostID    string    `json:"post_id,omitempty"`
-	Actor     Author    `json:"actor"`
-	Summary   string    `json:"summary,omitempty"`
-	Read      bool      `json:"read"`
-	CreatedAt time.Time `json:"created_at"`
+	ID             string    `json:"id"`
+	AccountID      string    `json:"account_id"`
+	Type           string    `json:"type"`
+	PostID         string    `json:"post_id,omitempty"`
+	ConversationID string    `json:"conversation_id,omitempty"`
+	Actor          Author    `json:"actor"`
+	Summary        string    `json:"summary,omitempty"`
+	Read           bool      `json:"read"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 // Delivery statuses.

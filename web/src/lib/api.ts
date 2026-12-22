@@ -86,6 +86,37 @@ export interface PostView extends Post {
 	bookmarked?: boolean;
 }
 
+export interface DMParticipant {
+	id: string;
+	username: string;
+	handle: string;
+	display_name: string;
+	avatar_url?: string;
+}
+
+export interface DirectMessage {
+	id: string;
+	conversation_id: string;
+	sender_id: string;
+	sender: Author;
+	content: string;
+	attachments?: Attachment[];
+	created_at: string;
+}
+
+export interface DMConversation {
+	id: string;
+	kind: 'direct' | 'group' | string;
+	title?: string;
+	display_title: string;
+	participants: DMParticipant[];
+	other_participants: DMParticipant[];
+	last_message?: DirectMessage;
+	unread_count: number;
+	created_at: string;
+	updated_at: string;
+}
+
 export interface MuteInfo {
 	id: string;
 	account_id: string;
@@ -194,6 +225,7 @@ export interface NotificationItem {
 	account_id: string;
 	type: string;
 	post_id?: string;
+	conversation_id?: string;
 	actor: Author;
 	summary?: string;
 	read: boolean;
@@ -564,6 +596,34 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ name, protocols })
 		}),
+	dmConversations: () =>
+		request<{ conversations: DMConversation[]; count: number; total_unread: number }>(
+			'/api/v1/dm/conversations'
+		),
+	createDMConversation: (participants: string[], title?: string) =>
+		request<{ conversation: DMConversation; created: boolean }>('/api/v1/dm/conversations', {
+			method: 'POST',
+			body: JSON.stringify({ participants, title })
+		}),
+	dmMessages: (conversationId: string, limit = 50, before?: string) => {
+		const query = new URLSearchParams({ limit: String(limit) });
+		if (before) query.set('before', before);
+		return request<{ conversation: DMConversation; messages: DirectMessage[]; count: number }>(
+			`/api/v1/dm/conversations/${encodeURIComponent(conversationId)}/messages?${query.toString()}`
+		);
+	},
+	sendDM: (conversationId: string, content: string, attachments: Attachment[] = []) =>
+		request<{ message: DirectMessage; conversation: DMConversation }>(
+			`/api/v1/dm/conversations/${encodeURIComponent(conversationId)}/messages`,
+			{ method: 'POST', body: JSON.stringify({ content, attachments }) }
+		),
+	markDMRead: (conversationId: string) =>
+		request<{ conversation: DMConversation }>(
+			`/api/v1/dm/conversations/${encodeURIComponent(conversationId)}/read`,
+			{ method: 'POST' }
+		),
+	deleteDMMessage: (messageId: string) =>
+		request<void>(`/api/v1/dm/messages/${encodeURIComponent(messageId)}`, { method: 'DELETE' }),
 	mutes: () =>
 		request<{ mutes: MuteInfo[]; accounts: MuteInfo[]; keywords: MuteInfo[]; count: number }>(
 			'/api/v1/mutes'

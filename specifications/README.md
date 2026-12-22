@@ -10,6 +10,7 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [core/objects.md](core/objects.md) — posts, provenance, visibility
 - [core/interactions.md](core/interactions.md) — reactions, follows, notifications, deliveries
 - [core/timeline-views.md](core/timeline-views.md) — multi-protocol timeline filters and saved custom federation tabs
+- [core/updates.md](core/updates.md) — release versioning, release notes files, `/api/v1/updates` and `/updates` pages
 
 ### Federation
 - [federation/knp-0001.md](federation/knp-0001.md) — KNOTIA Network Protocol overview

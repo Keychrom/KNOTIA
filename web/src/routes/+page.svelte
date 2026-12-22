@@ -24,7 +24,8 @@
 		type RelayInfo,
 		type ReportItem,
 		type TimelineViewInfo,
-		type TrendTag
+		type TrendTag,
+		type UpdateInfo
 	} from '$lib/api';
 
 	const PROTOCOL_LABELS: Record<string, string> = {
@@ -101,7 +102,19 @@
 	let authDisplayName = $state('');
 	let authBusy = $state(false);
 
-	let view = $state<'home' | 'notifications' | 'search' | 'feeds' | 'profile' | 'settings' | 'admin'>('home');
+	let view = $state<'home' | 'notifications' | 'search' | 'feeds' | 'profile' | 'settings' | 'admin' | 'updates'>('home');
+	let updates = $state<UpdateInfo[]>([]);
+	let updatesLoaded = $state(false);
+	let updatesLoading = $state(false);
+	let updatesError = $state('');
+	let currentVersion = $state('0.8.1');
+	let updateDetailVersion = $state<string | null>(null);
+	let expandedUpdates = $state<string[]>([]);
+	let updatesReturnView = $state<'home' | 'notifications' | 'search' | 'feeds' | 'profile'>('home');
+	let latestUpdate = $derived(updates[0] ?? null);
+	let updateDetail = $derived(
+		updateDetailVersion ? (updates.find((u) => u.version === updateDetailVersion) ?? null) : null
+	);
 	let settingsOpen = $state(false);
 	let adminOpen = $state(false);
 	let settingsSection = $state<'profile' | 'links' | 'security' | 'protocols'>('profile');
@@ -226,9 +239,11 @@
 						? 'フィード'
 						: view === 'profile'
 							? 'プロフィール'
-							: view === 'admin'
-								? '管理'
-								: '設定'
+							: view === 'updates'
+								? '更新履歴'
+								: view === 'admin'
+									? '管理'
+									: '設定'
 	);
 	let displayedNotifications = $derived(notifications.slice(0, 4));
 	let visibleNotifications = $derived(
@@ -241,12 +256,14 @@
 		applyTheme(theme);
 		updateClock();
 		clockTimer = setInterval(updateClock, 20000);
+		window.addEventListener('popstate', handlePopState);
 		void initNostrKey();
 		void init();
 	});
 
 	onDestroy(() => {
 		closeStream();
+		window.removeEventListener('popstate', handlePopState);
 		if (clockTimer) clearInterval(clockTimer);
 	});
 
@@ -717,9 +734,11 @@
 
 	async function init() {
 		error = '';
+		void loadUpdates();
 		try {
 			const capRes = await api.capabilities();
 			capabilities = capRes.capabilities;
+			if (capRes.version) currentVersion = capRes.version;
 			try {
 				me = await api.me();
 			} catch (e) {
@@ -743,6 +762,7 @@
 			syncProfileForm();
 			await Promise.all([loadTimelineViews(), loadTimeline(), loadNotifications(), loadTrends()]);
 			connectStream();
+			applyRouteFromLocation();
 		} finally {
 			loading = false;
 		}
@@ -1044,6 +1064,11 @@
 		filterProtocol = '';
 		view = 'home';
 		scope = 'home';
+		updateDetailVersion = null;
+		updatesReturnView = 'home';
+		if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+			window.history.replaceState({}, '', '/');
+		}
 		error = '';
 		notice = '';
 	}
@@ -1292,7 +1317,11 @@
 			await openAdmin();
 			return;
 		}
+		if (view === 'updates' && typeof window !== 'undefined' && window.location.pathname !== '/') {
+			window.history.pushState({}, '', '/');
+		}
 		view = target;
+		updateDetailVersion = null;
 		settingsOpen = false;
 		adminOpen = false;
 		error = '';
@@ -1311,6 +1340,129 @@
 		} catch (e) {
 			error = describeError(e);
 		}
+	}
+
+	// ---- Update history / release notes ----
+
+	function parseUpdatesPath(pathname: string): { detail: string | null } | null {
+		const clean = pathname.replace(/\/+$/, '') || '/';
+		if (clean === '/updates') return { detail: null };
+		const match = clean.match(/^\/updates\/([^/]+)$/);
+		if (!match) return null;
+		try {
+			return { detail: decodeURIComponent(match[1]) };
+		} catch {
+			return null;
+		}
+	}
+
+	async function loadUpdates(force = false) {
+		if (updatesLoading || (updatesLoaded && !force)) return;
+		updatesLoading = true;
+		updatesError = '';
+		try {
+			const res = await api.updates();
+			updates = res.updates ?? [];
+			currentVersion = res.version || currentVersion;
+			updatesLoaded = true;
+		} catch (e) {
+			updatesError = describeError(e);
+		} finally {
+			updatesLoading = false;
+		}
+	}
+
+	function applyRouteFromLocation() {
+		const route = parseUpdatesPath(window.location.pathname);
+		if (route && me) {
+			if (view !== 'updates' && view !== 'settings' && view !== 'admin') {
+				updatesReturnView = view;
+			}
+			view = 'updates';
+			settingsOpen = false;
+			adminOpen = false;
+			updateDetailVersion = route.detail;
+			if (route.detail && !expandedUpdates.includes(route.detail)) {
+				expandedUpdates = [...expandedUpdates, route.detail];
+			}
+			void loadUpdates();
+		} else if (!route && window.location.pathname !== '/' && me) {
+			window.history.replaceState({}, '', '/');
+		}
+	}
+
+	async function openUpdates(version?: string | null) {
+		if (view !== 'updates' && view !== 'settings' && view !== 'admin') {
+			updatesReturnView = view;
+		}
+		view = 'updates';
+		settingsOpen = false;
+		adminOpen = false;
+		error = '';
+		notice = '';
+		updateDetailVersion = version ?? null;
+		if (version && !expandedUpdates.includes(version)) {
+			expandedUpdates = [...expandedUpdates, version];
+		}
+		const path = version ? `/updates/${encodeURIComponent(version)}` : '/updates';
+		if (window.location.pathname !== path) window.history.pushState({}, '', path);
+		await loadUpdates();
+	}
+
+	function openUpdateDetail(version: string) {
+		updateDetailVersion = version;
+		if (!expandedUpdates.includes(version)) {
+			expandedUpdates = [...expandedUpdates, version];
+		}
+		const path = `/updates/${encodeURIComponent(version)}`;
+		if (window.location.pathname !== path) window.history.pushState({}, '', path);
+	}
+
+	function showUpdatesList() {
+		updateDetailVersion = null;
+		if (window.location.pathname !== '/updates') {
+			window.history.pushState({}, '', '/updates');
+		}
+	}
+
+	function closeUpdates() {
+		if (updateDetailVersion) {
+			showUpdatesList();
+			return;
+		}
+		view = updatesReturnView;
+		updateDetailVersion = null;
+		if (window.location.pathname !== '/') {
+			window.history.pushState({}, '', '/');
+		}
+	}
+
+	function toggleUpdate(version: string) {
+		expandedUpdates = expandedUpdates.includes(version)
+			? expandedUpdates.filter((v) => v !== version)
+			: [...expandedUpdates, version];
+	}
+
+	function handlePopState() {
+		const route = parseUpdatesPath(window.location.pathname);
+		if (!me) return;
+		if (route) {
+			view = 'updates';
+			settingsOpen = false;
+			adminOpen = false;
+			updateDetailVersion = route.detail;
+			void loadUpdates();
+		} else if (view === 'updates') {
+			view = updatesReturnView;
+			updateDetailVersion = null;
+		}
+	}
+
+	function formatUpdateDate(iso: string): string {
+		const d = new Date(iso);
+		if (Number.isNaN(d.getTime())) return iso;
+		const pad = (n: number) => String(n).padStart(2, '0');
+		return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 	}
 
 	async function openSettings(section?: 'profile' | 'links' | 'security' | 'protocols') {
@@ -2296,6 +2448,9 @@
 				<button class="nav-item {view === 'feeds' ? 'active' : ''}" onclick={() => switchView('feeds')}>
 					<Icon name="globe" /><span>フィード</span>
 				</button>
+				<button class="nav-item {view === 'updates' ? 'active' : ''}" onclick={() => openUpdates()}>
+					<Icon name="history" /><span>更新履歴</span>
+				</button>
 				<button class="nav-item {view === 'profile' ? 'active' : ''}" onclick={() => switchView('profile')}>
 					<Icon name="user" /><span>プロフィール</span>
 				</button>
@@ -2331,6 +2486,11 @@
 		<main class="center">
 			<header class="center-header">
 				<div class="center-title-row">
+					{#if view === 'updates'}
+						<button class="icon-btn header-back" onclick={closeUpdates} title="戻る" aria-label="戻る">
+							<Icon name="arrowLeft" size={18} />
+						</button>
+					{/if}
 					<h1>{headerTitle}</h1>
 					{#if view === 'home'}
 						<div class="header-actions">
@@ -2744,6 +2904,95 @@
 						<p class="empty">まだ投稿がありません。</p>
 					{/if}
 				</section>
+			{:else if view === 'updates'}
+				<section class="list-page updates-page">
+					{#if updatesError}<div class="banner error" role="alert">{updatesError}</div>{/if}
+					{#if updateDetailVersion}
+						{#if updateDetail}
+							<article class="update-detail">
+								<div class="update-detail-head">
+									<span class="update-detail-kicker">KNOTIA</span>
+									<h2>KNOTIA {updateDetail.version}</h2>
+									<div class="muted small">{formatUpdateDate(updateDetail.released_at)}</div>
+									<h3>{updateDetail.title}</h3>
+									{#if updateDetail.summary}<p class="update-summary">{updateDetail.summary}</p>{/if}
+								</div>
+								{#each updateDetail.sections as section (section.title)}
+									<div class="update-section">
+										<h4>{section.title}</h4>
+										<ul>
+											{#each section.items as item}
+												<li>{item}</li>
+											{/each}
+										</ul>
+									</div>
+								{/each}
+								<div class="update-detail-footer">
+									<button class="ghost sm" onclick={showUpdatesList}>← 更新履歴に戻る</button>
+								</div>
+							</article>
+						{:else if updatesLoading}
+							<p class="empty">読み込み中…</p>
+						{:else}
+							<div class="update-missing">
+								<p class="empty">バージョン {updateDetailVersion} の更新情報は見つかりません。</p>
+								<button class="ghost sm" onclick={showUpdatesList}>← 更新履歴に戻る</button>
+							</div>
+						{/if}
+					{:else if updatesLoading && updates.length === 0}
+						<p class="empty">読み込み中…</p>
+					{:else if updates.length === 0}
+						<p class="empty">更新履歴はまだありません。</p>
+					{:else}
+						<div class="updates-list">
+							{#each updates as rel (rel.version)}
+								<article class="update-row {expandedUpdates.includes(rel.version) ? 'open' : ''}">
+									<div class="update-head">
+										<button
+											class="update-toggle"
+											onclick={() => toggleUpdate(rel.version)}
+											aria-expanded={expandedUpdates.includes(rel.version)}>
+											<span class="update-chevron">
+												<Icon
+													name={expandedUpdates.includes(rel.version) ? 'chevronDown' : 'chevronRight'}
+													size={16} />
+											</span>
+											<span class="update-version">KNOTIA {rel.version}</span>
+											<span class="update-date">· {formatUpdateDate(rel.released_at)}</span>
+										</button>
+										<a
+											class="icon-btn update-link"
+											href="/updates/{rel.version}"
+											title="専用ページを開く"
+											aria-label="{rel.version} の専用ページ"
+											onclick={(e) => {
+												e.preventDefault();
+												openUpdateDetail(rel.version);
+											}}>
+											<Icon name="link" size={16} />
+										</a>
+									</div>
+									{#if expandedUpdates.includes(rel.version)}
+										<div class="update-body">
+											{#if rel.title}<h3>{rel.title}</h3>{/if}
+											{#if rel.summary}<p class="update-summary">{rel.summary}</p>{/if}
+											{#each rel.sections as section (section.title)}
+												<div class="update-section">
+													<h4>{section.title}</h4>
+													<ul>
+														{#each section.items as item}
+															<li>{item}</li>
+														{/each}
+													</ul>
+												</div>
+											{/each}
+										</div>
+									{/if}
+								</article>
+							{/each}
+						</div>
+					{/if}
+				</section>
 			{/if}
 			</main>
 
@@ -2791,6 +3040,16 @@
 				<button class="ghost sm full" onclick={() => switchView('notifications')}>通知をすべて見る</button>
 			</section>
 
+			<section class="card notice-card">
+				<div class="card-title"><span><Icon name="history" size={15} /> お知らせ</span></div>
+				{#if latestUpdate}
+					<div class="notice-version">KNOTIA {latestUpdate.version}</div>
+					<p class="notice-title">{latestUpdate.title}</p>
+				{/if}
+				<p class="muted small">最新のアップデート情報を確認できます。</p>
+				<button class="ghost sm full" onclick={() => openUpdates()}>更新履歴</button>
+			</section>
+
 			<section class="card trends-card">
 				<div class="card-title"><span><Icon name="hash" size={15} /> トレンド</span></div>
 				{#each trends as t (t.name)}
@@ -2805,7 +3064,8 @@
 			</section>
 
 			<div class="right-footer">
-				KNOTIA v0.8 · AGPL-3.0<br />
+				KNOTIA v{currentVersion} · AGPL-3.0<br />
+				<button class="link-btn" onclick={() => openUpdates()}>更新履歴</button> ·
 				<button class="link-btn" onclick={() => switchView('settings')}>設定</button> ·
 				<a class="link-btn" href="/feed.xml">RSS</a> ·
 				<a class="link-btn" href="/atom.xml">Atom</a><br />

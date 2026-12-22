@@ -217,6 +217,7 @@ Docker で同じホストに 2 インスタンス目を立てる場合、コン�
 - **デモデータ:** `KNOTIA_DEMO=1` で起動すると、デモアカウント `suiren` / パスワード `knotia-demo` が作成されます（`state.json` に既にアカウントがある場合は追加されません）。本番では設定しないでください。
 - **リレー設定（管理画面）:** 管理画面の「リレー」タブから、Nostr リレー（`wss://…`）、ActivityPub リレー（リレー Actor の URL）、AT Protocol の AppView / リレー URL を追加・有効化・無効化・削除できます。設定は状態スナップショットに保存され、再起動後も維持されます。Nostr リレーを1件も登録していない場合は `KNOTIA_NOSTR_RELAYS`（未設定なら既定リレー）を使用します。ActivityPub リレーには public 投稿のみが配送され、unlisted 以下の公開範囲は送られません。指定の詳細は `specifications/interoperability/relays.md` を参照してください。
 - **メディアアップロード:** 画像（JPEG/PNG/GIF/WebP）・動画（MP4/WebM）・音声（MP3）を 1 ファイル 25 MiB までアップロードできます。リバースプロキシを使う場合は `client_max_body_size` を 32m 程度に設定してください（Cloudflare 経由の場合はプランのボディサイズ上限にも注意）。
+- **アップデートと更新履歴（v0.8.1〜）:** バージョンは 0.8.1、0.8.2 … とパッチ番号を進めます。リリースごとに `server/release/releases/<version>.json` を追加し、`server/release/release.go` の `CurrentVersion` を更新してビルドします。内容はアプリ内の「更新履歴」（`/updates`、各バージョン専用ページは `/updates/<version>`）と `GET /api/v1/updates` で公開されます。現在のバージョンは `/healthz` でも確認できます。
 - **ファイアウォール:** 公開するのは前段の HTTPS（443）のみにし、`127.0.0.1:8787` を直接インターネットに晒さないでください。
 
 ## 8. トラブルシューティング

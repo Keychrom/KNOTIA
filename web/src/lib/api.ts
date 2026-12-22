@@ -184,6 +184,26 @@ export interface TimelineViewInfo {
 	created_at: string;
 }
 
+export interface UpdateSection {
+	title: string;
+	items: string[];
+}
+
+export interface UpdateInfo {
+	version: string;
+	released_at: string;
+	title: string;
+	summary?: string;
+	sections: UpdateSection[];
+}
+
+export interface UpdatesResponse {
+	version: string;
+	count: number;
+	latest?: UpdateInfo;
+	updates: UpdateInfo[];
+}
+
 export interface RelayInfo {
 	id: string;
 	protocol: 'activitypub' | 'nostr' | 'atproto' | string;
@@ -492,7 +512,11 @@ export const api = {
 		}),
 	deleteTimelineView: (id: string) =>
 		request<void>(`/api/v1/timeline/views/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-	capabilities: () => request<{ capabilities: CapabilitySet[] }>('/api/v1/capabilities'),
+	capabilities: () =>
+		request<{ capabilities: CapabilitySet[]; version?: string }>('/api/v1/capabilities'),
+	updates: () => request<UpdatesResponse>('/api/v1/updates'),
+	update: (version: string) =>
+		request<UpdateInfo>(`/api/v1/updates/${encodeURIComponent(version)}`),
 	createPost: (body: {
 		content: string;
 		visibility: string;

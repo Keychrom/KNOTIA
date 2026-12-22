@@ -20,6 +20,7 @@ import (
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
 	"github.com/knotia-project/knotia/server/model"
+	"github.com/knotia-project/knotia/server/release"
 	"github.com/knotia-project/knotia/server/store"
 )
 
@@ -192,6 +193,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
+	mux.HandleFunc("GET /api/v1/updates", s.handleListUpdates)
+	mux.HandleFunc("GET /api/v1/updates/{version}", s.handleGetUpdate)
 
 	mux.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
@@ -338,7 +341,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
 		"service": "knotia",
-		"version": "0.1.0",
+		"version": release.CurrentVersion,
 		"time":    s.clock().UTC(),
 	})
 }
@@ -349,7 +352,10 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"capabilities": matrix})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"capabilities": matrix,
+		"version":      release.CurrentVersion,
+	})
 }
 
 func (s *Server) handleListAccounts(w http.ResponseWriter, r *http.Request) {

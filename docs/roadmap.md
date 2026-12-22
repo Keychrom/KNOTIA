@@ -2,6 +2,16 @@
 
 This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable and self-hostable.
 
+## Release versioning
+
+From the next update onward, user-facing releases are numbered **v0.8.1,
+v0.8.2, v0.8.3, …** (patch version increments on every update). Every release
+adds one release-notes file at `server/release/releases/<version>.json`, which
+is served by `GET /api/v1/updates` / `GET /api/v1/updates/{version}` and shown
+in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
+(`/updates/<version>`). The running version lives in `server/release/release.go`
+(`CurrentVersion`). See `specifications/core/updates.md`.
+
 ## v0.1 — Foundation
 
 - [x] Repository structure, docs and specifications
@@ -158,12 +168,20 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [ ] ActivityPub relay Follow/Accept subscription handshake (relay actor URL is configured manually and receives public posts; inbound relayed activities are accepted through the normal inbox)
 - [ ] AT Protocol firehose/Jetstream relay ingestion
 
-## v0.12 — Custom federation timeline tabs (current)
+## v0.12 — Custom federation timeline tabs
 
 - [x] Multi-protocol timeline filtering: `GET /api/v1/timeline?protocols=knotia,activitypub,nostr,atproto,rss,atom` (comma-separated, deduplicated, validated; works with `home`, `local` and `global` scopes; single `protocol=` remains supported)
 - [x] Saved custom views per account: `GET /api/v1/timeline/views`, `POST /api/v1/timeline/views` (`{ "name", "protocols": [...] }`), `DELETE /api/v1/timeline/views/{id}`; names 1–40 characters, protocols restricted to KNOTIA / ActivityPub / Nostr / AT Protocol / RSS / Atom, max 20 views per account, duplicate names rejected (`409`), persisted in the state snapshot
 - [x] Web UI: "+" button beside the refresh button in the home header opens a dialog to name the tab and choose protocols; saved tabs appear in the scope tab bar next to ホーム / ローカル / 連合; clicking a tab loads the filtered federation timeline; "×" deletes a tab
 - [ ] Reordering custom tabs and editing existing tabs in place
+
+## v0.8.1 — Update history & release versioning (current)
+
+- [x] Release notes package (`server/release/`): one embedded JSON file per release (`releases/<version>.json`), semver ordering, validation, `CurrentVersion = "0.8.1"`
+- [x] Public API: `GET /api/v1/updates` (current version, latest release, full list newest first) and `GET /api/v1/updates/{version}` (single release, 404 `not_found` for unknown versions); `/healthz` and `/api/v1/capabilities` advertise the running version
+- [x] Web UI: 更新履歴 page (`/updates`) with expandable version rows and link icons, dedicated per-version page (`/updates/<version>`), in-app navigation via left nav / right sidebar お知らせ card / footer, deep-link and browser back/forward support (restored after login)
+- [x] Version shown in the right footer (`KNOTIA v0.8.1`) and used for all future patch releases (0.8.2, …)
+- [x] Spec (`specifications/core/updates.md`) and README/roadmap documentation
 
 ## Later
 

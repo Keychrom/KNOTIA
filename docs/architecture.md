@@ -169,7 +169,8 @@ Adapters live under `adapters/` and implement `server/adapter.Adapter`.
 - Adapter (`adapters/nostr`, v0.4): `go-nostr` SimplePool with configurable relays (`KNOTIA_NOSTR_RELAYS`); kind 0 metadata and kind 1 note reads (NIP-10 reply targets, hashtag/mention tags); NIP-05 resolution.
 - Client-signed publishing: `POST /api/v1/nostr/events` verifies event ID + Schnorr signature, requires the author pubkey to match a verified linked Nostr identity, and broadcasts to relays. The server never holds `nsec`; adapter methods that imply server-side signing return 501.
 - Ownership proofs (`nostr-signature`): signed event whose content is a 16+ character challenge and timestamp is within 10 minutes.
-- Planned: Web UI client-side signing (NIP-07 / browser key), relay subscriptions for kinds 3/6/7 and live ingestion, NIP-46 remote signer.
+- Web UI (v0.4): Settings Nostr key panel (NIP-07 extension or browser-stored nsec; generate/import/remove), signed-challenge identity linking, automatic kind 1 cross-posting of public posts and replies to links relays via `POST /api/v1/nostr/events`.
+- Planned: client-signed reactions/reposts on remote Nostr posts, relay subscriptions for kinds 3/6/7 and live ingestion, NIP-46 remote signer.
 
 ### AT Protocol (phase 2)
 

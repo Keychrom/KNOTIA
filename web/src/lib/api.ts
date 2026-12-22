@@ -218,6 +218,23 @@ export const api = {
 		),
 	trends: (limit = 10) =>
 		request<{ tags: TrendTag[]; count: number }>(`/api/v1/trends?limit=${limit}`),
+	linkIdentity: (
+		accountId: string,
+		input: {
+			protocol: string;
+			identifier: string;
+			proof: { method: string; challenge?: string; signature?: string };
+		}
+	) =>
+		request<LinkedIdentity>(`/api/v1/accounts/${encodeURIComponent(accountId)}/identities`, {
+			method: 'POST',
+			body: JSON.stringify(input)
+		}),
+	publishNostrEvent: (event: Record<string, unknown>) =>
+		request<{ event_id: string; pubkey: string; accepted_relays: number; total_relays: number }>(
+			'/api/v1/nostr/events',
+			{ method: 'POST', body: JSON.stringify(event) }
+		),
 
 	// ---- Timeline & posts ----
 	timeline: (scope?: string, protocol?: string) => {

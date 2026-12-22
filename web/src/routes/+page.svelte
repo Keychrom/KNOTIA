@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
+	import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
+	import { nip19 } from 'nostr-tools';
 	import Icon from '$lib/Icon.svelte';
 	import {
 		api,
@@ -38,6 +40,21 @@
 	];
 	const VISIBILITIES = ['public', 'unlisted', 'followers', 'mentioned', 'private'];
 	const EMOJIS = ['👏', '🔥', '🎉', '❤️', '👍', '😊'];
+	interface NostrSignedEvent {
+		id: string;
+		pubkey: string;
+		created_at: number;
+		kind: number;
+		tags: string[][];
+		content: string;
+		sig: string;
+	}
+	interface Nip07Provider {
+		getPublicKey?: () => Promise<string>;
+		signEvent?: (event: unknown) => Promise<NostrSignedEvent>;
+	}
+	const NOSTR_KEY_STORAGE = 'knotia-nostr-nsec';
+
 	const CAP_ROWS: { key: string; label: string }[] = [
 		{ key: 'publish', label: '投稿' },
 		{ key: 'reply', label: '返信' },
@@ -76,6 +93,16 @@
 	let tokenName = $state('');
 	let newToken = $state('');
 
+	// Nostr signing material stays in the browser (localStorage) or in a
+	// NIP-07 extension; it is never sent to the KNOTIA server.
+	let nostrSecretHex = $state('');
+	let nostrPubkey = $state('');
+	let nostrNsecInput = $state('');
+	let nostrBackup = $state('');
+	let nostrStatus = $state('');
+	let nip07Available = $state(false);
+	let nostrBusy = $state(false);
+
 	let composerText = $state('');
 	let composerVisibility = $state('public');
 	let composerDeliveries = $state<Delivery[]>([]);
@@ -94,6 +121,8 @@
 	let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
 	let unreadCount = $derived(notifications.filter((n) => !n.read).length);
+	let linkedNostr = $derived(me?.linked_identities.find((li) => li.protocol === 'nostr') ?? null);
+	let nostrReady = $derived((nip07Available || nostrSecretHex !== '') && nostrPubkey !== '');
 	let headerTitle = $derived(
 		view === 'home'
 			? 'ホーム'
@@ -113,6 +142,7 @@
 		applyTheme(theme);
 		updateClock();
 		clockTimer = setInterval(updateClock, 20000);
+		void initNostrKey();
 		void init();
 	});
 
@@ -135,6 +165,200 @@
 		const now = new Date();
 		clockText = now.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
 		dateText = now.toLocaleDateString('ja-JP', { month: 'long', day: 'numeric', weekday: 'long' });
+	}
+
+	// ---- Nostr client-side signing ----
+
+	function hexToBytes(hex: string): Uint8Array {
+		const out = new Uint8Array(hex.length / 2);
+		for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+		return out;
+	}
+
+	function bytesToHex(bytes: Uint8Array): string {
+		return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+	}
+
+	function normalizeNsecInput(input: string): string | null {
+		const s = input.trim();
+		if (!s) return null;
+		if (s.startsWith('nsec1')) {
+			try {
+				const decoded = nip19.decode(s);
+				if (decoded.type === 'nsec') {
+					const data = decoded.data as unknown;
+					return typeof data === 'string' ? data : bytesToHex(data as Uint8Array);
+				}
+			} catch {
+				return null;
+			}
+		}
+		if (/^[0-9a-fA-F]{64}$/.test(s)) return s.toLowerCase();
+		return null;
+	}
+
+	function randomHex(bytes = 16): string {
+		const arr = new Uint8Array(bytes);
+		crypto.getRandomValues(arr);
+		return bytesToHex(arr);
+	}
+
+	function npubToHex(identifier: string): string {
+		const id = identifier.trim().replace(/^nostr:/, '');
+		if (/^[0-9a-fA-F]{64}$/.test(id)) return id.toLowerCase();
+		try {
+			const decoded = nip19.decode(id);
+			if (decoded.type === 'npub' && typeof decoded.data === 'string') return decoded.data.toLowerCase();
+		} catch {
+			return '';
+		}
+		return '';
+	}
+
+	function nip07(): Nip07Provider | undefined {
+		return (window as unknown as { nostr?: Nip07Provider }).nostr;
+	}
+
+	async function initNostrKey() {
+		if (typeof window === 'undefined') return;
+		const provider = nip07();
+		if (provider?.getPublicKey) {
+			try {
+				const pk = await provider.getPublicKey();
+				if (pk) {
+					nip07Available = true;
+					nostrPubkey = pk;
+					nostrStatus = 'NIP-07 拡張機能の鍵を使用します';
+				}
+			} catch {
+				// permission not granted yet
+			}
+		}
+		const saved = localStorage.getItem(NOSTR_KEY_STORAGE);
+		if (saved) {
+			const hex = normalizeNsecInput(saved);
+			if (hex) {
+				try {
+					nostrSecretHex = hex;
+					if (!nip07Available) {
+						nostrPubkey = getPublicKey(hexToBytes(hex));
+						nostrStatus = 'ブラウザーに保存された鍵を使用します';
+					}
+				} catch {
+					nostrSecretHex = '';
+				}
+			}
+		}
+	}
+
+	function saveLocalNostrKey(input: string): boolean {
+		const hex = normalizeNsecInput(input);
+		if (!hex) return false;
+		try {
+			const pk = getPublicKey(hexToBytes(hex));
+			nostrSecretHex = hex;
+			nostrPubkey = pk;
+			localStorage.setItem(NOSTR_KEY_STORAGE, input.trim().startsWith('nsec1') ? input.trim() : hex);
+			nostrNsecInput = '';
+			nostrBackup = '';
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
+	function generateNostrKey() {
+		const sk = generateSecretKey();
+		const hex = bytesToHex(sk);
+		nostrSecretHex = hex;
+		nostrPubkey = getPublicKey(sk);
+		localStorage.setItem(NOSTR_KEY_STORAGE, hex);
+		nostrBackup = nip19.nsecEncode(sk);
+		nostrNsecInput = '';
+		nostrStatus = '新しい鍵を生成しました。nsec を安全な場所にバックアップしてください（サーバーには送信されません）。';
+	}
+
+	function clearLocalNostrKey() {
+		nostrSecretHex = '';
+		nostrBackup = '';
+		localStorage.removeItem(NOSTR_KEY_STORAGE);
+		if (!nip07Available) nostrPubkey = '';
+		nostrStatus = '';
+	}
+
+	async function signNostrEvent(kind: number, content: string, tags: string[][] = []): Promise<NostrSignedEvent | null> {
+		const unsigned = { kind, created_at: Math.floor(Date.now() / 1000), tags, content };
+		const provider = nip07();
+		if (nip07Available && provider?.signEvent) {
+			try {
+				return await provider.signEvent(unsigned);
+			} catch {
+				throw new Error('NIP-07 での署名がキャンセルされました');
+			}
+		}
+		if (nostrSecretHex) {
+			return finalizeEvent(unsigned, hexToBytes(nostrSecretHex)) as unknown as NostrSignedEvent;
+		}
+		return null;
+	}
+
+	async function linkNostrIdentity() {
+		if (!me || nostrBusy) return;
+		nostrBusy = true;
+		error = '';
+		notice = '';
+		try {
+			if (!nip07Available && nostrNsecInput.trim()) {
+				if (!saveLocalNostrKey(nostrNsecInput)) {
+					error = 'nsec（または64桁hex）を正しく入力してください。';
+					return;
+				}
+			}
+			let pub = nostrPubkey;
+			if (nip07Available && nip07()?.getPublicKey) {
+				pub = await nip07()!.getPublicKey!();
+				nostrPubkey = pub;
+			}
+			if (!pub) {
+				error = 'Nostr の鍵を設定するか、NIP-07 拡張機能を有効にしてください。';
+				return;
+			}
+			const challenge = 'knotia-verify-' + randomHex(16);
+			const ev = await signNostrEvent(22242, challenge, [['relay', 'wss://relay.damus.io']]);
+			if (!ev) {
+				error = 'Nostr イベントに署名できませんでした。';
+				return;
+			}
+			const npub = nip19.npubEncode(pub);
+			await api.linkIdentity(me.id, {
+				protocol: 'nostr',
+				identifier: npub,
+				proof: { method: 'nostr-signature', challenge, signature: JSON.stringify(ev) }
+			});
+			me = await api.me();
+			nostrStatus = 'Nostr Identity をリンクしました';
+			notice = 'Nostr Identity をリンクしました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			nostrBusy = false;
+		}
+	}
+
+	async function mirrorToNostr(content: string, target?: PostView): Promise<string> {
+		if (!me || !nostrReady || !linkedNostr || !nostrPubkey) return '';
+		const linkedPub = npubToHex(linkedNostr.identifier);
+		if (!linkedPub || linkedPub !== nostrPubkey.toLowerCase()) return '';
+		const tags: string[][] = [];
+		for (const m of content.matchAll(/#([\p{L}\p{N}_]+)/gu)) tags.push(['t', m[1].toLowerCase()]);
+		if (target && target.source.protocol === 'nostr' && target.source.source_object_id) {
+			tags.push(['e', target.source.source_object_id, '', 'reply']);
+			tags.push(['p', target.author.id]);
+		}
+		const ev = await signNostrEvent(1, content, tags);
+		if (!ev) return '';
+		const res = await api.publishNostrEvent(ev as unknown as Record<string, unknown>);
+		return `Nostr: ${res.accepted_relays}/${res.total_relays} リレーに配信しました`;
 	}
 
 	async function init() {
@@ -367,13 +591,14 @@
 
 	async function createPost() {
 		if (!me || !composerText.trim() || busy) return;
+		const content = composerText.trim();
 		busy = true;
 		error = '';
 		notice = '';
 		composerDeliveries = [];
 		try {
 			const res = await api.createPost({
-				content: composerText.trim(),
+				content,
 				visibility: composerVisibility
 			});
 			composerText = '';
@@ -383,6 +608,14 @@
 			await loadTrends();
 			await refreshMe();
 			if (view === 'profile') await loadProfilePosts();
+			if (composerVisibility === 'public' && nostrReady && linkedNostr) {
+				try {
+					const msg = await mirrorToNostr(content);
+					if (msg) notice = msg;
+				} catch (e) {
+					notice = `Nostr への配信に失敗しました: ${describeError(e)}`;
+				}
+			}
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -401,14 +634,15 @@
 		replyVisibility = post.visibility;
 	}
 
-	async function submitReply(postId: string) {
+	async function submitReply(post: PostView) {
 		if (!me || !replyText.trim() || busy) return;
+		const content = replyText.trim();
 		busy = true;
 		error = '';
 		notice = '';
 		try {
-			const res = await api.reply(postId, {
-				content: replyText.trim(),
+			const res = await api.reply(post.id, {
+				content,
 				visibility: replyVisibility
 			});
 			lastDeliveries = res.deliveries ?? [];
@@ -417,6 +651,14 @@
 			await loadTimeline();
 			if (view === 'profile') await loadProfilePosts();
 			await refreshMe();
+			if (replyVisibility === 'public' && post.source.protocol === 'nostr' && nostrReady && linkedNostr) {
+				try {
+					const msg = await mirrorToNostr(content, post);
+					if (msg) notice = msg;
+				} catch (e) {
+					notice = `Nostr への配信に失敗しました: ${describeError(e)}`;
+				}
+			}
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -727,7 +969,7 @@
 						</label>
 						<div class="spacer"></div>
 						<button class="ghost sm" onclick={() => (replyingTo = null)}>キャンセル</button>
-						<button class="primary sm" onclick={() => submitReply(post.id)} disabled={busy || !replyText.trim()}>
+						<button class="primary sm" onclick={() => submitReply(post)} disabled={busy || !replyText.trim()}>
 							返信
 						</button>
 					</div>
@@ -1035,6 +1277,71 @@
 						{#if me.linked_identities.length === 0}
 							<p class="muted small">連携済みの外部アイデンティティはありません。</p>
 						{/if}
+					</div>
+
+					<div class="settings-card">
+						<h2><Icon name="key" size={16} /> Nostr 署名鍵（クライアント保持）</h2>
+						<p class="muted small">
+							秘密鍵（nsec）はサーバーに送信されず、このブラウザー（localStorage）または NIP-07
+							拡張機能の中だけで使われます。
+						</p>
+						{#if nip07Available}
+							<p class="small">
+								<span class="vis-tag">NIP-07</span>
+								{nostrPubkey ? nip19.npubEncode(nostrPubkey) : '拡張機能の鍵を使用します'}
+							</p>
+						{:else if nostrSecretHex}
+							<p class="small">ブラウザー保存鍵: <code>{nip19.npubEncode(nostrPubkey)}</code></p>
+						{/if}
+						{#if nostrBackup}
+							<div class="token-reveal">
+								<p>生成した nsec（この画面でのみ表示されます）:</p>
+								<code>{nostrBackup}</code>
+							</div>
+						{/if}
+						<div class="token-form">
+							<input
+								type="password"
+								bind:value={nostrNsecInput}
+								placeholder="nsec1… または 64桁 hex"
+								autocomplete="off" />
+							<button
+								class="ghost sm"
+								disabled={nostrBusy}
+								onclick={() => {
+									if (saveLocalNostrKey(nostrNsecInput)) {
+										nostrStatus = '鍵を読み込みました（このブラウザー内のみ）';
+										error = '';
+									} else {
+										error = 'nsec（または64桁hex）を正しく入力してください。';
+									}
+								}}>
+								読み込み
+							</button>
+						</div>
+						<div class="composer-row">
+							<button class="ghost sm" onclick={generateNostrKey} disabled={nostrBusy}>新しい鍵を生成</button>
+							{#if nostrSecretHex}
+								<button class="ghost sm" onclick={clearLocalNostrKey} disabled={nostrBusy}>鍵を削除</button>
+							{/if}
+							<span class="spacer"></span>
+							<button
+								class="primary sm"
+								onclick={linkNostrIdentity}
+								disabled={nostrBusy || (!nostrPubkey && !nostrNsecInput.trim())}>
+								Nostr Identity をリンク
+							</button>
+						</div>
+						{#if nostrStatus}<p class="muted small">{nostrStatus}</p>{/if}
+						{#if linkedNostr}
+							<p class="small">
+								リンク済み: <strong>{linkedNostr.display_handle || linkedNostr.identifier}</strong>
+							</p>
+						{/if}
+						<p class="muted small">
+							公開（public）投稿を作成すると、リンク済みの Nostr 鍵で kind 1
+							イベントに署名してリレーへも配信します。
+						</p>
 					</div>
 
 					<div class="settings-card">

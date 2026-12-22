@@ -48,7 +48,7 @@ optional `warning`, effective `value`, `default`, and `source`
 | サーバー・アクセス | `listen_addr`, `domain`, `instance_url`, `cors_origin`, `web_dir`, `knp_key_file` | `cors_origin` only |
 | 永続化 | `state_file`, `database_url` | restart |
 | メディア | `media_storage`, `media_dir`, `s3_endpoint`, `s3_bucket`, `s3_access_key`, `s3_secret_key`, `s3_region`, `s3_prefix` | yes |
-| 連合・フィード | `nostr_relays`, `atproto_jetstream`, `feeds_allow_private`, `adapter_plugins`, `demo` | except `adapter_plugins`, `demo` |
+| 連合・フィード | `nostr_relays`, `atproto_jetstream`, `concrnt_servers`, `feeds_allow_private`, `adapter_plugins`, `demo` | except `adapter_plugins`, `demo` |
 | 認証・投稿 | `rpid`, `rp_origins`, `edit_window` | yes |
 
 Startup-only values take effect on the next process start (the Web UI marks

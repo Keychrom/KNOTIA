@@ -1,4 +1,12 @@
-export type Protocol = 'knotia' | 'activitypub' | 'nostr' | 'atproto' | 'matrix' | 'rss' | 'atom';
+export type Protocol =
+	| 'knotia'
+	| 'activitypub'
+	| 'nostr'
+	| 'atproto'
+	| 'concrnt'
+	| 'matrix'
+	| 'rss'
+	| 'atom';
 
 export interface Author {
 	protocol: Protocol;

@@ -9,6 +9,7 @@ const (
 	ProtocolActivityPub Protocol = "activitypub"
 	ProtocolNostr       Protocol = "nostr"
 	ProtocolATProto     Protocol = "atproto"
+	ProtocolConcrnt     Protocol = "concrnt"
 	ProtocolMatrix      Protocol = "matrix"
 	ProtocolRSS         Protocol = "rss"
 	ProtocolAtom        Protocol = "atom"
@@ -18,7 +19,7 @@ const (
 func (p Protocol) Valid() bool {
 	switch p {
 	case ProtocolKnotia, ProtocolActivityPub, ProtocolNostr, ProtocolATProto,
-		ProtocolMatrix, ProtocolRSS, ProtocolAtom:
+		ProtocolConcrnt, ProtocolMatrix, ProtocolRSS, ProtocolAtom:
 		return true
 	}
 	return false
@@ -40,6 +41,8 @@ func (p Protocol) DisplayName() string {
 		return "Nostr"
 	case ProtocolATProto:
 		return "AT Protocol"
+	case ProtocolConcrnt:
+		return "Concrnt"
 	case ProtocolMatrix:
 		return "Matrix"
 	case ProtocolRSS:

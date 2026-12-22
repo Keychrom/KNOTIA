@@ -53,7 +53,8 @@ func (r *IdentityResolver) Parse(raw string) (ParsedIdentity, error) {
 	low := strings.ToLower(s)
 	for _, p := range []model.Protocol{
 		model.ProtocolKnotia, model.ProtocolActivityPub, model.ProtocolNostr,
-		model.ProtocolATProto, model.ProtocolMatrix, model.ProtocolRSS, model.ProtocolAtom,
+		model.ProtocolATProto, model.ProtocolConcrnt, model.ProtocolMatrix,
+		model.ProtocolRSS, model.ProtocolAtom,
 	} {
 		prefix := string(p) + ":"
 		if strings.HasPrefix(low, prefix) {
@@ -97,6 +98,12 @@ func (r *IdentityResolver) Parse(raw string) (ParsedIdentity, error) {
 	// AT Protocol DID.
 	if strings.HasPrefix(low, "did:") {
 		return ParsedIdentity{Protocol: model.ProtocolATProto, Identifier: s}, nil
+	}
+
+	// Concrnt CCKV/CCFS URIs and CCIDs.
+	if strings.HasPrefix(low, "cckv://") || strings.HasPrefix(low, "ccfs://") ||
+		(strings.HasPrefix(low, "con1") && len(s) >= 20) {
+		return ParsedIdentity{Protocol: model.ProtocolConcrnt, Identifier: s}, nil
 	}
 
 	// URL form.
@@ -186,6 +193,12 @@ func (r *IdentityResolver) parseFor(p model.Protocol, rest string) (ParsedIdenti
 	case model.ProtocolATProto:
 		id := rest
 		if !strings.HasPrefix(strings.ToLower(id), "did:") && !strings.HasPrefix(strings.ToLower(id), "at://") && !strings.HasPrefix(strings.ToLower(id), "https://") {
+			id = strings.TrimPrefix(id, "@")
+		}
+		return ParsedIdentity{Protocol: p, Identifier: id}, nil
+	case model.ProtocolConcrnt:
+		id := rest
+		if !strings.HasPrefix(strings.ToLower(id), "cckv://") && !strings.HasPrefix(strings.ToLower(id), "ccfs://") {
 			id = strings.TrimPrefix(id, "@")
 		}
 		return ParsedIdentity{Protocol: p, Identifier: id}, nil

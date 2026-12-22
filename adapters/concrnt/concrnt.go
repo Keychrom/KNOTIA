@@ -1,0 +1,774 @@
+// Package concrnt implements a read-only KNOTIA adapter for the Concrnt
+// protocol (https://square.concrnt.net/protocol/): server discovery, entity and
+// document resolution, profile fetch, post mapping and public community
+// timeline reads. Concrnt writes require client-held secp256k1 identity keys
+// and are intentionally out of scope for this adapter.
+package concrnt
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/knotia-project/knotia/server/adapter"
+	"github.com/knotia-project/knotia/server/model"
+)
+
+const (
+	// DefaultServerURL is the official Concrnt server used by concrnt.world
+	// when no admin-configured Concrnt server is present.
+	DefaultServerURL = "https://ariake.concrnt.net"
+	defaultTimeout   = 15 * time.Second
+	maxResponseBytes = 4 << 20
+	userAgent        = "KNOTIA/0.8 (+Concrnt reader)"
+	serverCacheTTL   = 10 * time.Minute
+	entityCacheTTL   = 10 * time.Minute
+	profileCacheTTL  = 10 * time.Minute
+
+	schemaCommunityTimeline = "https://schema.concrnt.world/t/community.json"
+)
+
+var (
+	_              adapter.Adapter = (*Adapter)(nil)
+	hashtagPattern                 = regexp.MustCompile(`#([\p{L}\p{N}_]{1,50})`)
+)
+
+type serverInfo struct {
+	Version   string            `json:"version"`
+	Domain    string            `json:"domain"`
+	CSID      string            `json:"csid"`
+	Layer     string            `json:"layer"`
+	Endpoints map[string]string `json:"endpoints"`
+	fetchedAt time.Time
+}
+
+type entityValue struct {
+	Domain string `json:"domain"`
+	Alias  string `json:"alias"`
+}
+
+type profileValue struct {
+	Username    string `json:"username"`
+	Description string `json:"description"`
+	Avatar      string `json:"avatar"`
+	Banner      string `json:"banner"`
+}
+
+type signedDocument struct {
+	CCKV     string          `json:"cckv"`
+	CCFS     string          `json:"ccfs"`
+	Document string          `json:"document"`
+	Proof    json.RawMessage `json:"proof"`
+}
+
+type proofInfo struct {
+	Type      string `json:"type"`
+	Signature string `json:"signature"`
+	Key       string `json:"key"`
+	Href      string `json:"href"`
+}
+
+type concrntDocument struct {
+	Kind       string          `json:"kind"`
+	Key        string          `json:"key"`
+	Schema     string          `json:"schema"`
+	Value      json.RawMessage `json:"value"`
+	Author     string          `json:"author"`
+	CreatedAt  time.Time       `json:"createdAt"`
+	Distribute []string        `json:"distributes,omitempty"`
+	Associate  string          `json:"associate,omitempty"`
+}
+
+type messageValue struct {
+	Body      string `json:"body"`
+	TargetURI string `json:"targetURI"`
+	Medias    []struct {
+		MediaURL     string `json:"mediaURL"`
+		MediaType    string `json:"mediaType"`
+		ThumbnailURL string `json:"thumbnailURL"`
+		AltText      string `json:"altText"`
+	} `json:"medias"`
+	ProfileOverride *struct {
+		Username string `json:"username"`
+		Avatar   string `json:"avatar"`
+	} `json:"profileOverride"`
+}
+
+type resolvedDocument struct {
+	SD  signedDocument
+	Doc concrntDocument
+	Raw []byte
+}
+
+// Community is a public Concrnt community timeline discovered on a server.
+type Community struct {
+	URI         string `json:"uri"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// TimelineEntry is an item returned by net.concrnt.world.timeline.recent.
+type TimelineEntry struct {
+	Href      string    `json:"href"`
+	Timestamp time.Time `json:"timestamp"`
+	Source    string    `json:"source"`
+}
+
+// Adapter implements read-only Concrnt federation.
+type Adapter struct {
+	mu       sync.RWMutex
+	baseURLs []string
+	client   *http.Client
+	now      func() time.Time
+
+	cacheMu sync.RWMutex
+	servers map[string]serverCacheEntry
+	domains map[string]domainCacheEntry
+}
+
+type serverCacheEntry struct {
+	info      serverInfo
+	fetchedAt time.Time
+}
+
+type domainCacheEntry struct {
+	domain    string
+	alias     string
+	fetchedAt time.Time
+}
+
+type profileCacheEntry struct {
+	profile   *adapter.RemoteProfile
+	fetchedAt time.Time
+}
+
+// New returns a Concrnt adapter pointed at the default public server.
+func New() *Adapter { return NewWithOptions(nil, "") }
+
+// NewWithOptions creates an adapter with a custom client and default server.
+func NewWithOptions(client *http.Client, serverURL string) *Adapter {
+	if client == nil {
+		client = &http.Client{Timeout: defaultTimeout}
+	}
+	if strings.TrimSpace(serverURL) == "" {
+		serverURL = DefaultServerURL
+	}
+	a := &Adapter{
+		client:  client,
+		now:     time.Now,
+		servers: make(map[string]serverCacheEntry),
+		domains: make(map[string]domainCacheEntry),
+	}
+	a.baseURLs = normalizeServers([]string{serverURL})
+	return a
+}
+
+// NewWithBases creates an adapter with explicit servers and a custom client.
+func NewWithBases(client *http.Client, servers []string) *Adapter {
+	a := NewWithOptions(client, "")
+	a.SetBaseURLs(servers)
+	return a
+}
+
+// Protocol returns the Concrnt protocol identifier.
+func (a *Adapter) Protocol() model.Protocol { return model.ProtocolConcrnt }
+
+// Capabilities declares Concrnt read support and its limitations.
+func (a *Adapter) Capabilities(ctx context.Context) (adapter.CapabilitySet, error) {
+	return adapter.CapabilitySet{
+		Protocol:    model.ProtocolConcrnt,
+		DisplayName: "Concrnt",
+		Supports: map[adapter.Capability]adapter.SupportLevel{
+			adapter.CapFetchProfile:  adapter.SupportFull,
+			adapter.CapFetchPost:     adapter.SupportFull,
+			adapter.CapPublish:       adapter.SupportUnsupported,
+			adapter.CapReply:         adapter.SupportUnsupported,
+			adapter.CapFollow:        adapter.SupportUnsupported,
+			adapter.CapLike:          adapter.SupportUnsupported,
+			adapter.CapEmojiReaction: adapter.SupportUnsupported,
+			adapter.CapRepost:        adapter.SupportUnsupported,
+			adapter.CapQuote:         adapter.SupportUnsupported,
+			adapter.CapEdit:          adapter.SupportUnsupported,
+			adapter.CapDelete:        adapter.SupportUnsupported,
+			adapter.CapSearch:        adapter.SupportUnsupported,
+			adapter.CapPoll:          adapter.SupportUnsupported,
+		},
+		Visibilities: []model.Visibility{model.VisibilityPublic},
+		Notes: map[adapter.Capability]string{
+			adapter.CapFetchProfile: "Reads Concrnt entity and profile documents (cckv://) from the user's home server.",
+			adapter.CapFetchPost:    "Reads signed Concrnt message documents (plaintext, markdown, gfm, mfm, media, reply, reroute).",
+			adapter.CapPublish:      "Concrnt writes are signed with client-held secp256k1 identity keys; this adapter is read-only.",
+		},
+	}, nil
+}
+
+func normalizeServers(urls []string) []string {
+	seen := make(map[string]bool)
+	out := make([]string, 0, len(urls))
+	for _, raw := range urls {
+		u := strings.TrimRight(strings.TrimSpace(raw), "/")
+		if u == "" {
+			continue
+		}
+		parsed, err := url.Parse(u)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			continue
+		}
+		if seen[u] {
+			continue
+		}
+		seen[u] = true
+		out = append(out, u)
+	}
+	if len(out) == 0 {
+		out = []string{DefaultServerURL}
+	}
+	return out
+}
+
+// SetBaseURLs replaces the configured Concrnt server base URLs. An empty list
+// falls back to the default public server.
+func (a *Adapter) SetBaseURLs(urls []string) {
+	a.mu.Lock()
+	a.baseURLs = normalizeServers(urls)
+	a.cacheMu.Lock()
+	a.servers = make(map[string]serverCacheEntry)
+	a.cacheMu.Unlock()
+	a.mu.Unlock()
+}
+
+// BaseURLs returns a copy of the configured Concrnt server base URLs.
+func (a *Adapter) BaseURLs() []string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return append([]string(nil), a.baseURLs...)
+}
+
+func (a *Adapter) getJSON(ctx context.Context, endpoint string, out any) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("concrnt: invalid URL: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("concrnt: GET %s: %w", endpoint, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusBadRequest {
+		return nil, fmt.Errorf("%w: %s", adapter.ErrNotFound, endpoint)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("concrnt: GET %s: status %d", endpoint, resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return nil, fmt.Errorf("concrnt: read response: %w", err)
+	}
+	if out != nil {
+		if err := json.Unmarshal(data, out); err != nil {
+			return nil, fmt.Errorf("concrnt: decode response: %w", err)
+		}
+	}
+	return data, nil
+}
+
+func (a *Adapter) getServer(ctx context.Context, baseURL string) (*serverInfo, error) {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if baseURL == "" {
+		return nil, errors.New("concrnt: empty server URL")
+	}
+	now := a.now()
+	a.cacheMu.RLock()
+	entry, ok := a.servers[baseURL]
+	a.cacheMu.RUnlock()
+	if ok && now.Sub(entry.fetchedAt) < serverCacheTTL {
+		info := entry.info
+		return &info, nil
+	}
+	var info serverInfo
+	if _, err := a.getJSON(ctx, baseURL+"/.well-known/concrnt", &info); err != nil {
+		return nil, err
+	}
+	if info.Domain == "" || !strings.HasPrefix(info.Version, "2") {
+		return nil, fmt.Errorf("concrnt: %s does not advertise a Concrnt v2 server document", baseURL)
+	}
+	info.fetchedAt = now
+	a.cacheMu.Lock()
+	a.servers[baseURL] = serverCacheEntry{info: info, fetchedAt: now}
+	a.cacheMu.Unlock()
+	return &info, nil
+}
+
+func expandTemplate(tmpl string, args map[string]string) string {
+	if idx := strings.Index(tmpl, "{?"); idx >= 0 {
+		path := tmpl[:idx]
+		rest := tmpl[idx+2:]
+		end := strings.IndexByte(rest, '}')
+		if end >= 0 {
+			names := strings.Split(rest[:end], ",")
+			q := url.Values{}
+			for _, name := range names {
+				name = strings.TrimSpace(name)
+				if v := args[name]; v != "" {
+					q.Set(name, v)
+				}
+			}
+			if encoded := q.Encode(); encoded != "" {
+				return path + "?" + encoded
+			}
+			return path
+		}
+	}
+	out := tmpl
+	for k, v := range args {
+		out = strings.ReplaceAll(out, "{"+k+"}", url.QueryEscape(v))
+	}
+	return out
+}
+
+func endpointURL(baseURL string, server *serverInfo, endpointName string, args map[string]string) (string, error) {
+	tmpl, ok := server.Endpoints[endpointName]
+	if !ok || strings.TrimSpace(tmpl) == "" {
+		return "", fmt.Errorf("concrnt: server %s does not advertise %s", server.Domain, endpointName)
+	}
+	expanded := expandTemplate(tmpl, args)
+	base, err := url.Parse(strings.TrimRight(baseURL, "/") + "/")
+	if err != nil {
+		return "", err
+	}
+	ref, err := url.Parse(expanded)
+	if err != nil {
+		return "", err
+	}
+	return base.ResolveReference(ref).String(), nil
+}
+
+func serverBaseForHost(host string) string {
+	host = strings.TrimSpace(host)
+	if strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://") {
+		return strings.TrimRight(host, "/")
+	}
+	lower := strings.ToLower(host)
+	if strings.HasPrefix(lower, "localhost") || strings.HasPrefix(lower, "127.0.0.1") {
+		return "http://" + host
+	}
+	return "https://" + host
+}
+
+func isCCID(owner string) bool {
+	return strings.HasPrefix(strings.ToLower(owner), "con1")
+}
+
+func ownerOfURI(uri string) string {
+	parsed, err := url.Parse(uri)
+	if err != nil {
+		return ""
+	}
+	return parsed.Host
+}
+
+func (a *Adapter) entityDomain(ctx context.Context, ccid string) (domain, alias string, err error) {
+	now := a.now()
+	a.cacheMu.RLock()
+	entry, ok := a.domains[ccid]
+	a.cacheMu.RUnlock()
+	if ok && now.Sub(entry.fetchedAt) < entityCacheTTL {
+		return entry.domain, entry.alias, nil
+	}
+	resolved, err := a.resolveDocument(ctx, "cckv://"+ccid, "")
+	if err != nil {
+		return "", "", err
+	}
+	var val entityValue
+	if err := json.Unmarshal(resolved.Doc.Value, &val); err != nil || strings.TrimSpace(val.Domain) == "" {
+		return "", "", fmt.Errorf("concrnt: entity %s has no domain", ccid)
+	}
+	val.Domain = strings.TrimSpace(val.Domain)
+	val.Alias = strings.TrimSpace(val.Alias)
+	a.cacheMu.Lock()
+	a.domains[ccid] = domainCacheEntry{domain: val.Domain, alias: val.Alias, fetchedAt: now}
+	a.cacheMu.Unlock()
+	return val.Domain, val.Alias, nil
+}
+
+func (a *Adapter) resolveDocument(ctx context.Context, uri, hintBase string) (*resolvedDocument, error) {
+	uri = strings.TrimSpace(uri)
+	if !strings.HasPrefix(strings.ToLower(uri), "cckv://") && !strings.HasPrefix(strings.ToLower(uri), "ccfs://") {
+		return nil, fmt.Errorf("%w: invalid Concrnt URI %q", adapter.ErrNotFound, uri)
+	}
+	owner := ownerOfURI(uri)
+	if owner == "" {
+		return nil, fmt.Errorf("%w: Concrnt URI has no owner", adapter.ErrNotFound)
+	}
+	candidates := make([]string, 0, 3)
+	addCandidate := func(base string) {
+		base = strings.TrimRight(strings.TrimSpace(base), "/")
+		if base == "" {
+			return
+		}
+		for _, c := range candidates {
+			if c == base {
+				return
+			}
+		}
+		candidates = append(candidates, base)
+	}
+	if hintBase != "" {
+		addCandidate(hintBase)
+	}
+	if isCCID(owner) {
+		now := a.now()
+		a.cacheMu.RLock()
+		entry, cached := a.domains[owner]
+		a.cacheMu.RUnlock()
+		if cached && now.Sub(entry.fetchedAt) < entityCacheTTL {
+			addCandidate(serverBaseForHost(entry.domain))
+		} else if !strings.EqualFold(strings.TrimRight(uri, "/"), "cckv://"+owner) {
+			if domain, _, err := a.entityDomain(ctx, owner); err == nil {
+				addCandidate(serverBaseForHost(domain))
+			}
+		}
+	} else {
+		addCandidate(serverBaseForHost(owner))
+	}
+	for _, base := range a.BaseURLs() {
+		addCandidate(base)
+	}
+	var lastErr error
+	for _, base := range candidates {
+		server, err := a.getServer(ctx, base)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		endpoint, err := endpointURL(base, server, "net.concrnt.core.resolve", map[string]string{"uri": uri})
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		var sd signedDocument
+		raw, err := a.getJSON(ctx, endpoint, &sd)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if strings.TrimSpace(sd.Document) == "" {
+			lastErr = fmt.Errorf("%w: signed document %s is empty", adapter.ErrNotFound, uri)
+			continue
+		}
+		var doc concrntDocument
+		if err := json.Unmarshal([]byte(sd.Document), &doc); err != nil {
+			lastErr = fmt.Errorf("concrnt: decode document %s: %w", uri, err)
+			continue
+		}
+		return &resolvedDocument{SD: sd, Doc: doc, Raw: raw}, nil
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("%w: %s", adapter.ErrNotFound, uri)
+}
+
+func (a *Adapter) profileFor(ctx context.Context, ccid string) (*adapter.RemoteProfile, error) {
+	ccid = strings.TrimSpace(strings.TrimPrefix(ccid, "concrnt:"))
+	if ccid == "" {
+		return nil, fmt.Errorf("%w: empty Concrnt identifier", adapter.ErrNotFound)
+	}
+	domain, alias, err := a.entityDomain(ctx, ccid)
+	instance := ""
+	if err == nil {
+		instance = domain
+	}
+	profileURI := "cckv://" + ccid + "/concrnt.world/profiles/main"
+	hint := ""
+	if domain != "" {
+		hint = serverBaseForHost(domain)
+	}
+	resolved, err := a.resolveDocument(ctx, profileURI, hint)
+	if err != nil {
+		// A user may exist without a profile document; use the entity.
+		if domain == "" {
+			return nil, err
+		}
+		handle := "@" + ccid
+		if alias != "" {
+			handle = "@" + alias
+		}
+		return &adapter.RemoteProfile{
+			Protocol: model.ProtocolConcrnt, ID: ccid, Handle: handle,
+			DisplayName: ccid, Instance: domain,
+		}, nil
+	}
+	var val profileValue
+	_ = json.Unmarshal(resolved.Doc.Value, &val)
+	username := strings.TrimSpace(val.Username)
+	handle := "@" + ccid
+	if alias != "" {
+		handle = "@" + alias
+	} else if username != "" && domain != "" {
+		handle = "@" + username + "@" + domain
+	}
+	display := username
+	if display == "" {
+		display = alias
+	}
+	if display == "" {
+		display = ccid
+	}
+	return &adapter.RemoteProfile{
+		Protocol:    model.ProtocolConcrnt,
+		ID:          ccid,
+		Handle:      handle,
+		DisplayName: display,
+		Bio:         strings.TrimSpace(val.Description),
+		AvatarURL:   strings.TrimSpace(val.Avatar),
+		Instance:    instance,
+		Raw:         resolved.Raw,
+	}, nil
+}
+
+// FetchProfile resolves a Concrnt CCID (optionally with a "concrnt:" prefix)
+// to a profile using the entity and profile documents.
+func (a *Adapter) FetchProfile(ctx context.Context, identifier string) (*adapter.RemoteProfile, error) {
+	id := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(identifier), "concrnt:"))
+	if id == "" {
+		return nil, fmt.Errorf("%w: empty Concrnt identifier", adapter.ErrNotFound)
+	}
+	if strings.HasPrefix(strings.ToLower(id), "cckv://") {
+		owner := ownerOfURI(id)
+		if owner == "" {
+			return nil, fmt.Errorf("%w: invalid Concrnt profile URI", adapter.ErrNotFound)
+		}
+		id = owner
+	}
+	return a.profileFor(ctx, id)
+}
+
+// FetchPost fetches a Concrnt message document and maps it to the common model.
+func (a *Adapter) FetchPost(ctx context.Context, objectID string) (*adapter.RemotePost, error) {
+	resolved, err := a.resolveDocument(ctx, objectID, "")
+	if err != nil {
+		return nil, err
+	}
+	doc := resolved.Doc
+	var val messageValue
+	if len(doc.Value) > 0 {
+		_ = json.Unmarshal(doc.Value, &val)
+	}
+	// Only message-like documents are mapped; community/reference documents are skipped.
+	schema := strings.ToLower(strings.TrimSpace(doc.Schema))
+	isMessageSchema := strings.Contains(schema, "/m/") || strings.Contains(schema, "/message/")
+	body := strings.TrimSpace(val.Body)
+	if !isMessageSchema && body == "" && len(val.Medias) == 0 {
+		return nil, fmt.Errorf("%w: Concrnt document %s is not a message", adapter.ErrNotFound, objectID)
+	}
+	authorID := strings.TrimSpace(doc.Author)
+	if authorID == "" {
+		return nil, fmt.Errorf("%w: Concrnt document has no author", adapter.ErrNotFound)
+	}
+	profile, err := a.profileFor(ctx, authorID)
+	if err != nil || profile == nil {
+		profile = &adapter.RemoteProfile{
+			Protocol: model.ProtocolConcrnt, ID: authorID, Handle: "@" + authorID,
+			DisplayName: authorID,
+		}
+	} else {
+		cp := *profile
+		profile = &cp
+	}
+	if val.ProfileOverride != nil {
+		if u := strings.TrimSpace(val.ProfileOverride.Username); u != "" {
+			profile.DisplayName = u
+		}
+		if av := strings.TrimSpace(val.ProfileOverride.Avatar); av != "" {
+			profile.AvatarURL = av
+		}
+	}
+	attachments := make([]model.Attachment, 0, len(val.Medias))
+	for _, m := range val.Medias {
+		if strings.TrimSpace(m.MediaURL) == "" {
+			continue
+		}
+		attachments = append(attachments, model.Attachment{
+			URL: m.MediaURL, MediaType: m.MediaType, Description: m.AltText,
+		})
+	}
+	inReplyTo := ""
+	quoted := ""
+	switch {
+	case strings.Contains(schema, "/reply."):
+		inReplyTo = strings.TrimSpace(val.TargetURI)
+	case strings.Contains(schema, "/reroute."):
+		quoted = strings.TrimSpace(val.TargetURI)
+	}
+	tags := make([]model.Tag, 0)
+	seenTags := make(map[string]bool)
+	for _, m := range hashtagPattern.FindAllStringSubmatch(body, -1) {
+		if len(m) < 2 {
+			continue
+		}
+		name := "#" + m[1]
+		key := strings.ToLower(name)
+		if !seenTags[key] {
+			seenTags[key] = true
+			tags = append(tags, model.Tag{Type: "hashtag", Name: name})
+		}
+	}
+	sig := ""
+	if len(resolved.SD.Proof) > 0 {
+		var p proofInfo
+		if json.Unmarshal(resolved.SD.Proof, &p) == nil {
+			sig = p.Signature
+			if sig == "" {
+				sig = p.Href
+			}
+		}
+	}
+	createdAt := doc.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = a.now()
+	}
+	object := strings.TrimSpace(doc.Key)
+	if object == "" {
+		object = strings.TrimSpace(resolved.SD.CCKV)
+	}
+	if object == "" {
+		object = objectID
+	}
+	return &adapter.RemotePost{
+		Protocol:           model.ProtocolConcrnt,
+		ObjectID:           object,
+		Author:             *profile,
+		Content:            body,
+		Visibility:         model.VisibilityPublic,
+		CreatedAt:          createdAt,
+		InReplyTo:          inReplyTo,
+		QuotedPostID:       quoted,
+		Attachments:        attachments,
+		Tags:               tags,
+		SignatureReference: sig,
+		Raw:                resolved.Raw,
+	}, nil
+}
+
+// ListCommunities queries a Concrnt server for its public community timelines.
+func (a *Adapter) ListCommunities(ctx context.Context, serverBase string) ([]Community, error) {
+	baseURL := strings.TrimRight(strings.TrimSpace(serverBase), "/")
+	server, err := a.getServer(ctx, baseURL)
+	if err != nil {
+		return nil, err
+	}
+	endpoint, err := endpointURL(baseURL, server, "net.concrnt.core.query", map[string]string{
+		"parent": "cckv://" + server.Domain + "/concrnt.world/communities",
+		"limit":  "50",
+		"order":  "desc",
+	})
+	if err != nil {
+		return nil, err
+	}
+	var page struct {
+		Items []signedDocument `json:"items"`
+	}
+	if _, err := a.getJSON(ctx, endpoint, &page); err != nil {
+		return nil, err
+	}
+	out := make([]Community, 0, len(page.Items))
+	for _, item := range page.Items {
+		var doc concrntDocument
+		if err := json.Unmarshal([]byte(item.Document), &doc); err != nil {
+			continue
+		}
+		if doc.Schema != schemaCommunityTimeline {
+			continue
+		}
+		uri := strings.TrimSpace(item.CCKV)
+		if uri == "" {
+			uri = strings.TrimSpace(doc.Key)
+		}
+		if uri == "" {
+			continue
+		}
+		var val struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		}
+		_ = json.Unmarshal(doc.Value, &val)
+		out = append(out, Community{URI: uri, Name: val.Name, Description: val.Description})
+	}
+	return out, nil
+}
+
+// TimelineRecent fetches recent entries from one or more Concrnt timelines.
+func (a *Adapter) TimelineRecent(ctx context.Context, serverBase string, timelineURIs []string, limit int) ([]TimelineEntry, error) {
+	baseURL := strings.TrimRight(strings.TrimSpace(serverBase), "/")
+	if len(timelineURIs) == 0 {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 16
+	}
+	server, err := a.getServer(ctx, baseURL)
+	if err != nil {
+		return nil, err
+	}
+	endpoint, err := endpointURL(baseURL, server, "net.concrnt.world.timeline.recent", map[string]string{
+		"uris":  strings.Join(timelineURIs, ","),
+		"limit": fmt.Sprintf("%d", limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	var raw []struct {
+		Timestamp string `json:"timestamp"`
+		Href      string `json:"href"`
+		Source    string `json:"source"`
+	}
+	if _, err := a.getJSON(ctx, endpoint, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]TimelineEntry, 0, len(raw))
+	for _, item := range raw {
+		if strings.TrimSpace(item.Href) == "" {
+			continue
+		}
+		ts, _ := time.Parse(time.RFC3339Nano, item.Timestamp)
+		out = append(out, TimelineEntry{Href: item.Href, Timestamp: ts, Source: item.Source})
+	}
+	return out, nil
+}
+
+func unsupported(op string) error {
+	return &adapter.CapabilityError{
+		Protocol: model.ProtocolConcrnt,
+		Reason:   fmt.Sprintf("Concrnt %s is not supported in the read-only adapter; Concrnt writes require client-held secp256k1 identity keys", op),
+	}
+}
+
+func (a *Adapter) Publish(ctx context.Context, req adapter.PublishRequest) (*adapter.DeliveryResult, error) {
+	return nil, unsupported("publish")
+}
+func (a *Adapter) Follow(ctx context.Context, req adapter.FollowRequest) (*adapter.DeliveryResult, error) {
+	return nil, unsupported("follow")
+}
+func (a *Adapter) Like(ctx context.Context, req adapter.LikeRequest) (*adapter.DeliveryResult, error) {
+	return nil, unsupported("like")
+}
+func (a *Adapter) React(ctx context.Context, req adapter.ReactRequest) (*adapter.DeliveryResult, error) {
+	return nil, unsupported("react")
+}
+func (a *Adapter) Repost(ctx context.Context, req adapter.RepostRequest) (*adapter.DeliveryResult, error) {
+	return nil, unsupported("repost")
+}
+func (a *Adapter) Delete(ctx context.Context, req adapter.DeleteRequest) (*adapter.DeliveryResult, error) {
+	return nil, unsupported("delete")
+}

@@ -282,7 +282,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: local/S3 storage round trips and SigV4 header, image dimensions (PNG + WebP), media list API, relay Accept/renewal/Undo, edit window
 - [x] Specs (`core/media.md`, `core/objects.md`, `interoperability/relays.md`), roadmap, READMEs and release notes `server/release/releases/0.8.12.json`
 
-## v0.8.13 — Major update: long-post collapse & admin-editable instance settings (current)
+## v0.8.13 — Major update: long-post collapse & admin-editable instance settings
 
 - [x] Long post collapse in the Web UI: posts over 280 characters for Nostr (500 for other protocols) or more than 10 lines render collapsed with a 続きを読む button and a 折りたたむ toggle; quoted long posts also collapse (`expandedPosts` state, `.read-more` style)
 - [x] Persisted instance config file (`KNOTIA_CONFIG_FILE`, default `var/settings.json`, 0600 atomic writes); environment variables remain defaults and the file overrides them
@@ -292,6 +292,17 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] New env vars: `KNOTIA_CONFIG_FILE`, `KNOTIA_MEDIA_STORAGE` (local/s3; legacy S3 endpoint inference preserved)
 - [x] Tests: settings file store round-trip, admin settings API permissions/validation/rollback/audit, plus Web type-check for the new UI
 - [x] Spec (`core/settings.md`), READMEs and release notes `server/release/releases/0.8.13.json`
+
+## v0.8.14 — Major update: Concrnt protocol integration (read-only) (current)
+
+- [x] Added `concrnt` protocol to the protocol model, capability matrix, timeline filters and custom timeline views
+- [x] Concrnt adapter (`adapters/concrnt`): `.well-known/concrnt` server discovery, CIP-0 entity resolution (CCID → home server), profile fetch via `cckv://<ccid>/concrnt.world/profiles/main`, post fetch/mapping for plaintext/markdown/gfm/mfm/media/reply/reroute schemas (attachments, reply/quote targets, hashtags, signature reference)
+- [x] Concrnt ingestion service (`server/concrnt`): queries public communities via `net.concrnt.core.query` (`parent=cckv://<domain>/concrnt.world/communities`), reads `net.concrnt.world.timeline.recent`, maps and stores new posts every 60 seconds + startup, creates reply notifications, dedupes and prunes to the newest 500 cached Concrnt posts
+- [x] Admin relay management supports `concrnt` HTTP(S) server URLs (admin console option 「Concrnt（サーバー URL）」, group 「Concrnt サーバー」, protocol docs link to https://square.concrnt.net/protocol/); falls back to `KNOTIA_CONCRNT_SERVERS` or `https://ariake.concrnt.net`
+- [x] Admin instance settings adds `concrnt_servers` runtime item
+- [x] Web UI protocol labels/filters/custom tabs include Concrnt
+- [x] Tests: Concrnt adapter discovery/resolve/profile/post/communities/timeline recent; ingestion service with mock server and idempotency; relay validation/hook
+- [x] Spec (`interoperability/concrnt.md`, `interoperability/relays.md` §3.4), READMEs and release notes `server/release/releases/0.8.14.json`
 
 ## Later
 

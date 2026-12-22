@@ -51,8 +51,13 @@ func validateRelayURL(protocol model.Protocol, raw string) (string, error) {
 			return raw, nil
 		}
 		return strings.TrimRight(raw, "/"), nil
+	case model.ProtocolConcrnt:
+		if u.Scheme != "http" && u.Scheme != "https" {
+			return "", newInvalidInput("Concrnt server URL must use http:// or https://")
+		}
+		return strings.TrimRight(raw, "/"), nil
 	default:
-		return "", newInvalidInput("protocol must be activitypub, nostr or atproto")
+		return "", newInvalidInput("protocol must be activitypub, nostr, atproto or concrnt")
 	}
 }
 
@@ -70,6 +75,10 @@ func (s *Server) applyRelayHooks(protocol model.Protocol) {
 	case model.ProtocolATProto:
 		if s.relayHooks.ATProto != nil {
 			s.relayHooks.ATProto(relays)
+		}
+	case model.ProtocolConcrnt:
+		if s.relayHooks.Concrnt != nil {
+			s.relayHooks.Concrnt(relays)
 		}
 	}
 }
@@ -99,7 +108,7 @@ func (s *Server) handleAdminAddRelay(w http.ResponseWriter, r *http.Request) {
 	}
 	protocol := model.Protocol(strings.ToLower(strings.TrimSpace(req.Protocol)))
 	if !relayProtocolAllowed(protocol) {
-		s.writeError(w, newInvalidInput("protocol must be activitypub, nostr or atproto"))
+		s.writeError(w, newInvalidInput("protocol must be activitypub, nostr, atproto or concrnt"))
 		return
 	}
 	relayURL, err := validateRelayURL(protocol, req.URL)

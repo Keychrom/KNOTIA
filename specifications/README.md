@@ -34,6 +34,7 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [interoperability/activitypub.md](interoperability/activitypub.md) — ActivityPub adapter
 - [interoperability/nostr.md](interoperability/nostr.md) — Nostr adapter
 - [interoperability/atproto.md](interoperability/atproto.md) — AT Protocol adapter
+- [interoperability/concrnt.md](interoperability/concrnt.md) — Concrnt read-only adapter and community timeline ingestion
 - [interoperability/rss-atom.md](interoperability/rss-atom.md) — RSS / Atom feed subscriptions and outbound feeds
 - [interoperability/adapter-plugins.md](interoperability/adapter-plugins.md) — external HTTP adapter plugins for custom protocols
 - [interoperability/relays.md](interoperability/relays.md) — admin-managed ActivityPub / Nostr / AT Protocol relays

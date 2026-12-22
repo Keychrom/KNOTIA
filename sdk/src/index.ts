@@ -6,7 +6,15 @@
  * provenance and explicit capability results.
  */
 
-export type Protocol = 'knotia' | 'activitypub' | 'nostr' | 'atproto' | 'matrix' | 'rss' | 'atom';
+export type Protocol =
+	| 'knotia'
+	| 'activitypub'
+	| 'nostr'
+	| 'atproto'
+	| 'concrnt'
+	| 'matrix'
+	| 'rss'
+	| 'atom';
 export type Visibility = 'public' | 'unlisted' | 'followers' | 'mentioned' | 'private';
 export type SupportLevel = 'full' | 'partial' | 'unsupported';
 export type DeliveryStatus = 'delivered' | 'partial' | 'failed' | 'refused';

@@ -25,7 +25,7 @@ func TestAdminRelayManagement(t *testing.T) {
 	router := interop.NewRouter(st, reg, caps, resolver, mapper, "localhost", clock)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := api.New(st, router, caps, resolver, "localhost", "*", logger, clock)
-	var nostrCalls, apCalls, atprotoCalls [][]model.Relay
+	var nostrCalls, apCalls, atprotoCalls, concrntCalls [][]model.Relay
 	srv.SetRelayHooks(api.RelayHooks{
 		Nostr: func(relays []model.Relay) {
 			nostrCalls = append(nostrCalls, append([]model.Relay(nil), relays...))
@@ -35,6 +35,9 @@ func TestAdminRelayManagement(t *testing.T) {
 		},
 		ATProto: func(relays []model.Relay) {
 			atprotoCalls = append(atprotoCalls, append([]model.Relay(nil), relays...))
+		},
+		Concrnt: func(relays []model.Relay) {
+			concrntCalls = append(concrntCalls, append([]model.Relay(nil), relays...))
 		},
 	})
 	h := srv.Handler()
@@ -165,6 +168,26 @@ func TestAdminRelayManagement(t *testing.T) {
 	}
 	if out["relay"].(map[string]any)["url"] != "wss://jetstream.example/subscribe" {
 		t.Errorf("atproto jetstream relay = %v", out["relay"])
+	}
+
+	// Concrnt servers use http(s) base URLs and fire the Concrnt hook.
+	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/admin/relays", map[string]any{
+		"protocol": "concrnt", "url": "https://ariake.concrnt.net/",
+	}, adminToken)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("add concrnt server: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if out["relay"].(map[string]any)["url"] != "https://ariake.concrnt.net" {
+		t.Errorf("concrnt server = %v", out["relay"])
+	}
+	if len(concrntCalls) != 1 || concrntCalls[0][0].URL != "https://ariake.concrnt.net" {
+		t.Errorf("concrnt hook calls = %+v", concrntCalls)
+	}
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/admin/relays", map[string]any{
+		"protocol": "concrnt", "url": "wss://not-http.example",
+	}, adminToken)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("concrnt ws URL status=%d, want 400", rec.Code)
 	}
 
 	// Audit log records relay operations.

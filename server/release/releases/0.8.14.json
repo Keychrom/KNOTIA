@@ -1,0 +1,28 @@
+{
+  "version": "0.8.14",
+  "released_at": "2026-12-23T21:30:00+09:00",
+  "title": "大幅アップデート: Concrnt プロトコル対応（サーバー接続・プロフィール／投稿読み取り・コミュニティタイムライン取り込み）",
+  "summary": "分散型 SNS「Concrnt」（https://square.concrnt.net/protocol/）を新しい接続先プロトコルとして追加しました。管理画面から Concrnt サーバーを登録すると、サーバー検出・エンティティ解決・プロフィール／投稿の読み取り、公開コミュニティタイムラインの定期取り込みができます（読み取り専用）。",
+  "sections": [
+    {
+      "title": "追加",
+      "items": [
+        "Concrnt プロトコル（protocol: concrnt）をプロトコルモデル・能力マトリクス・タイムラインフィルター・カスタムタブに追加しました。",
+        "Concrnt アダプタ（adapters/concrnt）: サーバーの /.well-known/concrnt（v2）を検出し、net.concrnt.core.resolve でエンティティ（CCID → ホームサーバー）・プロフィール（cckv://<ccid>/concrnt.world/profiles/main）・投稿ドキュメントを解決します。",
+        "Concrnt 投稿マッピング: plaintext / markdown / gfm / mfm / media / reply / reroute メッセージの本文、メディア添付、返信先、引用先、ハッシュタグ、署名参照を KNOTIA の投稿モデルへ変換します。",
+        "Concrnt コミュニティタイムライン取り込みサービス（server/concrnt）: 各サーバーの公開コミュニティ一覧を net.concrnt.core.query で取得し、net.concrnt.world.timeline.recent から新着投稿を取り込んで連合タイムラインに表示します。起動直後と 60 秒ごとに実行し、返信通知・重複排除・最新 500 件のキャッシュ上限に対応します。",
+        "管理画面の「リレー」タブに「Concrnt（サーバー URL）」を追加しました（例: https://ariake.concrnt.net）。未登録時は KNOTIA_CONCRNT_SERVERS または既定の公式サーバー https://ariake.concrnt.net を使用します。",
+        "インスタンス設定に「既定 Concrnt サーバー」（KNOTIA_CONCRNT_SERVERS）を追加しました。",
+        "Concrnt のプロフィール取得・投稿取得・コミュニティタイムライン読み取りのユニットテストと、モックサーバーによる取り込みテストを追加しました。"
+      ]
+    },
+    {
+      "title": "注記・制限",
+      "items": [
+        "今回の Concrnt 対応は読み取り専用です。Concrnt への投稿・フォロー・リアクション等の書き込みは、クライアント保持の secp256k1 鍵による署名が必要なため未対応です。",
+        "Concrnt サーバー URL の検証は http:// または https:// のみ許可し、末尾スラッシュは正規化します。",
+        "バージョンを 0.8.14 に更新しました。"
+      ]
+    }
+  ]
+}

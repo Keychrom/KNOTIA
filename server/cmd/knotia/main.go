@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/knotia-project/knotia/adapters/activitypub"
 	"github.com/knotia-project/knotia/adapters/atproto"
+	"github.com/knotia-project/knotia/adapters/concrnt"
 	feedsadapter "github.com/knotia-project/knotia/adapters/feeds"
 	"github.com/knotia-project/knotia/adapters/nostr"
 	pluginpkg "github.com/knotia-project/knotia/adapters/plugin"
@@ -25,6 +26,7 @@ import (
 	"github.com/knotia-project/knotia/server/api"
 	"github.com/knotia-project/knotia/server/apub"
 	atprotosync "github.com/knotia-project/knotia/server/atproto"
+	concrntsync "github.com/knotia-project/knotia/server/concrnt"
 	"github.com/knotia-project/knotia/server/demo"
 	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/interop"
@@ -90,6 +92,7 @@ func main() {
 		"s3_prefix":           envOr("KNOTIA_S3_PREFIX", "knotia/"),
 		"nostr_relays":        envOr("KNOTIA_NOSTR_RELAYS", ""),
 		"atproto_jetstream":   envOr("KNOTIA_ATPROTO_JETSTREAM", atprotosync.DefaultJetstreamEndpoint),
+		"concrnt_servers":     envOr("KNOTIA_CONCRNT_SERVERS", concrnt.DefaultServerURL),
 		"feeds_allow_private": boolString(envOr("KNOTIA_FEEDS_ALLOW_PRIVATE", "") == "1"),
 		"adapter_plugins":     envOr("KNOTIA_ADAPTER_PLUGINS", ""),
 		"demo":                boolString(*demoFlag),
@@ -164,10 +167,12 @@ func main() {
 	}
 	nostrAdapter := nostr.NewWithOptions(splitRelays(cfg("nostr_relays")), nil, clock)
 	atprotoAdapter := atproto.New()
+	concrntAdapter := concrnt.NewWithBases(nil, splitRelays(cfg("concrnt_servers")))
 	adapterList := []adapter.Adapter{
 		activitypub.New(),
 		nostrAdapter,
 		atprotoAdapter,
+		concrntAdapter,
 		feedsadapter.NewRSS(),
 		feedsadapter.NewAtom(),
 	}
@@ -245,6 +250,7 @@ func main() {
 	// relays override the default public Jetstream endpoint.
 	atprotoSync := atprotosync.NewService(st, atprotoAdapter, mapper, clock, logger)
 	atprotoSync.SetDefaultEndpoint(cfg("atproto_jetstream"))
+	concrntSync := concrntsync.NewService(st, concrntAdapter, mapper, clock, logger)
 	relayHooks := api.RelayHooks{
 		Nostr: func(relays []model.Relay) {
 			if len(relays) == 0 {
@@ -288,6 +294,23 @@ func main() {
 				atprotoSync.SetEndpoints(nil)
 			}
 		},
+		Concrnt: func(relays []model.Relay) {
+			servers := make([]string, 0, len(relays))
+			if len(relays) == 0 {
+				servers = splitRelays(cfg("concrnt_servers"))
+				if len(servers) == 0 {
+					servers = []string{concrnt.DefaultServerURL}
+				}
+			} else {
+				for _, r := range relays {
+					if r.Enabled {
+						servers = append(servers, r.URL)
+					}
+				}
+			}
+			concrntAdapter.SetBaseURLs(servers)
+			concrntSync.SetServers(servers)
+		},
 		ActivityPub: func(relays []model.Relay) {
 			go apubService.SyncRelays(context.Background(), relays)
 		},
@@ -296,6 +319,7 @@ func main() {
 	// Apply persisted admin relay settings at startup.
 	relayHooks.Nostr(st.ListRelays(model.ProtocolNostr))
 	relayHooks.ATProto(st.ListRelays(model.ProtocolATProto))
+	relayHooks.Concrnt(st.ListRelays(model.ProtocolConcrnt))
 	go apubService.SyncRelays(context.Background(), st.ListRelays(model.ProtocolActivityPub))
 	rpID := strings.TrimSpace(cfg("rpid"))
 	if rpID == "" {
@@ -347,6 +371,7 @@ func main() {
 		atprotoSync.SetDefaultEndpoint(jetstream)
 		relayHooks.Nostr(st.ListRelays(model.ProtocolNostr))
 		relayHooks.ATProto(st.ListRelays(model.ProtocolATProto))
+		relayHooks.Concrnt(st.ListRelays(model.ProtocolConcrnt))
 		return nil
 	})
 	if webDir != "" {
@@ -369,6 +394,9 @@ func main() {
 
 	// AT Protocol Jetstream ingestion (inbound public posts).
 	go atprotoSync.Run(ctx)
+
+	// Concrnt public community timeline ingestion.
+	go concrntSync.Run(ctx)
 
 	// KNP delivery retry worker (dead-letter after exhausted backoff).
 	go knpService.Start(ctx)

@@ -30,6 +30,9 @@ snapshot.
   - `atproto`: `http(s)` AppView/relay base URL (trailing slashes trimmed)
     for public reads, or a `ws://` / `wss://` Jetstream endpoint for
     real-time inbound post ingestion.
+  - `concrnt`: `http(s)` Concrnt server base URL (trailing slashes trimmed),
+    for example `https://ariake.concrnt.net`, used for public reads and
+    community timeline ingestion.
 
 ## 2. Admin API
 
@@ -117,8 +120,22 @@ Every change is recorded in the audit log with action `relay.add`,
   endpoint (`wss://jetstream2.us-east.bsky.network/subscribe`). If Jetstream
   relay records exist but all are disabled, ingestion is disabled.
 
+### 3.4 Concrnt
+
+- Enabled entries are Concrnt server base URLs used by the Concrnt adapter for
+  server discovery (`.well-known/concrnt`), document/profile/post resolution
+  and community timeline reads.
+- If no Concrnt relay records exist, `KNOTIA_CONCRNT_SERVERS` (or the default
+  public server `https://ariake.concrnt.net`) is used. If relay records exist,
+  only enabled server URLs are used for both the adapter and the background
+  community timeline ingestion service.
+- Changing the enabled list updates the adapter and ingestion service
+  immediately; the admin UI links to the protocol documentation at
+  https://square.concrnt.net/protocol/.
+
 Implementation: `server/api/relays.go`, `server/model/relay.go`,
 `server/store/relays.go`, `server/store/retention.go`, `server/apub/relays.go`,
 `server/nostr/service.go`, `server/atproto/service.go`,
-`adapters/nostr/adapter.go` (`SetRelays`), `adapters/atproto/adapter.go`
+`server/concrnt/service.go`, `adapters/nostr/adapter.go` (`SetRelays`),
+`adapters/atproto/adapter.go` (`SetBaseURLs`), `adapters/concrnt/concrnt.go`
 (`SetBaseURLs`).

@@ -1,0 +1,212 @@
+// Package concrnt periodically ingests public Concrnt community timeline
+// posts into the KNOTIA store using the read-only Concrnt adapter.
+package concrnt
+
+import (
+	"context"
+	"log/slog"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	concrntadapter "github.com/knotia-project/knotia/adapters/concrnt"
+	"github.com/knotia-project/knotia/server/interop"
+	"github.com/knotia-project/knotia/server/model"
+	"github.com/knotia-project/knotia/server/store"
+)
+
+const (
+	defaultInterval      = 60 * time.Second
+	syncTimeout          = 90 * time.Second
+	maxCommunities       = 20
+	maxPostsPerServer    = 30
+	maxRecentPerTimeline = 8
+	maxCachedPosts       = 500
+)
+
+// Service polls enabled Concrnt servers for public community timelines.
+type Service struct {
+	store    *store.Memory
+	adapter  *concrntadapter.Adapter
+	mapper   *interop.ObjectMapper
+	clock    func() time.Time
+	logger   *slog.Logger
+	interval time.Duration
+
+	mu      sync.RWMutex
+	servers []string
+}
+
+// NewService creates a Concrnt ingestion service.
+func NewService(st *store.Memory, ad *concrntadapter.Adapter, mapper *interop.ObjectMapper, clock func() time.Time, logger *slog.Logger) *Service {
+	if clock == nil {
+		clock = time.Now
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Service{
+		store:    st,
+		adapter:  ad,
+		mapper:   mapper,
+		clock:    clock,
+		logger:   logger,
+		interval: defaultInterval,
+		servers:  []string{concrntadapter.DefaultServerURL},
+	}
+}
+
+// SetInterval overrides the sync interval (tests and configuration).
+func (s *Service) SetInterval(d time.Duration) {
+	if d > 0 {
+		s.mu.Lock()
+		s.interval = d
+		s.mu.Unlock()
+	}
+}
+
+// SetServers replaces the configured Concrnt server base URLs. An empty list
+// restores the default public server.
+func (s *Service) SetServers(servers []string) {
+	seen := make(map[string]bool)
+	out := make([]string, 0, len(servers))
+	for _, raw := range servers {
+		u := strings.TrimRight(strings.TrimSpace(raw), "/")
+		if u == "" || seen[u] {
+			continue
+		}
+		parsed, err := url.Parse(u)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			continue
+		}
+		seen[u] = true
+		out = append(out, u)
+	}
+	if len(out) == 0 {
+		out = []string{concrntadapter.DefaultServerURL}
+	}
+	s.mu.Lock()
+	s.servers = out
+	s.mu.Unlock()
+}
+
+// Servers returns a copy of the configured Concrnt server URLs.
+func (s *Service) Servers() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]string(nil), s.servers...)
+}
+
+// Run syncs immediately and then on a ticker until ctx is cancelled.
+func (s *Service) Run(ctx context.Context) {
+	s.syncWithTimeout(ctx)
+	for {
+		s.mu.RLock()
+		interval := s.interval
+		s.mu.RUnlock()
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+			s.syncWithTimeout(ctx)
+		}
+	}
+}
+
+func (s *Service) syncWithTimeout(ctx context.Context) {
+	syncCtx, cancel := context.WithTimeout(ctx, syncTimeout)
+	defer cancel()
+	if n, err := s.SyncOnce(syncCtx); err != nil {
+		s.logger.Debug("concrnt sync failed", "err", err)
+	} else if n > 0 {
+		s.logger.Info("concrnt sync ingested posts", "new", n)
+	}
+}
+
+// SyncOnce fetches public community timelines from every configured server
+// and ingests new posts. It is safe to call repeatedly.
+func (s *Service) SyncOnce(ctx context.Context) (int, error) {
+	total := 0
+	serversTried := 0
+	var lastErr error
+	for _, server := range s.Servers() {
+		if ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+		serversTried++
+		n, err := s.syncServer(ctx, server)
+		total += n
+		if err != nil {
+			lastErr = err
+			s.logger.Debug("concrnt server sync failed", "server", server, "err", err)
+		}
+	}
+	if total > 0 {
+		if pruned := s.store.PruneProtocolPosts(model.ProtocolConcrnt, maxCachedPosts); pruned > 0 {
+			s.logger.Debug("concrnt: pruned cached posts", "removed", pruned)
+		}
+	}
+	if serversTried > 0 && lastErr != nil && total == 0 {
+		return total, lastErr
+	}
+	return total, nil
+}
+
+func (s *Service) syncServer(ctx context.Context, server string) (int, error) {
+	communities, err := s.adapter.ListCommunities(ctx, server)
+	if err != nil {
+		return 0, err
+	}
+	if len(communities) > maxCommunities {
+		communities = communities[:maxCommunities]
+	}
+	ingested := 0
+	seenHrefs := make(map[string]bool)
+	for _, community := range communities {
+		if ingested >= maxPostsPerServer || ctx.Err() != nil {
+			break
+		}
+		entries, err := s.adapter.TimelineRecent(ctx, server, []string{community.URI}, maxRecentPerTimeline)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if ingested >= maxPostsPerServer || ctx.Err() != nil {
+				break
+			}
+			href := strings.TrimSpace(entry.Href)
+			if href == "" || seenHrefs[href] {
+				continue
+			}
+			seenHrefs[href] = true
+			canonical := interop.CanonicalRemoteID(model.ProtocolConcrnt, href)
+			if _, err := s.store.GetPost(canonical); err == nil {
+				continue
+			}
+			rp, err := s.adapter.FetchPost(ctx, href)
+			if err != nil {
+				continue
+			}
+			post := s.mapper.PostFromRemote(rp)
+			if _, err := s.store.GetPost(post.ID); err == nil {
+				continue
+			}
+			if err := s.store.CreatePost(&post); err != nil {
+				continue
+			}
+			ingested++
+			if post.InReplyTo != "" {
+				if parent, err := s.store.GetPost(post.InReplyTo); err == nil && parent.Author.LocalAccountID != "" {
+					s.store.AddNotification(&model.Notification{
+						ID: model.NewID("notif"), AccountID: parent.Author.LocalAccountID, Type: model.NotificationReply,
+						PostID: post.ID, Actor: post.Author, Summary: "replied to your post", CreatedAt: s.clock(),
+					})
+				}
+			}
+		}
+	}
+	return ingested, nil
+}

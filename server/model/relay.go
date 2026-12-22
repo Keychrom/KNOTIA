@@ -22,5 +22,5 @@ type Relay struct {
 
 // RelayProtocols lists the protocols that support admin-managed relays.
 func RelayProtocols() []Protocol {
-	return []Protocol{ProtocolActivityPub, ProtocolNostr, ProtocolATProto}
+	return []Protocol{ProtocolActivityPub, ProtocolNostr, ProtocolATProto, ProtocolConcrnt}
 }

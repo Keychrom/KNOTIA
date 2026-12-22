@@ -96,15 +96,22 @@ func (s *Service) inboxURL() string {
 // rewritten to absolute URLs on this instance so remote instances can load
 // them.
 func (s *Service) wirePost(post model.Post) model.Post {
-	if len(post.Attachments) == 0 {
-		return post
-	}
 	cp := post
-	cp.Attachments = make([]model.Attachment, len(post.Attachments))
-	for i, att := range post.Attachments {
-		cp.Attachments[i] = att
-		if strings.HasPrefix(att.URL, "/") {
-			cp.Attachments[i].URL = s.instanceURL + att.URL
+	if len(cp.Attachments) > 0 {
+		cp.Attachments = make([]model.Attachment, len(post.Attachments))
+		for i, att := range post.Attachments {
+			cp.Attachments[i] = att
+			if strings.HasPrefix(att.URL, "/") {
+				cp.Attachments[i].URL = s.instanceURL + att.URL
+			}
+		}
+	}
+	if cp.QuotedPostID != "" && cp.QuotedSnapshot == nil && cp.QuotedPostID != cp.ID {
+		if target, err := s.store.GetPost(cp.QuotedPostID); err == nil && !target.Deleted {
+			snap := *target
+			snap.Original = nil
+			snap.QuotedSnapshot = nil
+			cp.QuotedSnapshot = &snap
 		}
 	}
 	return cp

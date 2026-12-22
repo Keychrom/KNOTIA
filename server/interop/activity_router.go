@@ -90,6 +90,8 @@ type PublishInput struct {
 	Attachments    []model.Attachment
 	Tags           []model.Tag
 	Mentions       []string
+	QuotedPostID   string
+	Poll           *model.Poll
 }
 
 // PublishResult is returned by CreatePost, EditPost and Reply.
@@ -186,14 +188,22 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(in.Content) == "" && len(in.Attachments) == 0 {
-		return nil, fmt.Errorf("%w: post content is empty", ErrInvalidInput)
-	}
 	if in.Visibility == "" {
 		in.Visibility = model.VisibilityPublic
 	}
 	if !in.Visibility.Valid() {
 		return nil, fmt.Errorf("%w: invalid visibility %q", ErrInvalidInput, in.Visibility)
+	}
+	if in.QuotedPostID != "" {
+		quoted, err := r.store.GetPost(in.QuotedPostID)
+		if err != nil || quoted.Deleted {
+			return nil, ErrNotFound
+		}
+		// A quote post can never be broader than the post it quotes.
+		in.Visibility = model.Narrower(in.Visibility, quoted.Visibility)
+	}
+	if strings.TrimSpace(in.Content) == "" && len(in.Attachments) == 0 && in.Poll == nil && in.QuotedPostID == "" {
+		return nil, fmt.Errorf("%w: post content is empty", ErrInvalidInput)
 	}
 	attachments, err := r.normalizeAttachments(account.ID, in.Attachments)
 	if err != nil {
@@ -212,6 +222,8 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 		Attachments:    attachments,
 		Tags:           in.Tags,
 		Mentions:       in.Mentions,
+		QuotedPostID:   in.QuotedPostID,
+		Poll:           in.Poll,
 		Source: model.Source{
 			Protocol:          model.ProtocolKnotia,
 			CanonicalObjectID: id,
@@ -314,11 +326,28 @@ func (r *Router) deliverPost(ctx context.Context, accountID string, p model.Prot
 		d.Reason = err.Error()
 		return d
 	}
+	if post.Poll != nil {
+		d.Status = model.DeliveryRefused
+		d.Reason = p.DisplayName() + " does not support polls"
+		return d
+	}
 	a, ok := r.registry.Get(p)
 	if !ok {
 		d.Status = model.DeliveryRefused
 		d.Reason = "no adapter registered for this protocol"
 		return d
+	}
+	var quotedRef *adapter.ExternalRef
+	if post.QuotedPostID != "" {
+		if target, err := r.store.GetPost(post.QuotedPostID); err == nil && !target.Deleted &&
+			target.Source.Protocol == p && target.Source.SourceObjectID != "" {
+			ref := adapter.ExternalRef{
+				Protocol:   p,
+				Identifier: target.Source.SourceObjectID,
+				Instance:   target.Source.SourceInstance,
+			}
+			quotedRef = &ref
+		}
 	}
 	res, err := a.Publish(ctx, adapter.PublishRequest{
 		Actor:          post.Author,
@@ -328,6 +357,7 @@ func (r *Router) deliverPost(ctx context.Context, accountID string, p model.Prot
 		Attachments:    post.Attachments,
 		Tags:           post.Tags,
 		Mentions:       post.Mentions,
+		Quoted:         quotedRef,
 		IdempotencyKey: post.ID,
 	})
 	if err != nil {

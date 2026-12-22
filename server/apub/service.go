@@ -537,6 +537,38 @@ func (s *Service) noteForPost(account *model.Account, post model.Post) (Note, []
 			Name: att.Description, Width: att.Width, Height: att.Height,
 		})
 	}
+	if post.Poll != nil && len(post.Poll.Options) > 0 {
+		note.Type = "Question"
+		options := make([]QuestionOption, 0, len(post.Poll.Options))
+		for _, opt := range post.Poll.Options {
+			options = append(options, QuestionOption{
+				Type:    "Note",
+				Name:    opt.Text,
+				Replies: &QuestionReplies{Type: "Collection", TotalItems: opt.Votes},
+			})
+		}
+		if post.Poll.Multiple {
+			note.AnyOf = options
+		} else {
+			note.OneOf = options
+		}
+		if post.Poll.ExpiresAt != nil {
+			note.EndTime = post.Poll.ExpiresAt.UTC().Format(time.RFC3339)
+		}
+	}
+	if post.QuotedPostID != "" {
+		if target, err := s.store.GetPost(post.QuotedPostID); err == nil && !target.Deleted {
+			quoteURL := ""
+			if target.Source.Protocol == model.ProtocolActivityPub && target.Source.SourceObjectID != "" {
+				quoteURL = target.Source.SourceObjectID
+			} else {
+				quoteURL = s.objectURL(target.ID)
+			}
+			if raw, err := json.Marshal(quoteURL); err == nil {
+				note.Quote = raw
+			}
+		}
+	}
 	return note, to, cc
 }
 
@@ -984,6 +1016,43 @@ func (s *Service) applyCreate(ctx context.Context, act *Activity, remote *Actor)
 			post.InReplyTo = localID
 		} else {
 			post.InReplyTo = interop.CanonicalRemoteID(model.ProtocolActivityPub, note.InReplyTo)
+		}
+	}
+	if quoteRef := ObjectID(note.Quote); quoteRef != "" {
+		if localID, ok := s.localPostIDFromObjectURL(quoteRef); ok {
+			post.QuotedPostID = localID
+		} else {
+			post.QuotedPostID = interop.CanonicalRemoteID(model.ProtocolActivityPub, quoteRef)
+		}
+	}
+	if len(note.OneOf) > 0 || len(note.AnyOf) > 0 {
+		options := note.OneOf
+		multiple := false
+		if len(note.AnyOf) > 0 {
+			options = note.AnyOf
+			multiple = true
+		}
+		poll := &model.Poll{ID: model.NewID("poll"), Multiple: multiple, CreatedAt: createdAt}
+		for _, opt := range options {
+			text := stripHTML(opt.Name)
+			if text == "" {
+				continue
+			}
+			votes := 0
+			if opt.Replies != nil {
+				votes = opt.Replies.TotalItems
+			}
+			poll.Options = append(poll.Options, model.PollOption{
+				ID:    model.NewID("opt"),
+				Text:  text,
+				Votes: votes,
+			})
+		}
+		if len(poll.Options) >= 2 {
+			if t, err := time.Parse(time.RFC3339, note.EndTime); err == nil {
+				poll.ExpiresAt = &t
+			}
+			post.Poll = poll
 		}
 	}
 	for _, att := range note.Attachment {

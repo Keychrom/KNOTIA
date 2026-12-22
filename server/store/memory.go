@@ -42,6 +42,7 @@ type Memory struct {
 	media         map[string]*model.Media
 	feeds         map[string]*model.Feed
 	feedOrder     []string
+	pollBallots   map[string]*model.PollBallot // key: postID + "|" + accountID
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -71,6 +72,7 @@ func NewMemory() *Memory {
 		passkeys:         make(map[string][]*model.Passkey),
 		media:            make(map[string]*model.Media),
 		feeds:            make(map[string]*model.Feed),
+		pollBallots:      make(map[string]*model.PollBallot),
 		federationMode:   FederationModeOpen,
 		blockedInstances: make(map[string]bool),
 		allowedInstances: make(map[string]bool),
@@ -586,6 +588,18 @@ func clonePost(p *model.Post) *model.Post {
 	if p.DeletedAt != nil {
 		t := *p.DeletedAt
 		cp.DeletedAt = &t
+	}
+	if p.QuotedSnapshot != nil {
+		cp.QuotedSnapshot = clonePost(p.QuotedSnapshot)
+	}
+	if p.Poll != nil {
+		pollCopy := *p.Poll
+		pollCopy.Options = append([]model.PollOption(nil), p.Poll.Options...)
+		if p.Poll.ExpiresAt != nil {
+			t := *p.Poll.ExpiresAt
+			pollCopy.ExpiresAt = &t
+		}
+		cp.Poll = &pollCopy
 	}
 	return &cp
 }

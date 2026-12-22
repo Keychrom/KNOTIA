@@ -100,7 +100,7 @@ server {
     server_name knotia.example.com;
     # ssl_certificate / ssl_certificate_key ...
 
-    client_max_body_size 8m;
+    client_max_body_size 32m;
 
     location / {
         proxy_pass http://127.0.0.1:8787;
@@ -214,6 +214,7 @@ Docker で同じホストに 2 インスタンス目を立てる場合、コン�
 - **タイム同期:** KNP は HTTP Signature の `Date` を 5 分以内に制限します。サーバーの時計を NTP で同期してください。
 - **認証について（v0.2）:** ユーザー名＋パスワード認証、セッション（HttpOnly cookie / Bearer）、API トークン、最初のアカウントの admin 化を実装しました。書き込み API は認証とアカウント所有権が必須です。読み取り系 API（タイムライン・検索・プロフィール・KNP Discovery など）は公開のままです。パスキー（WebAuthn）とログイン試行のレート制限を実装済みです。パスキーは `KNOTIA_RPID`（既定 `KNOTIA_DOMAIN`）と `KNOTIA_RP_ORIGINS`（既定 `KNOTIA_INSTANCE_URL`）で設定します。HTTPS 終端（Cloudflare Tunnel 等）では `X-Forwarded-Proto: https` が届くため、セッション cookie に `Secure` が付きます。
 - **デモデータ:** `KNOTIA_DEMO=1` で起動すると、デモアカウント `suiren` / パスワード `knotia-demo` が作成されます（`state.json` に既にアカウントがある場合は追加されません）。本番では設定しないでください。
+- **メディアアップロード:** 画像（JPEG/PNG/GIF/WebP）・動画（MP4/WebM）・音声（MP3）を 1 ファイル 25 MiB までアップロードできます。リバースプロキシを使う場合は `client_max_body_size` を 32m 程度に設定してください（Cloudflare 経由の場合はプランのボディサイズ上限にも注意）。
 - **ファイアウォール:** 公開するのは前段の HTTPS（443）のみにし、`127.0.0.1:8787` を直接インターネットに晒さないでください。
 
 ## 8. トラブルシューティング

@@ -36,15 +36,20 @@ type Source struct {
 
 // Post is a KNOTIA post object (native or imported from an external protocol).
 type Post struct {
-	ID             string       `json:"id"`
-	Author         Author       `json:"author"`
-	Content        string       `json:"content"`
-	ContentWarning string       `json:"content_warning,omitempty"`
-	Visibility     Visibility   `json:"visibility"`
-	CreatedAt      time.Time    `json:"created_at"`
-	UpdatedAt      *time.Time   `json:"updated_at,omitempty"`
-	InReplyTo      string       `json:"in_reply_to,omitempty"`
-	QuotedPostID   string       `json:"quoted_post_id,omitempty"`
+	ID             string     `json:"id"`
+	Author         Author     `json:"author"`
+	Content        string     `json:"content"`
+	ContentWarning string     `json:"content_warning,omitempty"`
+	Visibility     Visibility `json:"visibility"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      *time.Time `json:"updated_at,omitempty"`
+	InReplyTo      string     `json:"in_reply_to,omitempty"`
+	QuotedPostID   string     `json:"quoted_post_id,omitempty"`
+	// QuotedSnapshot carries a copy of the quoted post for remote KNOTIA
+	// instances that do not have the referenced post locally. It is populated
+	// on outbound KNP delivery and preserved on import.
+	QuotedSnapshot *Post        `json:"quoted_snapshot,omitempty"`
+	Poll           *Poll        `json:"poll,omitempty"`
 	Attachments    []Attachment `json:"attachments,omitempty"`
 	Tags           []Tag        `json:"tags,omitempty"`
 	Mentions       []string     `json:"mentions,omitempty"`

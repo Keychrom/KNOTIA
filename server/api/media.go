@@ -13,16 +13,19 @@ import (
 )
 
 const (
-	maxMediaBytes        = 8 << 20 // 8 MiB per uploaded file
+	maxMediaBytes        = 25 << 20 // 25 MiB per uploaded file
 	maxMultipartOverhead = 1 << 20
 )
 
-// Supported image content types mapped to their storage extension.
+// Supported media content types mapped to their storage extension.
 var mediaExtensions = map[string]string{
 	"image/jpeg": ".jpg",
 	"image/png":  ".png",
 	"image/gif":  ".gif",
 	"image/webp": ".webp",
+	"video/mp4":  ".mp4",
+	"video/webm": ".webm",
+	"audio/mpeg": ".mp3",
 }
 
 func (s *Server) mediaFilePath(media *model.Media) string {
@@ -48,7 +51,7 @@ func (s *Server) handleUploadMedia(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseMultipartForm(maxMediaBytes); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
-			s.writeError(w, newAPIError(http.StatusRequestEntityTooLarge, "payload_too_large", "file exceeds 8 MiB limit"))
+			s.writeError(w, newAPIError(http.StatusRequestEntityTooLarge, "payload_too_large", "file exceeds 25 MiB limit"))
 			return
 		}
 		s.writeError(w, newInvalidInput(fmt.Sprintf("invalid multipart upload: %v", err)))
@@ -71,7 +74,7 @@ func (s *Server) handleUploadMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(data) > maxMediaBytes {
-		s.writeError(w, newAPIError(http.StatusRequestEntityTooLarge, "payload_too_large", "file exceeds 8 MiB limit"))
+		s.writeError(w, newAPIError(http.StatusRequestEntityTooLarge, "payload_too_large", "file exceeds 25 MiB limit"))
 		return
 	}
 	contentType := http.DetectContentType(data)
@@ -79,7 +82,7 @@ func (s *Server) handleUploadMedia(w http.ResponseWriter, r *http.Request) {
 		contentType = strings.TrimSpace(contentType[:semi])
 	}
 	if _, allowed := mediaExtensions[contentType]; !allowed {
-		s.writeError(w, newAPIError(http.StatusUnsupportedMediaType, "unsupported_media_type", "only JPEG, PNG, GIF and WebP images are supported"))
+		s.writeError(w, newAPIError(http.StatusUnsupportedMediaType, "unsupported_media_type", "only JPEG, PNG, GIF, WebP images, MP4, WebM video or MP3 audio are supported"))
 		return
 	}
 

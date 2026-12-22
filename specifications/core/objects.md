@@ -40,16 +40,57 @@ Native KNOTIA posts are KNOTIA objects; remote posts are stored with provenance.
 | Field | v0.1 | Notes |
 | --- | --- | --- |
 | Text post | yes | |
-| Image attachments | yes (data model; upload later) | |
-| Video | future | |
+| Image attachments | yes | Local uploads up to 25 MiB served at `/media/{id}`; remote URLs also allowed |
+| Video / audio attachments | yes | MP4/WebM video and MP3 audio uploads; rendered with native players |
 | Reply (`in_reply_to`) | yes | Canonical post ID of parent |
-| Quote post (`quoted_post_id`) | future | |
+| Quote post (`quoted_post_id`) | yes | Quoted post embedded in API views; visibility clamped to the quoted post; `quoted_snapshot` carries a copy over KNP |
 | Repost | interaction record | |
 | Like / Emoji reaction | interaction record | |
-| Poll | future | |
+| Poll | yes | `poll` on the post: 2–4 options, optional `multiple`, optional `expires_at`; one ballot per account (secret ballot) |
 | Hashtag / Mentions | yes | `tags`, `mentions` |
 | Thread | reply chains | |
 | Content warning | yes | |
+
+### 1.2 Polls (v0.9)
+
+```json
+{
+  "poll": {
+    "id": "urn:knotia:poll:…",
+    "options": [{ "id": "urn:knotia:opt:…", "text": "Go", "votes": 2 }],
+    "multiple": false,
+    "expires_at": "2026-12-23T12:00:00Z",
+    "created_at": "2026-12-22T12:00:00Z"
+  }
+}
+```
+
+- Polls are created with `POST /api/v1/posts` (`poll.options` 2–4 entries, max
+  80 chars each, unique; `poll.multiple`; `poll.expires_in` seconds, 60 s–30
+  days, 0 = no expiry). A poll-only post may have empty `content`.
+- `POST /api/v1/posts/{id}/poll/vote` with `option_ids` (or `option_id`): one
+  ballot per account per poll; single-choice polls require exactly one option;
+  voting on an ended poll returns `409 poll_closed`, a second ballot returns
+  `409 already_voted`, unknown options return `400 invalid_input`.
+- Ballots are secret: API responses expose aggregate counts and the caller's own
+  selections (`viewer_poll.my_votes`) only. Polls appear in `postView` as
+  `poll` plus `viewer_poll: { total_votes, expired, my_votes }`.
+- Federation: KNP carries the poll inside the post object. ActivityPub maps a
+  poll to an ActivityStreams `Question` (`oneOf` for single choice, `anyOf` for
+  multiple, `endTime`, option `replies.totalItems`); inbound `Question` objects
+  are stored as polls. Adapter delivery to protocols without poll support is
+  recorded as `refused`. Outbound vote federation is not implemented yet.
+
+### 1.3 Quote posts (v0.9)
+
+- `quoted_post_id` on `POST /api/v1/posts` references an existing non-deleted
+  post; content may be empty for a quote-only post.
+- Effective visibility is `narrower(requested, quoted.Visibility)` so a quote
+  can never expose a narrower post to a wider audience.
+- API views include `quoted_post` (the quoted post view); KNP delivery embeds a
+  `quoted_snapshot` copy for remote instances that do not store the original;
+  ActivityPub Note objects carry `quote`; AT Protocol records use
+  `embed.record` when the quoted post comes from AT Protocol.
 
 ## 2. Provenance
 

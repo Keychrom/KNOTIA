@@ -105,14 +105,14 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 ## v0.7 — Profiles, media & post editing (current)
 
 - [x] Profile editing: `PATCH /api/v1/accounts/me` (display name, bio, avatar URL), author snapshots on existing posts refreshed, ActivityPub actor `icon` updated
-- [x] Local media uploads: `POST /api/v1/media` (JPEG/PNG/GIF/WebP, 8 MiB limit, content sniffing), `GET /media/{id}` with immutable caching and `nosniff`, `DELETE /api/v1/media/{id}` for the owner; files stored under `KNOTIA_MEDIA_DIR`
+- [x] Local media uploads: `POST /api/v1/media` (content sniffing, disk storage under `KNOTIA_MEDIA_DIR`), `GET /media/{id}` with immutable caching and `nosniff`, `DELETE /api/v1/media/{id}` for the owner (v0.9 expands types to MP4/WebM/MP3 and limit to 25 MiB)
 - [x] Post attachments: validated uploads tied to the owning account (up to 4 per post, alt text), absolute URLs on ActivityPub Notes and KNP objects
 - [x] Post editing: `PATCH /api/v1/posts/{id}` for own native posts (content, CW, attachments, `edited` / `updated_at`) with Update delivery over KNP and ActivityPub
 - [x] Web UI: profile editing form with avatar upload/image previews in the composer, inline post editing with "編集済み" marker
 - [ ] Media storage backends (S3-compatible), video/audio uploads, image dimension probing
 - [ ] Post edit history and edit-window policy
 
-## v0.8 — RSS / Atom feeds (current)
+## v0.8 — RSS / Atom feeds
 
 - [x] RSS 2.0 and Atom 1.0 parser (title, link/guid, author, published/updated, categories, enclosures/images, HTML stripped to text)
 - [x] Feed subscriptions: `GET/POST /api/v1/feeds`, `DELETE /api/v1/feeds/{id}`, `POST /api/v1/feeds/{id}/refresh`; site-URL autodiscovery, ETag / Last-Modified conditional GET, per-feed status and error visibility
@@ -123,6 +123,17 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] Web UI: Feeds view (subscribe, refresh, delete, status, ingested posts), RSS/Atom timeline filters and footer links
 - [ ] OPML import/export, WebSub/PubSubHubbub push, per-feed filtering and mute rules
 - [ ] Podcast enclosures / audio and video players
+
+## v0.9 — Polls, quote posts & video (current)
+
+- [x] Polls: `POST /api/v1/posts` accepts `poll` (2–4 options, `multiple`, `expires_in` 60s–30d); `POST /api/v1/posts/{id}/poll/vote` records one ballot per account (`option_ids`/`option_id`), updates counts atomically, rejects closed polls (`poll_closed`) and duplicate votes (`already_voted`), notifies the author
+- [x] Poll results in `postView` (`poll`, `viewer_poll.total_votes/expired/my_votes`); ballots persisted in the state snapshot
+- [x] Poll federation: KNP carries polls inside post objects; ActivityPub maps polls to `Question` (`oneOf`/`anyOf`, `endTime`, per-option `replies.totalItems`) inbound and outbound; adapter fan-out to protocols without poll support is recorded as refused
+- [x] Quote posts: `quoted_post_id` on `POST /api/v1/posts` (comment or quote-only), quoted post embedded in `postView.quoted_post`, visibility clamped to the quoted post (never widened), KNP carries a `quoted_snapshot` for remote instances, ActivityPub uses `quote`, AT Protocol uses `embed.record` when the quoted post belongs to that protocol
+- [x] Video and audio uploads: MP4/WebM video and MP3 audio accepted by `POST /api/v1/media` (25 MiB limit), rendered with native `<video>`/`<audio>` players in the timeline and composer previews
+- [x] Web UI: poll composer (options, multiple choice, duration), inline poll voting/results with bars, quote action + composer preview, quoted post cards, media picker accepts video/audio
+- [ ] Outbound federated poll votes and live poll result sync
+- [ ] Poll editing, quote-of-quote chains, video transcoding/thumbnails
 
 ## Later
 

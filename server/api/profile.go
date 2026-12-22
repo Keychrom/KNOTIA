@@ -125,7 +125,7 @@ func (s *Server) handleEditPost(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.publish("refresh", map[string]any{"topic": "posts", "account_id": current.ID})
 	writeJSON(w, http.StatusOK, map[string]any{
-		"post":       s.postView(res.Post),
+		"post":       s.postViewFor(res.Post, current.ID),
 		"deliveries": res.Deliveries,
 	})
 }

@@ -154,6 +154,12 @@
 	let composerAttachments = $state<Attachment[]>([]);
 	let composerUploading = $state(false);
 	let composerEl: HTMLTextAreaElement | undefined = $state();
+	let composerPollEnabled = $state(false);
+	let composerPollOptions = $state<string[]>(['', '']);
+	let composerPollMultiple = $state(false);
+	let composerPollDuration = $state(0);
+	let quotedPost = $state<PostView | null>(null);
+	let pollSelections = $state<Record<string, string[]>>({});
 
 	// Profile editing & inline post editing
 	let profileDisplayName = $state('');
@@ -806,6 +812,95 @@
 		);
 	}
 
+	function replacePost(updated: PostView) {
+		timeline = timeline.map((p) => (p.id === updated.id ? updated : p));
+		profilePosts = profilePosts.map((p) => (p.id === updated.id ? updated : p));
+		feedPosts = feedPosts.map((p) => (p.id === updated.id ? updated : p));
+		if (searchResults !== null) {
+			searchResults = searchResults.map((p) => (p.id === updated.id ? updated : p));
+		}
+	}
+
+	function toggleQuote(post: PostView) {
+		if (quotedPost?.id === post.id) {
+			quotedPost = null;
+			return;
+		}
+		quotedPost = post;
+		error = '';
+		notice = '';
+		if (view !== 'home') {
+			void switchView('home').then(() => composerEl?.focus());
+		} else {
+			composerEl?.focus();
+		}
+	}
+
+	function toggleComposerPoll() {
+		composerPollEnabled = !composerPollEnabled;
+		if (composerPollEnabled && composerPollOptions.length < 2) composerPollOptions = ['', ''];
+	}
+
+	function addPollOption() {
+		if (composerPollOptions.length < 4) composerPollOptions = [...composerPollOptions, ''];
+	}
+
+	function removePollOption(index: number) {
+		if (composerPollOptions.length > 2) {
+			composerPollOptions = composerPollOptions.filter((_, i) => i !== index);
+		}
+	}
+
+	function setPollOption(index: number, value: string) {
+		composerPollOptions = composerPollOptions.map((o, i) => (i === index ? value : o));
+	}
+
+	function togglePollSelection(postId: string, optionId: string) {
+		const current = pollSelections[postId] ?? [];
+		pollSelections = {
+			...pollSelections,
+			[postId]: current.includes(optionId)
+				? current.filter((id) => id !== optionId)
+				: [...current, optionId]
+		};
+	}
+
+	function pollMyVotes(post: PostView): string[] {
+		return post.viewer_poll?.my_votes ?? [];
+	}
+
+	function pollExpired(post: PostView): boolean {
+		return post.viewer_poll?.expired ?? false;
+	}
+
+	function pollTotal(post: PostView): number {
+		return (
+			post.viewer_poll?.total_votes ??
+			(post.poll?.options.reduce((sum, o) => sum + o.votes, 0) ?? 0)
+		);
+	}
+
+	function pollPct(post: PostView, votes: number): number {
+		const total = pollTotal(post);
+		return total > 0 ? Math.round((votes / total) * 100) : 0;
+	}
+
+	async function votePoll(post: PostView, optionIds: string[]) {
+		if (!me || busy || optionIds.length === 0) return;
+		busy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.votePoll(post.id, optionIds);
+			replacePost(res.post);
+			notice = '投票しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
 	function startEditPost(post: PostView) {
 		editingPostId = post.id;
 		editText = post.content;
@@ -826,11 +921,7 @@
 				attachments: post.attachments ?? []
 			});
 			const updated = res.post;
-			timeline = timeline.map((p) => (p.id === post.id ? updated : p));
-			profilePosts = profilePosts.map((p) => (p.id === post.id ? updated : p));
-			if (searchResults !== null) {
-				searchResults = searchResults.map((p) => (p.id === post.id ? updated : p));
-			}
+			replacePost(updated);
 			editingPostId = null;
 			lastDeliveries = res.deliveries ?? [];
 			notice = '投稿を編集しました';
@@ -1256,7 +1347,20 @@
 	async function createPost() {
 		if (!me || busy || composerUploading) return;
 		const content = composerText.trim();
-		if (!content && composerAttachments.length === 0) return;
+		const pollEnabled = composerPollEnabled;
+		const pollOptions = composerPollOptions.map((o) => o.trim()).filter(Boolean);
+		const quoted = quotedPost;
+		if (pollEnabled) {
+			if (pollOptions.length < 2) {
+				error = '投票の選択肢を2つ以上入力してください。';
+				return;
+			}
+			if (pollOptions.some((o) => o.length > 80)) {
+				error = '投票の選択肢は80文字以内にしてください。';
+				return;
+			}
+		}
+		if (!content && composerAttachments.length === 0 && !pollEnabled && !quoted) return;
 		busy = true;
 		error = '';
 		notice = '';
@@ -1265,17 +1369,26 @@
 			const res = await api.createPost({
 				content,
 				visibility: composerVisibility,
-				attachments: composerAttachments.length > 0 ? composerAttachments : undefined
+				attachments: composerAttachments.length > 0 ? composerAttachments : undefined,
+				quoted_post_id: quoted?.id,
+				poll: pollEnabled
+					? { options: pollOptions, multiple: composerPollMultiple, expires_in: composerPollDuration }
+					: undefined
 			});
 			composerText = '';
 			composerAttachments = [];
+			composerPollEnabled = false;
+			composerPollOptions = ['', ''];
+			composerPollMultiple = false;
+			composerPollDuration = 0;
+			quotedPost = null;
 			composerDeliveries = res.deliveries ?? [];
 			lastDeliveries = composerDeliveries;
 			await loadTimeline();
 			await loadTrends();
 			await refreshMe();
 			if (view === 'profile') await loadProfilePosts();
-			if (content && composerVisibility === 'public' && nostrReady && linkedNostr) {
+			if (content && !pollEnabled && !quoted && composerVisibility === 'public' && nostrReady && linkedNostr) {
 				try {
 					const msg = await mirrorToNostr(content);
 					if (msg) notice = msg;
@@ -1363,11 +1476,7 @@
 	}
 
 	function applyReactionUpdate(postId: string, updated: PostView) {
-		timeline = timeline.map((p) => (p.id === postId ? updated : p));
-		profilePosts = profilePosts.map((p) => (p.id === postId ? updated : p));
-		if (searchResults !== null) {
-			searchResults = searchResults.map((p) => (p.id === postId ? updated : p));
-		}
+		replacePost(updated);
 	}
 
 	async function nostrInteract(kind: 'like' | 'react' | 'repost', post: PostView, emoji: string) {
@@ -1637,17 +1746,87 @@
 				{#if post.content}
 					<p class="post-content">{post.content}</p>
 				{/if}
-				{#if post.attachments && post.attachments.length > 0}
-					<div class="media-grid">
-						{#each post.attachments as att (att.url)}
-							<a href={att.url} target="_blank" rel="noreferrer" class="media-item">
-								<img src={att.url} alt={att.description ?? ''} loading="lazy" />
-							</a>
-						{/each}
+					{#if post.attachments && post.attachments.length > 0}
+						<div class="media-grid">
+							{#each post.attachments as att (att.url)}
+								<div class="media-item">
+									{#if att.media_type?.startsWith('video/')}
+										<!-- svelte-ignore a11y_media_has_caption -->
+										<video controls preload="metadata" src={att.url}></video>
+									{:else if att.media_type?.startsWith('audio/')}
+										<audio controls src={att.url}></audio>
+									{:else}
+										<a href={att.url} target="_blank" rel="noreferrer">
+											<img src={att.url} alt={att.description ?? ''} loading="lazy" />
+										</a>
+									{/if}
+								</div>
+							{/each}
+						</div>
+					{/if}
+					{#if post.quoted_post}
+						<div class="quote-card">
+							<div class="quote-head">
+								<strong>{post.quoted_post.author.display_name || post.quoted_post.author.handle || post.quoted_post.author.id}</strong>
+								<span class="post-handle">{post.quoted_post.author.handle || ''}</span>
+							</div>
+							{#if post.quoted_post.content_warning}
+								<div class="cw">CW: {post.quoted_post.content_warning}</div>
+							{/if}
+							{#if post.quoted_post.content}
+								<p class="quote-content">{post.quoted_post.content}</p>
+							{/if}
+						</div>
+					{/if}
+				{/if}
+				{#if post.poll}
+					<div class="poll-box">
+						{#if !pollExpired(post) && pollMyVotes(post).length === 0}
+							{#if post.poll.multiple}
+								{#each post.poll.options as opt (opt.id)}
+									<label class="poll-option selectable">
+										<input
+											type="checkbox"
+											checked={(pollSelections[post.id] ?? []).includes(opt.id)}
+											onchange={() => togglePollSelection(post.id, opt.id)} />
+										<span>{opt.text}</span>
+									</label>
+								{/each}
+								<div class="composer-row">
+									<button
+										class="primary sm"
+										onclick={() => votePoll(post, pollSelections[post.id] ?? [])}
+										disabled={busy || !(pollSelections[post.id]?.length)}>
+										投票
+									</button>
+								</div>
+							{:else}
+								{#each post.poll.options as opt (opt.id)}
+									<button class="poll-option selectable" onclick={() => votePoll(post, [opt.id])} disabled={busy}>
+										{opt.text}
+									</button>
+								{/each}
+							{/if}
+						{:else}
+							{#each post.poll.options as opt (opt.id)}
+								<div class="poll-result {pollMyVotes(post).includes(opt.id) ? 'voted' : ''}">
+									<div class="poll-bar" style="width: {pollPct(post, opt.votes)}%"></div>
+									<span class="poll-text">{opt.text}</span>
+									<span class="poll-pct">{pollPct(post, opt.votes)}%（{opt.votes}）</span>
+								</div>
+							{/each}
+						{/if}
+						<div class="poll-meta">
+							<span>{pollTotal(post)} 票</span>
+							{#if post.poll.multiple}<span>複数選択可</span>{/if}
+							{#if post.poll.expires_at}
+								<span>{pollExpired(post) ? '終了' : '期限'}: {new Date(post.poll.expires_at).toLocaleString('ja-JP')}</span>
+							{/if}
+							{#if pollMyVotes(post).length > 0}<span>投票済み</span>{/if}
+						</div>
 					</div>
 				{/if}
-			{/if}
-			{#if post.tags && post.tags.length > 0}
+				{#if post.tags && post.tags.length > 0}
 				<div class="tags">
 					{#each post.tags as tag}
 						<button class="tag" onclick={() => searchTag(tag.name)}>{tag.name}</button>
@@ -1666,6 +1845,9 @@
 			<div class="post-actions">
 				<button class="icon-btn" onclick={() => toggleReply(post)} title="返信" aria-label="返信">
 					<Icon name="reply" size={18} />
+				</button>
+				<button class="icon-btn" onclick={() => toggleQuote(post)} title="引用" aria-label="引用">
+					<Icon name="quote" size={17} />
 				</button>
 				<button class="icon-btn" onclick={() => interact('repost', post)} title="リポスト" aria-label="リポスト">
 					<Icon name="repost" size={18} />
@@ -1897,14 +2079,74 @@
 							placeholder="いまどうしてる？">
 						</textarea>
 					</div>
+					{#if quotedPost}
+						<div class="quote-preview">
+							<div class="quote-head">
+								<strong>{quotedPost.author.display_name || quotedPost.author.handle || quotedPost.author.id}</strong>
+								<span class="post-handle">{quotedPost.author.handle || ''}</span>
+							</div>
+							{#if quotedPost.content}
+								<p class="quote-content">{quotedPost.content}</p>
+							{/if}
+							<button class="ghost sm" type="button" onclick={() => (quotedPost = null)}>引用を解除</button>
+						</div>
+					{/if}
+					{#if composerPollEnabled}
+						<div class="poll-editor">
+							{#each composerPollOptions as _, i}
+								<div class="poll-editor-row">
+									<input
+										value={composerPollOptions[i]}
+										maxlength="80"
+										placeholder={`選択肢 ${i + 1}`}
+										oninput={(e) => setPollOption(i, (e.currentTarget as HTMLInputElement).value)} />
+									{#if composerPollOptions.length > 2}
+										<button
+											class="ghost sm"
+											type="button"
+											onclick={() => removePollOption(i)}
+											aria-label="選択肢を削除"
+											title="選択肢を削除">
+											×
+										</button>
+									{/if}
+								</div>
+							{/each}
+							{#if composerPollOptions.length < 4}
+								<button class="ghost sm" type="button" onclick={addPollOption}>+ 選択肢を追加</button>
+							{/if}
+							<div class="composer-row">
+								<label class="check-label">
+									<input type="checkbox" bind:checked={composerPollMultiple} /> 複数選択を許可
+								</label>
+								<label class="vis">
+									期間
+									<select bind:value={composerPollDuration}>
+										<option value={0}>無期限</option>
+										<option value={86400}>1日</option>
+										<option value={259200}>3日</option>
+										<option value={604800}>1週間</option>
+										<option value={2592000}>30日</option>
+									</select>
+								</label>
+							</div>
+						</div>
+					{/if}
 					{#if composerAttachments.length > 0 || composerUploading}
 						<div class="composer-media">
 							{#each composerAttachments as att (att.url)}
 								<div class="media-preview">
-									<img src={att.url} alt={att.description ?? ''} />
+									{#if att.media_type?.startsWith('video/')}
+										<!-- svelte-ignore a11y_media_has_caption -->
+										<video controls preload="metadata" src={att.url}></video>
+									{:else if att.media_type?.startsWith('audio/')}
+										<audio controls src={att.url}></audio>
+									{:else}
+										<img src={att.url} alt={att.description ?? ''} />
+									{/if}
 									<input
 										value={att.description ?? ''}
-										placeholder="画像の説明（任意）"
+										placeholder="説明（任意）"
 										maxlength="300"
 										oninput={(e) =>
 											updateComposerAttachmentDescription(
@@ -1913,9 +2155,10 @@
 											)} />
 									<button
 										class="ghost sm"
+										type="button"
 										onclick={() => removeComposerAttachment(att.url)}
-										aria-label="画像を削除"
-										title="画像を削除">
+										aria-label="メディアを削除"
+										title="メディアを削除">
 										×
 									</button>
 								</div>
@@ -1934,14 +2177,17 @@
 							{/each}
 						</div>
 						<div class="spacer"></div>
-						<label class="ghost sm media-add" title="画像を追加">
+						<button class="ghost sm" type="button" onclick={toggleComposerPoll}>
+							{composerPollEnabled ? '投票を解除' : '投票'}
+						</button>
+						<label class="ghost sm media-add" title="メディアを追加">
 							<input
 								type="file"
-								accept="image/png,image/jpeg,image/gif,image/webp"
+								accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,audio/mpeg"
 								multiple
 								onchange={onComposerFiles}
 								disabled={composerUploading || composerAttachments.length >= 4} />
-							画像
+							メディア
 						</label>
 						<label class="vis">
 							公開範囲
@@ -1954,7 +2200,7 @@
 						<button
 							class="primary sm"
 							onclick={createPost}
-							disabled={busy || composerUploading || (!composerText.trim() && composerAttachments.length === 0)}>
+							disabled={busy || composerUploading || (!composerText.trim() && composerAttachments.length === 0 && !composerPollEnabled && !quotedPost)}>
 							投稿
 						</button>
 					</div>

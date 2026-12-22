@@ -88,7 +88,20 @@ type Activity struct {
 	Content   string          `json:"content,omitempty"` // EmojiReact payload where used
 }
 
-// Note is an ActivityStreams Note object.
+// QuestionOption is one choice of an ActivityStreams Question (poll).
+type QuestionOption struct {
+	Type    string           `json:"type,omitempty"`
+	Name    string           `json:"name"`
+	Replies *QuestionReplies `json:"replies,omitempty"`
+}
+
+// QuestionReplies carries the vote count of a poll option.
+type QuestionReplies struct {
+	Type       string `json:"type,omitempty"`
+	TotalItems int    `json:"totalItems"`
+}
+
+// Note is an ActivityStreams Note (or Question) object.
 type Note struct {
 	ID           string           `json:"id"`
 	Type         string           `json:"type"`
@@ -101,6 +114,10 @@ type Note struct {
 	CC           []string         `json:"cc,omitempty"`
 	URL          string           `json:"url,omitempty"`
 	Attachment   []NoteAttachment `json:"attachment,omitempty"`
+	Quote        json.RawMessage  `json:"quote,omitempty"`
+	OneOf        []QuestionOption `json:"oneOf,omitempty"`
+	AnyOf        []QuestionOption `json:"anyOf,omitempty"`
+	EndTime      string           `json:"endTime,omitempty"`
 }
 
 // WebFingerLink is one link of a WebFinger JRD document.

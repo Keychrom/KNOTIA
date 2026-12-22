@@ -86,11 +86,12 @@ Every native KNOTIA account is also an ActivityPub actor hosted by its instance 
 - **Outbound activities:** `Create`/`Delete` of native posts to remote ActivityPub followers, `Accept` after a follow, and interactions with external accounts: `Follow` (WebFinger handle resolution), `Create{Note}` replies with `inReplyTo`, `Like`, `EmojiReact` (content = emoji) and `Announce`. Delivery uses `endpoints.sharedInbox` when advertised (deduplicated per inbox), else the actor `inbox`; failures are recorded with one retry. Remote actor documents are cached for 10 minutes.
 - **Identity proof (`http-get`):** linking an external ActivityPub account requires a 16+ character challenge string to appear in the actor document fetched from the claimed identity (for example in `summary`/bio or an attachment).
 - **Media:** inbound Note `attachment` entries are stored with their original media type/description and rewritten to `GET /ap/media?url=<escaped remote URL>`. The proxy accepts only `http(s)` URLs, resolves and rejects loopback/private/link-local/multicast hosts, does not follow redirects, accepts only `image/*`, `video/*`, `audio/*`, and limits responses to 10 MiB. Outbound Notes include the post's attachments.
+- **Polls and quotes (v0.9):** native polls are delivered as `Question` objects with `oneOf` (single choice) or `anyOf` (multiple choice), `endTime`, and per-option `replies.totalItems`; inbound `Question` objects are mapped to KNOTIA polls. Quote posts are emitted with the `quote` property (URI of the quoted object) and inbound `quote` values are resolved to the quoted post; ActivityPub implementations that use provider-specific quote fields remain interoperable as ordinary Notes.
 - **Not yet:** real-world Mastodon/Misskey verification against live instances.
 
 ## 7. Limitations
 
 - Delivery behavior depends on the remote server implementation.
 - Emoji reactions are not part of core ActivityPub; servers without `EmojiReact` may drop them.
-- Quote posts lack a single standard.
+- Quote posts and polls lack a single universally deployed standard; interoperating servers may use different fields.
 - Deletion is best-effort.

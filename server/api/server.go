@@ -198,6 +198,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/posts/{id}/like", s.handleLike)
 	mux.HandleFunc("POST /api/v1/posts/{id}/react", s.handleReact)
 	mux.HandleFunc("POST /api/v1/posts/{id}/repost", s.handleRepost)
+	mux.HandleFunc("POST /api/v1/posts/{id}/poll/vote", s.handleVotePoll)
 
 	mux.HandleFunc("POST /api/v1/follows", s.handleFollow)
 	mux.HandleFunc("GET /api/v1/search", s.handleSearch)
@@ -269,9 +270,17 @@ type accountView struct {
 	Stats            accountStats           `json:"stats"`
 }
 
+type pollView struct {
+	TotalVotes int      `json:"total_votes"`
+	Expired    bool     `json:"expired"`
+	MyVotes    []string `json:"my_votes,omitempty"`
+}
+
 type postView struct {
 	model.Post
-	Reactions model.ReactionSummary `json:"reactions"`
+	Reactions  model.ReactionSummary `json:"reactions"`
+	QuotedPost *postView             `json:"quoted_post,omitempty"`
+	ViewerPoll *pollView             `json:"viewer_poll,omitempty"`
 }
 
 // ---- Handlers ----
@@ -422,7 +431,7 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, fmt.Errorf("%w: unknown timeline scope %q", interop.ErrInvalidInput, scope))
 		return
 	}
-	views := s.postViews(posts)
+	views := s.postViewsForRequest(posts, r)
 	writeJSON(w, http.StatusOK, map[string]any{"posts": views, "count": len(views), "scope": scope})
 }
 
@@ -434,7 +443,7 @@ func (s *Server) handleAccountPosts(w http.ResponseWriter, r *http.Request) {
 	}
 	limit := queryInt(r, "limit", 50, 1, 200)
 	posts := s.store.ListPostsByAuthor(account.ID, limit)
-	views := s.postViews(posts)
+	views := s.postViewsForRequest(posts, r)
 	writeJSON(w, http.StatusOK, map[string]any{"posts": views, "count": len(views)})
 }
 
@@ -496,6 +505,8 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		Attachments    []model.Attachment `json:"attachments"`
 		Tags           []model.Tag        `json:"tags"`
 		Mentions       []string           `json:"mentions"`
+		QuotedPostID   string             `json:"quoted_post_id"`
+		Poll           *pollRequest       `json:"poll"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
@@ -508,6 +519,15 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, interop.ErrForbidden)
 		return
 	}
+	var poll *model.Poll
+	if req.Poll != nil {
+		built, buildErr := buildPoll(req.Poll, s.clock().UTC())
+		if buildErr != nil {
+			s.writeError(w, buildErr)
+			return
+		}
+		poll = built
+	}
 	res, err := s.router.CreatePost(r.Context(), req.AccountID, interop.PublishInput{
 		Content:        req.Content,
 		ContentWarning: req.ContentWarning,
@@ -515,6 +535,8 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		Attachments:    req.Attachments,
 		Tags:           req.Tags,
 		Mentions:       req.Mentions,
+		QuotedPostID:   req.QuotedPostID,
+		Poll:           poll,
 	})
 	if err != nil {
 		s.writeError(w, err)
@@ -522,7 +544,7 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.publish("refresh", map[string]any{"topic": "posts", "account_id": current.ID})
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"post":       s.postView(res.Post),
+		"post":       s.postViewFor(res.Post, current.ID),
 		"deliveries": res.Deliveries,
 	})
 }
@@ -537,7 +559,7 @@ func (s *Server) handleGetPost(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, interop.ErrNotFound)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.postView(*post))
+	writeJSON(w, http.StatusOK, s.postViewForRequest(*post, r))
 }
 
 func (s *Server) handleDeletePost(w http.ResponseWriter, r *http.Request) {
@@ -597,7 +619,7 @@ func (s *Server) handleReply(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.publish("refresh", map[string]any{"topic": "posts", "account_id": current.ID})
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"post":       s.postView(res.Post),
+		"post":       s.postViewFor(res.Post, current.ID),
 		"deliveries": res.Deliveries,
 	})
 }
@@ -732,7 +754,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if len(posts) > limit {
 		posts = posts[:limit]
 	}
-	views := s.postViews(posts)
+	views := s.postViewsForRequest(posts, r)
 	accounts := s.store.SearchAccounts(q, limit)
 	accountViews := make([]accountView, 0, len(accounts))
 	for i := range accounts {
@@ -910,16 +932,62 @@ func (s *Server) findAccount(idOrHandle string) (*model.Account, error) {
 	return s.store.GetAccountByHandle(v)
 }
 
+func (s *Server) optionalAccountID(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if acct, err := s.authenticate(r); err == nil {
+		return acct.ID
+	}
+	return ""
+}
+
 func (s *Server) postView(p model.Post) postView {
-	return postView{Post: p, Reactions: s.store.SummarizeReactions(p.ID)}
+	return s.postViewFor(p, "")
+}
+
+func (s *Server) postViewFor(p model.Post, viewerID string) postView {
+	v := postView{Post: p, Reactions: s.store.SummarizeReactions(p.ID)}
+	if p.QuotedPostID != "" {
+		if qp, err := s.store.GetPost(p.QuotedPostID); err == nil && !qp.Deleted {
+			qv := s.postViewFor(*qp, viewerID)
+			v.QuotedPost = &qv
+		}
+	}
+	if v.QuotedPost == nil && p.QuotedSnapshot != nil {
+		snap := *p.QuotedSnapshot
+		snap.QuotedSnapshot = nil
+		qv := s.postViewFor(snap, viewerID)
+		v.QuotedPost = &qv
+	}
+	if p.Poll != nil {
+		pv := &pollView{TotalVotes: p.Poll.TotalVotes(), Expired: p.Poll.Expired(s.clock())}
+		if viewerID != "" {
+			pv.MyVotes = s.store.PollVotes(p.ID, viewerID)
+		}
+		v.ViewerPoll = pv
+	}
+	return v
 }
 
 func (s *Server) postViews(posts []model.Post) []postView {
+	return s.postViewsFor(posts, "")
+}
+
+func (s *Server) postViewsFor(posts []model.Post, viewerID string) []postView {
 	out := make([]postView, 0, len(posts))
 	for _, p := range posts {
-		out = append(out, s.postView(p))
+		out = append(out, s.postViewFor(p, viewerID))
 	}
 	return out
+}
+
+func (s *Server) postViewForRequest(p model.Post, r *http.Request) postView {
+	return s.postViewFor(p, s.optionalAccountID(r))
+}
+
+func (s *Server) postViewsForRequest(posts []model.Post, r *http.Request) []postView {
+	return s.postViewsFor(posts, s.optionalAccountID(r))
 }
 
 func (s *Server) decodeJSON(r *http.Request, dst any) error {

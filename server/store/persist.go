@@ -26,6 +26,7 @@ type snapshot struct {
 	Passkeys      []model.Passkey           `json:"passkeys,omitempty"`
 	Media         []model.Media             `json:"media,omitempty"`
 	Feeds         []model.Feed              `json:"feeds,omitempty"`
+	PollBallots   []model.PollBallot        `json:"poll_ballots,omitempty"`
 	Passwords     map[string]string         `json:"passwords,omitempty"`
 	Sessions      map[string]model.Session  `json:"sessions,omitempty"`
 	Tokens        map[string]model.APIToken `json:"tokens,omitempty"`
@@ -91,6 +92,13 @@ func (m *Memory) SaveToFile(path string) error {
 	for _, id := range m.feedOrder {
 		if f := m.feeds[id]; f != nil {
 			snap.Feeds = append(snap.Feeds, *f)
+		}
+	}
+	for _, b := range m.pollBallots {
+		if b != nil {
+			cp := *b
+			cp.OptionIDs = append([]string(nil), b.OptionIDs...)
+			snap.PollBallots = append(snap.PollBallots, cp)
 		}
 	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
@@ -229,6 +237,13 @@ func (m *Memory) LoadFromFile(path string) error {
 		feed := snap.Feeds[i]
 		m.feeds[feed.ID] = &feed
 		m.feedOrder = append(m.feedOrder, feed.ID)
+	}
+	m.pollBallots = make(map[string]*model.PollBallot, len(snap.PollBallots))
+	for i := range snap.PollBallots {
+		b := snap.PollBallots[i]
+		cp := b
+		cp.OptionIDs = append([]string(nil), b.OptionIDs...)
+		m.pollBallots[b.PostID+"|"+b.AccountID] = &cp
 	}
 
 	m.passwords = make(map[string]string, len(snap.Passwords))

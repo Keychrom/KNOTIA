@@ -35,6 +35,26 @@ export interface Tag {
 	href?: string;
 }
 
+export interface PollOption {
+	id: string;
+	text: string;
+	votes: number;
+}
+
+export interface Poll {
+	id: string;
+	options: PollOption[];
+	multiple?: boolean;
+	expires_at?: string;
+	created_at: string;
+}
+
+export interface ViewerPoll {
+	total_votes: number;
+	expired: boolean;
+	my_votes?: string[];
+}
+
 export interface Post {
 	id: string;
 	author: Author;
@@ -46,6 +66,7 @@ export interface Post {
 	edited?: boolean;
 	in_reply_to?: string;
 	quoted_post_id?: string;
+	poll?: Poll;
 	attachments?: Attachment[];
 	tags?: Tag[];
 	mentions?: string[];
@@ -60,6 +81,8 @@ export interface ReactionSummary {
 
 export interface PostView extends Post {
 	reactions: ReactionSummary;
+	quoted_post?: PostView;
+	viewer_poll?: ViewerPoll;
 }
 
 export interface LinkedIdentity {
@@ -423,10 +446,21 @@ export const api = {
 		);
 	},
 	capabilities: () => request<{ capabilities: CapabilitySet[] }>('/api/v1/capabilities'),
-	createPost: (body: { content: string; visibility: string; attachments?: Attachment[] }) =>
+	createPost: (body: {
+		content: string;
+		visibility: string;
+		attachments?: Attachment[];
+		quoted_post_id?: string;
+		poll?: { options: string[]; multiple?: boolean; expires_in?: number };
+	}) =>
 		request<{ post: PostView; deliveries: Delivery[] }>('/api/v1/posts', {
 			method: 'POST',
 			body: JSON.stringify(body)
+		}),
+	votePoll: (postId: string, optionIds: string[]) =>
+		request<{ post: PostView }>(`/api/v1/posts/${encodeURIComponent(postId)}/poll/vote`, {
+			method: 'POST',
+			body: JSON.stringify({ option_ids: optionIds })
 		}),
 	updatePost: (
 		postId: string,

@@ -49,10 +49,11 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] Outbound delivery: Create/Delete to remote ActivityPub followers and Accept replies, with delivery records and a retry attempt
 - [x] Visibility mapping: public/unlisted/followers addressing, followers-only without Public collection, refused for mentioned/private
 - [x] Signed end-to-end tests against a mock remote ActivityPub actor
-- [ ] Outbound Follow / Like / Reply / Repost from KNOTIA to external ActivityPub accounts (write adapter)
-- [ ] Shared inbox delivery, remote actor refresh, real-world Mastodon/Misskey verification
-- [ ] Proof-of-ownership verification for linking external ActivityPub accounts
-- [ ] Remote media proxying and attachment mapping for inbound Notes
+- [x] Outbound Follow (WebFinger + signed Follow), Reply (Create with inReplyTo), Like, EmojiReact, Repost to external ActivityPub accounts
+- [x] Shared inbox delivery (endpoints.sharedInbox with per-inbox deduplication) and remote actor cache refresh (10-minute TTL)
+- [x] Proof-of-ownership verification for linking external ActivityPub accounts (`http-get`: 16+ character challenge in actor profile)
+- [x] Remote media attachment mapping and SSRF-guarded media proxy (`/ap/media?url=…`, image/video/audio only, 10 MiB limit, no redirects)
+- [ ] Real-world Mastodon/Misskey verification (requires live instances)
 
 ## v0.4 — Nostr
 

@@ -21,6 +21,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /users/{username}/followers", s.handleFollowers)
 	mux.HandleFunc("GET /users/{username}/following", s.handleFollowing)
 	mux.HandleFunc("GET /ap/objects/{id}", s.handleObject)
+	mux.HandleFunc("GET /ap/media", s.handleMedia)
 }
 
 func (s *Service) handleWebFinger(w http.ResponseWriter, r *http.Request) {

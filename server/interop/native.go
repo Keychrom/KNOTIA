@@ -28,8 +28,12 @@ type NativeFederation interface {
 }
 
 // ActivityPubFederation delivers native posts to remote ActivityPub followers
-// (actor inboxes). Implemented by server/apub.
+// (actor inboxes) and performs outbound interactions with remote ActivityPub
+// accounts. Implemented by server/apub.
 type ActivityPubFederation interface {
 	DeliverPost(ctx context.Context, account *model.Account, post model.Post, replyTo *model.Post) []model.Delivery
 	DeliverDelete(ctx context.Context, account *model.Account, post model.Post) []model.Delivery
+	FollowRemote(ctx context.Context, account *model.Account, identifier string) (*model.Follow, *model.Delivery, error)
+	DeliverReply(ctx context.Context, account *model.Account, post model.Post, target model.Post) *model.Delivery
+	DeliverReaction(ctx context.Context, account *model.Account, target model.Post, kind, emoji string) *model.Delivery
 }

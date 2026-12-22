@@ -3,7 +3,7 @@
 - Spec: `interoperability/activitypub`
 - Protocol: ActivityPub (W3C), ActivityStreams 2.0
 - Priority: 1
-- Version: 0.2 (native actor surface implemented in v0.3)
+- Version: 0.3 (native actor surface, outbound interactions and media proxy implemented in v0.3)
 
 ## 1. Scope
 
@@ -83,8 +83,10 @@ Every native KNOTIA account is also an ActivityPub actor hosted by its instance 
 - **Signing:** draft-cavage HTTP Signatures with `(request-target) host date digest content-type`, `rsa-sha256`, 5-minute Date skew, SHA-256 Digest.
 - **Addressing:** `public` → `to: [Public], cc: [followers]`; `unlisted` → `to: [followers], cc: [Public]`; `followers` → `to: [followers]` (no Public collection). `mentioned` and `private` posts are refused for ActivityPub delivery and recorded as `refused`.
 - **Inbound activities:** `Create`/`Update`/`Delete` (Note), `Follow` (auto-accepted with an `Accept` reply), `Undo`, `Like`, `Announce`, `EmojiReact`, `Accept`/`Reject`. Inbound authors are attributed to the signed actor document; the signing key actor must equal the activity actor.
-- **Outbound activities:** `Create`/`Delete` of native posts to remote ActivityPub followers, and `Accept` after a follow. Delivery failures are recorded with one retry.
-- **Not yet:** outbound Follow/Like/Reply/Repost to external ActivityPub accounts (write adapter), shared inboxes, remote actor refresh, external account link proofs.
+- **Outbound activities:** `Create`/`Delete` of native posts to remote ActivityPub followers, `Accept` after a follow, and interactions with external accounts: `Follow` (WebFinger handle resolution), `Create{Note}` replies with `inReplyTo`, `Like`, `EmojiReact` (content = emoji) and `Announce`. Delivery uses `endpoints.sharedInbox` when advertised (deduplicated per inbox), else the actor `inbox`; failures are recorded with one retry. Remote actor documents are cached for 10 minutes.
+- **Identity proof (`http-get`):** linking an external ActivityPub account requires a 16+ character challenge string to appear in the actor document fetched from the claimed identity (for example in `summary`/bio or an attachment).
+- **Media:** inbound Note `attachment` entries are stored with their original media type/description and rewritten to `GET /ap/media?url=<escaped remote URL>`. The proxy accepts only `http(s)` URLs, resolves and rejects loopback/private/link-local/multicast hosts, does not follow redirects, accepts only `image/*`, `video/*`, `audio/*`, and limits responses to 10 MiB. Outbound Notes include the post's attachments.
+- **Not yet:** real-world Mastodon/Misskey verification against live instances.
 
 ## 7. Limitations
 

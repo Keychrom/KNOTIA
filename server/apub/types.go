@@ -21,21 +21,58 @@ type PublicKey struct {
 	PublicKeyPEM string `json:"publicKeyPem"`
 }
 
+// ActorEndpoints holds shared inbox endpoints advertised by an actor.
+type ActorEndpoints struct {
+	SharedInbox string `json:"sharedInbox,omitempty"`
+}
+
 // Actor is an ActivityPub actor document (Person).
 type Actor struct {
-	Context           any        `json:"@context,omitempty"`
-	ID                string     `json:"id"`
-	Type              string     `json:"type"`
-	PreferredUsername string     `json:"preferredUsername,omitempty"`
-	Name              string     `json:"name,omitempty"`
-	Summary           string     `json:"summary,omitempty"`
-	URL               string     `json:"url,omitempty"`
-	Inbox             string     `json:"inbox,omitempty"`
-	Outbox            string     `json:"outbox,omitempty"`
-	Followers         string     `json:"followers,omitempty"`
-	Following         string     `json:"following,omitempty"`
-	Icon              *Image     `json:"icon,omitempty"`
-	PublicKey         *PublicKey `json:"publicKey,omitempty"`
+	Context           any             `json:"@context,omitempty"`
+	ID                string          `json:"id"`
+	Type              string          `json:"type"`
+	PreferredUsername string          `json:"preferredUsername,omitempty"`
+	Name              string          `json:"name,omitempty"`
+	Summary           string          `json:"summary,omitempty"`
+	URL               string          `json:"url,omitempty"`
+	Inbox             string          `json:"inbox,omitempty"`
+	Outbox            string          `json:"outbox,omitempty"`
+	Followers         string          `json:"followers,omitempty"`
+	Following         string          `json:"following,omitempty"`
+	Endpoints         *ActorEndpoints `json:"endpoints,omitempty"`
+	Icon              *Image          `json:"icon,omitempty"`
+	PublicKey         *PublicKey      `json:"publicKey,omitempty"`
+}
+
+// MediaURL accepts an ActivityStreams URL that may be a string or an object
+// with a "url" field.
+type MediaURL string
+
+// UnmarshalJSON decodes either "https://…" or {"url": "https://…"}.
+func (m *MediaURL) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		*m = MediaURL(s)
+		return nil
+	}
+	var obj struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(data, &obj); err == nil && obj.URL != "" {
+		*m = MediaURL(obj.URL)
+		return nil
+	}
+	return nil
+}
+
+// NoteAttachment is a media attachment on a Note.
+type NoteAttachment struct {
+	Type      string   `json:"type,omitempty"`
+	URL       MediaURL `json:"url"`
+	MediaType string   `json:"mediaType,omitempty"`
+	Name      string   `json:"name,omitempty"`
+	Width     int      `json:"width,omitempty"`
+	Height    int      `json:"height,omitempty"`
 }
 
 // Activity is an ActivityStreams activity envelope.
@@ -53,16 +90,17 @@ type Activity struct {
 
 // Note is an ActivityStreams Note object.
 type Note struct {
-	ID           string   `json:"id"`
-	Type         string   `json:"type"`
-	AttributedTo string   `json:"attributedTo,omitempty"`
-	Content      string   `json:"content,omitempty"`
-	Summary      string   `json:"summary,omitempty"`
-	Published    string   `json:"published,omitempty"`
-	InReplyTo    string   `json:"inReplyTo,omitempty"`
-	To           []string `json:"to,omitempty"`
-	CC           []string `json:"cc,omitempty"`
-	URL          string   `json:"url,omitempty"`
+	ID           string           `json:"id"`
+	Type         string           `json:"type"`
+	AttributedTo string           `json:"attributedTo,omitempty"`
+	Content      string           `json:"content,omitempty"`
+	Summary      string           `json:"summary,omitempty"`
+	Published    string           `json:"published,omitempty"`
+	InReplyTo    string           `json:"inReplyTo,omitempty"`
+	To           []string         `json:"to,omitempty"`
+	CC           []string         `json:"cc,omitempty"`
+	URL          string           `json:"url,omitempty"`
+	Attachment   []NoteAttachment `json:"attachment,omitempty"`
 }
 
 // WebFingerLink is one link of a WebFinger JRD document.

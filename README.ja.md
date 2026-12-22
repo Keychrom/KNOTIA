@@ -7,7 +7,7 @@ KNOTIA は、独立した分散型ソーシャルプラットフォームです�
 
 [English README](README.md)
 
-> **ステータス:** v0.3（ActivityPub フェデレーション）。KNOTIA のネイティブアカウントが **ActivityPub Actor**（WebFinger、`/users/{username}`、署名付き inbox/outbox、followers/following）として公開され、アカウントごとの RSA 鍵と HTTP Signatures、受信（Follow / Create / Update / Delete / Like / Announce / EmojiReact）、送信（Create / Delete / Accept）に対応しています。**KNP v0.1**、**アカウント認証**（パスワード、セッション、API トークン、最初のアカウント = 管理者）、JSON スナップショット永続化、SSE リアルタイム更新も実装済みです。ActivityPub / AT Protocol の Adapter は公開サーバーに対する読み取り操作に対応しています。外部 ActivityPub アカウントへの操作（Follow/Like/Reply など）、AT Protocol への書き込み、PostgreSQL、パスキー、永続的な配信キューはロードマップ上でこれから実装します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
+> **ステータス:** v0.3（ActivityPub フェデレーション）。KNOTIA のネイティブアカウントが **ActivityPub Actor**（WebFinger、`/users/{username}`、署名付き inbox/outbox、followers/following）として公開され、アカウントごとの RSA 鍵と HTTP Signatures、受信（Follow / Create / Update / Delete / Like / Announce / EmojiReact）、送信（Create / Delete / Accept）に対応しています。**KNP v0.1**、**アカウント認証**（パスワード、セッション、API トークン、最初のアカウント = 管理者）、JSON スナップショット永続化、SSE リアルタイム更新も実装済みです。外部 ActivityPub アカウントへの Follow / Reply / Like / EmojiReact / Repost 送信、shared inbox 配送、所有証明によるアカウント連携、SSRF 対策済みメディアプロキシにも対応しています。AT Protocol への書き込み、PostgreSQL、パスキー、実インスタンス（Mastodon / Misskey）での疎通検証、永続的な配信キューはロードマップ上でこれから実装します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
 
 ---
 

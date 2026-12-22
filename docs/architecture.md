@@ -158,7 +158,10 @@ Adapters live under `adapters/` and implement `server/adapter.Adapter`.
   - Inbound: Create/Update/Delete Note, Follow (auto-Accept), Undo, Like, Announce, EmojiReact, Accept/Reject → unified posts, follows, reactions and notifications
   - Outbound: Create/Delete of local posts to remote ActivityPub followers (visibility-aware addressing) and Accept responses, recorded in the delivery log with one retry
   - Non-representable visibilities (`mentioned`, `private`) are refused, never widened
-- Still planned: outbound Follow/Like/Reply/Repost to external ActivityPub accounts (write adapter), shared inboxes, remote actor refresh, real-world Mastodon/Misskey tests, external account link proofs, media proxying.
+  - Outbound interactions: Follow (WebFinger + signed Follow), Reply (Create with `inReplyTo`), Like, EmojiReact, Repost to remote actors via their preferred (shared) inbox, with a 10-minute actor cache
+  - Inbound media attachments are mapped to Note attachments and rewritten through the SSRF-guarded `/ap/media?url=…` proxy (image/video/audio, 10 MiB, no redirects, private/loopback hosts blocked)
+  - External account linking verifies `http-get` proofs (16+ character challenge present in the actor profile)
+- Still planned: real-world Mastodon/Misskey verification against live instances.
 
 ### Nostr (priority 1)
 

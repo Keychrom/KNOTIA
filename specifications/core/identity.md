@@ -43,7 +43,7 @@ Linking an external identity requires proof that the user controls it.
 
 | Protocol | Proof method (identifier) | Description |
 | --- | --- | --- |
-| ActivityPub | `http-get` | Fetch a challenge/nonce from a verifiable endpoint or post controlled by the target actor; verify the actor identity matches. |
+| ActivityPub | `http-get` | Fetch the actor document from the claimed identity; it must contain the server-issued/validated challenge (16+ characters, e.g. in `summary` or an attachment). |
 | Nostr | `nostr-signature` | Sign a server-issued challenge with the account's secret key; verify with the `npub` public key (Schnorr secp256k1). |
 | AT Protocol | `atproto-did` | Verify DID control and handle resolution (bi-directional handle ↔ DID check). |
 

@@ -313,6 +313,35 @@ func (r *Router) Reply(ctx context.Context, accountID, targetPostID, content, vi
 		return &PublishResult{Post: post, Deliveries: deliveries}, nil
 	}
 
+	// Reply to a post hosted on another ActivityPub server.
+	if target.Source.Protocol == model.ProtocolActivityPub && r.apub != nil {
+		post := model.Post{
+			ID:         id,
+			Author:     author,
+			Content:    content,
+			Visibility: effectiveVis,
+			CreatedAt:  now,
+			InReplyTo:  target.ID,
+			Source: model.Source{
+				Protocol:          model.ProtocolKnotia,
+				CanonicalObjectID: id,
+				SourceObjectID:    id,
+				SourceAuthorID:    account.ID,
+				SourceInstance:    r.domain,
+				OriginalTimestamp: now,
+				ReceivedTimestamp: now,
+			},
+		}
+		if err := r.store.CreatePost(&post); err != nil {
+			return nil, mapStoreErr(err)
+		}
+		deliveries := make([]model.Delivery, 0, 1)
+		if d := r.apub.DeliverReply(ctx, account, post, *target); d != nil {
+			deliveries = append(deliveries, *d)
+		}
+		return &PublishResult{Post: post, Deliveries: deliveries}, nil
+	}
+
 	protocol := target.Source.Protocol
 	deliveries := make([]model.Delivery, 0, 1)
 	ref := r.mapper.RemoteRef(target)
@@ -451,6 +480,25 @@ func (r *Router) react(ctx context.Context, accountID, postID, kind, emoji strin
 			Protocol:     model.ProtocolKnotia,
 			Delegated:    true,
 			CreatedAt:    now,
+		}
+		if d != nil && d.Status == model.DeliveryDelivered {
+			rec.SourceObjectID = d.RemoteObjectID
+		}
+		stored, _ := r.store.AddReaction(&rec)
+		return &InteractionResult{Reaction: stored, Delivery: d}, nil
+	}
+
+	// Remote ActivityPub target: deliver Like / EmojiReact / Announce via the
+	// ActivityPub federation service.
+	if target.Source.Protocol == model.ProtocolActivityPub && r.apub != nil {
+		d := r.apub.DeliverReaction(ctx, account, *target, kind, emoji)
+		originalKind := kind
+		if emoji != "" {
+			originalKind = kind + ":" + emoji
+		}
+		rec := model.Reaction{
+			ID: model.NewID("reaction"), PostID: target.ID, Actor: author, Kind: kind, Emoji: emoji,
+			OriginalKind: originalKind, Protocol: model.ProtocolActivityPub, Delegated: true, CreatedAt: now,
 		}
 		if d != nil && d.Status == model.DeliveryDelivered {
 			rec.SourceObjectID = d.RemoteObjectID
@@ -642,6 +690,19 @@ func (r *Router) Follow(ctx context.Context, accountID, rawTarget string) (*Foll
 			})
 		}
 		return &FollowResult{Follow: stored}, nil
+	}
+
+	// Remote ActivityPub account: resolve via WebFinger and send a signed Follow.
+	if parsed.Protocol == model.ProtocolActivityPub && r.apub != nil {
+		identifier := parsed.Identifier
+		if parsed.Handle != "" {
+			identifier = parsed.Handle
+		}
+		follow, delivery, ferr := r.apub.FollowRemote(ctx, account, identifier)
+		if ferr != nil {
+			return nil, ferr
+		}
+		return &FollowResult{Follow: follow, Delivery: delivery}, nil
 	}
 
 	protocol := parsed.Protocol

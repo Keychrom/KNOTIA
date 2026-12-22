@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -29,7 +31,14 @@ const (
 	defaultTimeout         = 10 * time.Second
 	maxResponseBody        = 2 << 20
 	maxProcessedActivities = 2048
+	actorCacheTTL          = 10 * time.Minute
+	maxMediaBytes          = 10 << 20
 )
+
+type actorCacheEntry struct {
+	actor     *Actor
+	fetchedAt time.Time
+}
 
 // Service implements ActivityPub federation for native KNOTIA accounts.
 type Service struct {
@@ -39,11 +48,13 @@ type Service struct {
 	clock       func() time.Time
 	logger      *slog.Logger
 	client      *http.Client
+	mediaClient *http.Client
 
-	mu             sync.Mutex
-	actors         map[string]*Actor
-	processed      map[string]time.Time
-	processedOrder []string
+	mu              sync.Mutex
+	actors          map[string]actorCacheEntry
+	processed       map[string]time.Time
+	processedOrder  []string
+	allowLocalMedia bool
 }
 
 // NewService creates an ActivityPub federation service.
@@ -61,9 +72,18 @@ func NewService(st *store.Memory, instanceURL, domain string, clock func() time.
 		clock:       clock,
 		logger:      logger,
 		client:      &http.Client{Timeout: defaultTimeout},
-		actors:      make(map[string]*Actor),
+		mediaClient: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		actors:      make(map[string]actorCacheEntry),
 		processed:   make(map[string]time.Time),
 	}
+}
+
+// SetAllowLocalMedia allows the media proxy to fetch loopback/private hosts.
+// Only for tests and local development; never enable on a public instance.
+func (s *Service) SetAllowLocalMedia(v bool) {
+	s.mu.Lock()
+	s.allowLocalMedia = v
+	s.mu.Unlock()
 }
 
 // ---- Actor URLs and keys ----
@@ -148,10 +168,11 @@ func (s *Service) ResolvePublicKey(ctx context.Context, keyID string) (string, e
 }
 
 func (s *Service) fetchActor(ctx context.Context, actorURL string) (*Actor, error) {
+	now := s.clock()
 	s.mu.Lock()
-	if a, ok := s.actors[actorURL]; ok {
+	if entry, ok := s.actors[actorURL]; ok && now.Sub(entry.fetchedAt) < actorCacheTTL {
 		s.mu.Unlock()
-		return a, nil
+		return entry.actor, nil
 	}
 	s.mu.Unlock()
 
@@ -180,11 +201,261 @@ func (s *Service) fetchActor(ctx context.Context, actorURL string) (*Actor, erro
 	if actor.ID == "" {
 		return nil, fmt.Errorf("apub: actor %s has no id", actorURL)
 	}
+	entry := actorCacheEntry{actor: &actor, fetchedAt: now}
 	s.mu.Lock()
-	s.actors[actorURL] = &actor
-	s.actors[actor.ID] = &actor
+	s.actors[actorURL] = entry
+	s.actors[actor.ID] = entry
 	s.mu.Unlock()
 	return &actor, nil
+}
+
+// preferredInbox returns the shared inbox when advertised, else the actor inbox.
+func preferredInbox(actor *Actor) string {
+	if actor == nil {
+		return ""
+	}
+	if actor.Endpoints != nil && actor.Endpoints.SharedInbox != "" {
+		return actor.Endpoints.SharedInbox
+	}
+	return actor.Inbox
+}
+
+// resolveActorURL maps a handle (@user@host / acct:user@host) to an actor URL
+// through WebFinger, or returns an absolute URL unchanged.
+func (s *Service) resolveActorURL(ctx context.Context, identifier string) (string, error) {
+	identifier = strings.TrimSpace(identifier)
+	if strings.HasPrefix(identifier, "http://") || strings.HasPrefix(identifier, "https://") {
+		return identifier, nil
+	}
+	identifier = strings.TrimPrefix(identifier, "acct:")
+	identifier = strings.TrimPrefix(identifier, "@")
+	parts := strings.Split(identifier, "@")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "", fmt.Errorf("%w: malformed handle %q", ErrInvalidActivity, identifier)
+	}
+	user, host := parts[0], strings.ToLower(parts[1])
+	scheme := "https"
+	if h := host; net.ParseIP(strings.Trim(h, "[]")) != nil {
+		if ip := net.ParseIP(strings.Trim(h, "[]")); ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
+			scheme = "http"
+		}
+	} else if host == "localhost" || strings.HasPrefix(host, "localhost:") || strings.HasPrefix(host, "127.0.0.1") {
+		scheme = "http"
+	}
+	endpoint := scheme + "://" + host + "/.well-known/webfinger?resource=" + url.QueryEscape("acct:"+user+"@"+host)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "application/jrd+json, application/json")
+	req.Header.Set("User-Agent", "KNOTIA/0.3")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("apub: webfinger %s@%s: %w", user, host, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("apub: webfinger %s@%s: status %d", user, host, resp.StatusCode)
+	}
+	var doc WebFingerDocument
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBody)).Decode(&doc); err != nil {
+		return "", fmt.Errorf("apub: decode webfinger: %w", err)
+	}
+	for _, l := range doc.Links {
+		if l.Rel == "self" && strings.Contains(l.Type, "activity") && l.Href != "" {
+			return l.Href, nil
+		}
+	}
+	for _, l := range doc.Links {
+		if l.Rel == "self" && l.Href != "" {
+			return l.Href, nil
+		}
+	}
+	return "", fmt.Errorf("apub: no actor link in webfinger for %s@%s", user, host)
+}
+
+// FollowRemote resolves an external ActivityPub actor and sends a signed
+// Follow activity to its inbox.
+func (s *Service) FollowRemote(ctx context.Context, account *model.Account, identifier string) (*model.Follow, *model.Delivery, error) {
+	now := s.clock()
+	actorURL, err := s.resolveActorURL(ctx, identifier)
+	if err != nil {
+		return nil, nil, err
+	}
+	remote, err := s.fetchActor(ctx, actorURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	followee := s.remoteAuthor(remote)
+	followee.Handle = strings.TrimPrefix(followee.Handle, "")
+	followActivity := Activity{
+		Context: []any{ASContext, SecurityContext},
+		ID:      s.instanceURL + "/ap/activities/follow/" + model.RandomToken(8),
+		Type:    "Follow",
+		Actor:   s.actorURL(account),
+		Object:  rawString(remote.ID),
+		To:      []string{remote.ID},
+	}
+	d := &model.Delivery{
+		ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
+		Capability: "follow", Target: HostFromURL(remote.ID), CreatedAt: now,
+	}
+	inbox := preferredInbox(remote)
+	if inbox == "" {
+		d.Status = model.DeliveryFailed
+		d.Reason = "remote actor has no inbox"
+		s.store.AddDelivery(*d)
+		return nil, d, fmt.Errorf("apub: remote actor %s has no inbox", remote.ID)
+	}
+	if err := s.deliverActivity(ctx, account, inbox, followActivity); err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		s.store.AddDelivery(*d)
+		return nil, d, err
+	}
+	d.Status = model.DeliveryDelivered
+	d.RemoteObjectID = followActivity.ID
+	s.store.AddDelivery(*d)
+	rec := model.Follow{
+		ID:        model.NewID("follow"),
+		Follower:  model.AuthorFromAccount(account),
+		Followee:  followee,
+		Protocol:  model.ProtocolActivityPub,
+		CreatedAt: now,
+	}
+	stored, _ := s.store.AddFollow(&rec)
+	return stored, d, nil
+}
+
+// DeliverReply sends a signed Create{Note} reply to a remote ActivityPub post's
+// author inbox.
+func (s *Service) DeliverReply(ctx context.Context, account *model.Account, post model.Post, target model.Post) *model.Delivery {
+	now := s.clock()
+	d := &model.Delivery{
+		ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
+		Capability: "reply", Target: HostFromURL(target.Author.ID), CreatedAt: now,
+	}
+	if post.Visibility == model.VisibilityMentioned || post.Visibility == model.VisibilityPrivate {
+		d.Status = model.DeliveryRefused
+		d.Reason = fmt.Sprintf("ActivityPub federation does not forward %q visibility", post.Visibility)
+		s.store.AddDelivery(*d)
+		return d
+	}
+	remote, err := s.fetchActor(ctx, target.Author.ID)
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		s.store.AddDelivery(*d)
+		return d
+	}
+	note, to, cc := s.noteForPost(account, post)
+	note.InReplyTo = target.Source.SourceObjectID
+	if note.InReplyTo == "" {
+		note.InReplyTo = target.ID
+	}
+	if target.Visibility == model.VisibilityPublic || target.Visibility == model.VisibilityUnlisted {
+		// Public thread: address the replied-to author explicitly.
+		to = append([]string{target.Author.ID}, to...)
+	} else {
+		to = append(to, target.Author.ID)
+	}
+	note.To, note.CC = dedupeStrings(to), dedupeStrings(cc)
+	raw, _ := json.Marshal(note)
+	activity := Activity{
+		Context: []any{ASContext, SecurityContext}, ID: s.instanceURL + "/ap/activities/" + post.ID,
+		Type: "Create", Actor: s.actorURL(account), Object: raw, To: note.To, CC: note.CC,
+	}
+	inbox := preferredInbox(remote)
+	if inbox == "" {
+		d.Status = model.DeliveryFailed
+		d.Reason = "remote actor has no inbox"
+		s.store.AddDelivery(*d)
+		return d
+	}
+	if err := s.deliverActivity(ctx, account, inbox, activity); err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+	} else {
+		d.Status = model.DeliveryDelivered
+		d.RemoteObjectID = activity.ID
+	}
+	s.store.AddDelivery(*d)
+	return d
+}
+
+// DeliverReaction sends Like / EmojiReact / Announce for a remote ActivityPub
+// post to its author's inbox.
+func (s *Service) DeliverReaction(ctx context.Context, account *model.Account, target model.Post, kind, emoji string) *model.Delivery {
+	now := s.clock()
+	capability := "like"
+	activityType := "Like"
+	switch kind {
+	case model.ReactionKindEmoji:
+		capability, activityType = "emoji_react", "EmojiReact"
+	case model.ReactionKindRepost:
+		capability, activityType = "announce", "Announce"
+	}
+	objectID := target.Source.SourceObjectID
+	if objectID == "" {
+		objectID = target.ID
+	}
+	d := &model.Delivery{
+		ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
+		Capability: capability, Target: HostFromURL(target.Author.ID), CreatedAt: now,
+	}
+	remote, err := s.fetchActor(ctx, target.Author.ID)
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		s.store.AddDelivery(*d)
+		return d
+	}
+	raw, _ := json.Marshal(objectID)
+	activity := Activity{
+		Context: []any{ASContext, SecurityContext},
+		ID:      s.instanceURL + "/ap/activities/" + capability + "/" + model.RandomToken(8),
+		Type:    activityType,
+		Actor:   s.actorURL(account),
+		Object:  raw,
+		To:      []string{target.Author.ID},
+	}
+	if kind == model.ReactionKindEmoji {
+		activity.Content = emoji
+	}
+	inbox := preferredInbox(remote)
+	if inbox == "" {
+		d.Status = model.DeliveryFailed
+		d.Reason = "remote actor has no inbox"
+		s.store.AddDelivery(*d)
+		return d
+	}
+	if err := s.deliverActivity(ctx, account, inbox, activity); err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+	} else {
+		d.Status = model.DeliveryDelivered
+		d.RemoteObjectID = activity.ID
+	}
+	s.store.AddDelivery(*d)
+	return d
+}
+
+func rawString(v string) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+func dedupeStrings(in []string) []string {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
 }
 
 // ---- Outbound delivery ----
@@ -233,7 +504,22 @@ func (s *Service) noteForPost(account *model.Account, post model.Post) (Note, []
 			}
 		}
 	}
+	for _, att := range post.Attachments {
+		if att.URL == "" {
+			continue
+		}
+		note.Attachment = append(note.Attachment, NoteAttachment{
+			Type: "Document", URL: MediaURL(att.URL), MediaType: att.MediaType,
+			Name: att.Description, Width: att.Width, Height: att.Height,
+		})
+	}
 	return note, to, cc
+}
+
+// proxyMediaURL wraps a remote media URL in the local media proxy so clients
+// do not contact remote hosts directly.
+func (s *Service) proxyMediaURL(raw string) string {
+	return s.instanceURL + "/ap/media?url=" + url.QueryEscape(raw)
 }
 
 func (s *Service) createActivityForPost(account *model.Account, post model.Post) Activity {
@@ -272,23 +558,30 @@ func (s *Service) DeliverPost(ctx context.Context, account *model.Account, post 
 	}
 	activity := s.createActivityForPost(account, post)
 	deliveries := make([]model.Delivery, 0, len(followers))
+	seenInbox := make(map[string]bool)
 	for _, f := range followers {
 		d := model.Delivery{
 			ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
 			Capability: "create", Target: HostFromURL(f.Follower.ID), CreatedAt: now,
 		}
 		remote, err := s.fetchActor(ctx, f.Follower.ID)
-		if err != nil || remote.Inbox == "" {
+		inbox := preferredInbox(remote)
+		if err != nil || inbox == "" {
 			d.Status = model.DeliveryFailed
 			if err != nil {
 				d.Reason = err.Error()
 			} else {
 				d.Reason = "remote actor has no inbox"
 			}
-		} else if err := s.deliverActivity(ctx, account, remote.Inbox, activity); err != nil {
+		} else if seenInbox[inbox] {
+			d.Status = model.DeliveryDelivered
+			d.RemoteObjectID = activity.ID
+			d.Reason = "shared inbox (deduplicated)"
+		} else if err := s.deliverActivity(ctx, account, inbox, activity); err != nil {
 			d.Status = model.DeliveryFailed
 			d.Reason = err.Error()
 		} else {
+			seenInbox[inbox] = true
 			d.Status = model.DeliveryDelivered
 			d.RemoteObjectID = activity.ID
 		}
@@ -315,23 +608,30 @@ func (s *Service) DeliverDelete(ctx context.Context, account *model.Account, pos
 		To:      []string{s.followersURL(account)},
 	}
 	deliveries := make([]model.Delivery, 0, len(followers))
+	seenInbox := make(map[string]bool)
 	for _, f := range followers {
 		d := model.Delivery{
 			ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
 			Capability: "delete", Target: HostFromURL(f.Follower.ID), CreatedAt: now,
 		}
 		remote, err := s.fetchActor(ctx, f.Follower.ID)
-		if err != nil || remote.Inbox == "" {
+		inbox := preferredInbox(remote)
+		if err != nil || inbox == "" {
 			d.Status = model.DeliveryFailed
 			if err != nil {
 				d.Reason = err.Error()
 			} else {
 				d.Reason = "remote actor has no inbox"
 			}
-		} else if err := s.deliverActivity(ctx, account, remote.Inbox, activity); err != nil {
+		} else if seenInbox[inbox] {
+			d.Status = model.DeliveryDelivered
+			d.RemoteObjectID = activity.ID
+			d.Reason = "shared inbox (deduplicated)"
+		} else if err := s.deliverActivity(ctx, account, inbox, activity); err != nil {
 			d.Status = model.DeliveryFailed
 			d.Reason = err.Error()
 		} else {
+			seenInbox[inbox] = true
 			d.Status = model.DeliveryDelivered
 			d.RemoteObjectID = activity.ID
 		}
@@ -498,10 +798,10 @@ func (s *Service) applyFollow(ctx context.Context, act *Activity, remote *Actor)
 		ID: model.NewID("delivery"), AccountID: local.ID, Protocol: model.ProtocolActivityPub,
 		Capability: "accept", Target: HostFromURL(act.Actor), CreatedAt: now,
 	}
-	if remote.Inbox == "" {
+	if inbox := preferredInbox(remote); inbox == "" {
 		d.Status = model.DeliveryFailed
 		d.Reason = "remote actor has no inbox"
-	} else if err := s.deliverActivity(ctx, local, remote.Inbox, accept); err != nil {
+	} else if err := s.deliverActivity(ctx, local, inbox, accept); err != nil {
 		d.Status = model.DeliveryFailed
 		d.Reason = err.Error()
 		s.logger.Warn("apub: accept delivery failed", "actor", act.Actor, "err", err)
@@ -580,6 +880,15 @@ func (s *Service) applyCreate(ctx context.Context, act *Activity, remote *Actor)
 		} else {
 			post.InReplyTo = interop.CanonicalRemoteID(model.ProtocolActivityPub, note.InReplyTo)
 		}
+	}
+	for _, att := range note.Attachment {
+		if att.URL == "" {
+			continue
+		}
+		post.Attachments = append(post.Attachments, model.Attachment{
+			URL: s.proxyMediaURL(string(att.URL)), MediaType: att.MediaType,
+			Description: att.Name, Width: att.Width, Height: att.Height,
+		})
 	}
 	if err := s.store.CreatePost(&post); err != nil {
 		if errors.Is(err, store.ErrConflict) {

@@ -117,7 +117,15 @@ export class ApiError extends Error {
 	}
 }
 
-export const API_BASE = (import.meta.env.VITE_API_BASE ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
+// Same-origin by default: in production the Go server serves this app, and in
+// development Vite proxies /api, /knp, /.well-known and /healthz to the API.
+// Set VITE_API_BASE only when the API lives on a different origin.
+export const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
+
+export function apiBaseLabel(): string {
+	if (API_BASE) return API_BASE;
+	return typeof window !== 'undefined' ? window.location.origin : 'same-origin';
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(`${API_BASE}${path}`, {

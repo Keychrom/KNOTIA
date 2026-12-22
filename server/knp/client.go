@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -131,6 +132,15 @@ func (c *Client) baseURL(domain string, resolve func(string) (string, error)) (s
 	}
 	if strings.HasPrefix(domain, "http://") || strings.HasPrefix(domain, "https://") {
 		return strings.TrimRight(domain, "/"), nil
+	}
+	host := domain
+	if h, _, err := net.SplitHostPort(domain); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	// Local development instances on loopback speak plain HTTP.
+	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+		return "http://" + strings.TrimRight(domain, "/"), nil
 	}
 	return "https://" + strings.TrimRight(domain, "/"), nil
 }

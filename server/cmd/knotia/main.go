@@ -33,6 +33,12 @@ func main() {
 	domain := envOr("KNOTIA_DOMAIN", "social.example")
 	corsOrigin := envOr("KNOTIA_CORS_ORIGIN", "http://127.0.0.1:5173")
 	instanceURL := strings.TrimRight(envOr("KNOTIA_INSTANCE_URL", defaultInstanceURL(addr)), "/")
+	webDir := envOr("KNOTIA_WEB_DIR", "")
+	if webDir == "" {
+		if info, err := os.Stat(filepath.Join("web", "build")); err == nil && info.IsDir() {
+			webDir = filepath.Join("web", "build")
+		}
+	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	clock := time.Now
@@ -68,6 +74,9 @@ func main() {
 
 	apiServer := api.New(st, router, caps, resolver, domain, corsOrigin, logger, clock)
 	apiServer.SetKNP(knpService)
+	if webDir != "" {
+		apiServer.SetWebDir(webDir)
+	}
 	httpServer := &http.Server{
 		Addr:              addr,
 		Handler:           apiServer.Handler(),
@@ -84,6 +93,7 @@ func main() {
 			"instance", instanceURL,
 			"knp", knp.ProtocolVersion,
 			"keyId", key.KeyID,
+			"web", webDir,
 			"demo", *demoFlag,
 		)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

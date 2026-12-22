@@ -56,14 +56,31 @@ Interoperability Layer
 knotia/
 ├── README.md / README.ja.md
 ├── LICENSE                     AGPL-3.0
-├── docs/                       manifesto, architecture, roadmap, glossary
+├── Dockerfile / docker-compose.yml / .env.example
+├── docs/                       manifesto, architecture, roadmap, glossary, self-hosting
 ├── specifications/             core / federation (KNP) / interoperability 仕様
-├── server/                     Go コア + HTTP API（モジュラーモノリス）
+├── server/                     Go コア + HTTP API + KNP（モジュラーモノリス）
 ├── adapters/                   activitypub, nostr, atproto
 ├── web/                        SvelteKit Web クライアント
 ├── sdk/                        TypeScript クライアント SDK
+├── deploy/                     デプロイ例（Cloudflare Tunnel）
+├── .github/                    CI（Go テスト / Web ビルド / SDK チェック / Docker ビルド）
 └── scripts/                    開発補助（公開ミラー同期など）
 ```
+
+## クイックスタート（Docker でセルフホスト）
+
+誰でも自分の KNOTIA インスタンスを立てられます。1 つのコンテナが Web UI・REST API・KNP エンドポイントをすべて配信します。
+
+```bash
+cp .env.example .env
+# .env を編集: KNOTIA_DOMAIN / KNOTIA_INSTANCE_URL / KNOTIA_CORS_ORIGIN を
+# 公開ホスト名に合わせる（例: knotia.example.com）
+docker compose up -d --build
+# → http://localhost:8080（HTTPS は Cloudflare Tunnel やリバースプロキシで終端）
+```
+
+Cloudflare Tunnel / Caddy / Nginx の設定、アップグレード、バックアップ、2 インスタンス連携の手順は [docs/self-hosting.md](docs/self-hosting.md) を参照してください。
 
 ## クイックスタート（開発）
 
@@ -72,13 +89,21 @@ knotia/
 ```bash
 # 1. API サーバーをデモデータ付きで起動（シミュレートされた連合データ）
 go run ./server/cmd/knotia -demo
-# → http://127.0.0.1:8080 で待ち受け
+# → API は http://127.0.0.1:8080
 
-# 2. Web クライアントを起動（別ターミナル）
+# 2. Web クライアントの dev server を起動（/api, /knp, /.well-known を :8080 にプロキシ）
 cd web
 npm install
 npm run dev
 # → http://127.0.0.1:5173
+```
+
+Go バイナリから Web UI も直接配信する（単一サービス）場合は、先にビルドします:
+
+```bash
+cd web && npm install && npm run build && cd ..
+go run ./server/cmd/knotia -demo
+# → Web UI + API を http://127.0.0.1:8080 で配信
 ```
 
 主なエンドポイント:
@@ -100,6 +125,7 @@ curl http://127.0.0.1:8080/knp/v1/keys/main
 | `KNOTIA_LISTEN_ADDR` | `127.0.0.1:8080` | HTTP 待ち受けアドレス |
 | `KNOTIA_DOMAIN` | `social.example` | ローカルハンドルのドメイン（`@user@domain`） |
 | `KNOTIA_INSTANCE_URL` | `http://<listen-addr>` | KNP Discovery で広告する公開ベース URL（本番では `https://<domain>` を指定） |
+| `KNOTIA_WEB_DIR` | `web/build`（存在する場合） | Go サーバーが配信する Web クライアントのビルドディレクトリ |
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 インスタンス鍵ファイル（初回起動時に生成。コミットしないこと） |
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | 許可するブラウザー Origin（`*` で全許可） |
 | `KNOTIA_DEMO` | 未設定 | `1` でデモデータを投入 |
@@ -123,6 +149,7 @@ curl -X POST http://127.0.0.1:8081/api/v1/follows \
 
 ## ドキュメント
 
+- [docs/self-hosting.md](docs/self-hosting.md) — セルフホスト手順（Docker / Cloudflare Tunnel / リバースプロキシ / 連携テスト）
 - [docs/manifesto.md](docs/manifesto.md) — 理念
 - [docs/architecture.md](docs/architecture.md) — システムアーキテクチャと設計判断
 - [docs/roadmap.md](docs/roadmap.md) — マイルストーン

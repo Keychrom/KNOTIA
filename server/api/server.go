@@ -40,12 +40,19 @@ type Server struct {
 	logger     *slog.Logger
 	clock      func() time.Time
 	knp        RouteRegistrar
+	webDir     string
 }
 
 // SetKNP registers the KNP HTTP endpoints (discovery, keys, inbox, users,
 // objects, followers) alongside the REST API.
 func (s *Server) SetKNP(r RouteRegistrar) {
 	s.knp = r
+}
+
+// SetWebDir enables serving the built SvelteKit web client (SPA with fallback
+// to index.html) from dir. API, KNP and discovery routes take precedence.
+func (s *Server) SetWebDir(dir string) {
+	s.webDir = dir
 }
 
 // New creates an API server.
@@ -105,6 +112,9 @@ func (s *Server) Handler() http.Handler {
 
 	if s.knp != nil {
 		s.knp.Register(mux)
+	}
+	if s.webDir != "" {
+		mux.Handle("/", staticHandler(s.webDir))
 	}
 
 	return s.middleware(mux)

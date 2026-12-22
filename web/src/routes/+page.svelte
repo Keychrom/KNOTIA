@@ -3,7 +3,7 @@
 	import {
 		api,
 		ApiError,
-		API_BASE,
+		apiBaseLabel,
 		type Account,
 		type CapabilitySet,
 		type Delivery,
@@ -107,7 +107,7 @@
 			return `${e.code}: ${e.message}`;
 		}
 		if (e instanceof Error) {
-			return `${e.message}（API: ${API_BASE} に接続できますか？）`;
+			return `${e.message}（API: ${apiBaseLabel()} に接続できますか？）`;
 		}
 		return String(e);
 	}
@@ -586,6 +586,6 @@
 	</div>
 
 	<div class="footer-note">
-		KNOTIA v0.1 · AGPL-3.0 · API: {API_BASE} · Protocol Agnostic / Identity Sovereignty / Federation First
+		KNOTIA v0.1 · AGPL-3.0 · API: {apiBaseLabel()} · Protocol Agnostic / Identity Sovereignty / Federation First
 	</div>
 </div>

@@ -1,0 +1,21 @@
+# Example Cloudflare Tunnel configuration for a self-hosted KNOTIA instance.
+#
+# Setup:
+#   cloudflared tunnel login
+#   cloudflared tunnel create knotia
+#   cloudflared tunnel route dns knotia knotia.example.com
+#   # copy the created credentials JSON to the path below, replace <TUNNEL_ID>
+#   cloudflared tunnel --config deploy/cloudflared/config.example.yml run knotia
+#
+# KNOTIA .env for this setup:
+#   KNOTIA_DOMAIN=knotia.example.com
+#   KNOTIA_INSTANCE_URL=https://knotia.example.com
+#   KNOTIA_CORS_ORIGIN=https://knotia.example.com
+
+tunnel: <TUNNEL_ID>
+credentials-file: /etc/cloudflared/<TUNNEL_ID>.json
+
+ingress:
+  - hostname: knotia.example.com
+    service: http://127.0.0.1:8080
+  - service: http_status:404

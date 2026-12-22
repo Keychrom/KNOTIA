@@ -58,14 +58,31 @@ See [docs/architecture.md](docs/architecture.md) for details.
 knotia/
 ├── README.md / README.ja.md
 ├── LICENSE                     AGPL-3.0
-├── docs/                       manifesto, architecture, roadmap, glossary
+├── Dockerfile / docker-compose.yml / .env.example
+├── docs/                       manifesto, architecture, roadmap, glossary, self-hosting
 ├── specifications/             core, federation (KNP), interoperability specs
-├── server/                     Go core + HTTP API (modular monolith)
+├── server/                     Go core + HTTP API + KNP (modular monolith)
 ├── adapters/                   activitypub, nostr, atproto
 ├── web/                        SvelteKit web client
 ├── sdk/                        TypeScript client SDK
+├── deploy/                     deployment examples (Cloudflare Tunnel)
+├── .github/                    CI (Go tests, web build, SDK check, Docker build)
 └── scripts/                    development helpers (public mirror sync)
 ```
+
+## Quick Start (Self-Hosting with Docker)
+
+Anyone can run their own KNOTIA instance. One container serves the web UI, REST API and KNP endpoints.
+
+```bash
+cp .env.example .env
+# Edit .env: set KNOTIA_DOMAIN, KNOTIA_INSTANCE_URL and KNOTIA_CORS_ORIGIN
+# to your public hostname (for example knotia.example.com)
+docker compose up -d --build
+# → http://localhost:8080 (put Cloudflare Tunnel or a reverse proxy in front for HTTPS)
+```
+
+See [docs/self-hosting.md](docs/self-hosting.md) for Cloudflare Tunnel / Caddy / Nginx setup, upgrading, backups and federation between two local instances.
 
 ## Quick Start (Development)
 
@@ -74,13 +91,21 @@ Requirements: Go 1.24+ and Node.js 20+.
 ```bash
 # 1. Run the API server with demo content (simulated federation data)
 go run ./server/cmd/knotia -demo
-# → listening on http://127.0.0.1:8080
+# → API on http://127.0.0.1:8080
 
-# 2. Run the web client (in another terminal)
+# 2. Run the web client dev server (proxies /api, /knp, /.well-known to :8080)
 cd web
 npm install
 npm run dev
 # → http://127.0.0.1:5173
+```
+
+To serve the web UI directly from the Go binary (single service), build it first:
+
+```bash
+cd web && npm install && npm run build && cd ..
+go run ./server/cmd/knotia -demo
+# → web UI + API on http://127.0.0.1:8080
 ```
 
 Useful endpoints:
@@ -102,6 +127,7 @@ curl http://127.0.0.1:8080/knp/v1/keys/main
 | `KNOTIA_LISTEN_ADDR` | `127.0.0.1:8080` | HTTP listen address |
 | `KNOTIA_DOMAIN` | `social.example` | Domain used for local handles (`@user@domain`) |
 | `KNOTIA_INSTANCE_URL` | `http://<listen-addr>` | Public base URL advertised in KNP discovery (set to `https://<domain>` in production) |
+| `KNOTIA_WEB_DIR` | `web/build` if present | Directory of the built web client served by the Go server |
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 instance key file (created on first start; never commit it) |
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | Allowed browser origin (`*` to allow all) |
 | `KNOTIA_DEMO` | unset | Set to `1` to seed simulated demo data |
@@ -125,6 +151,7 @@ curl -X POST http://127.0.0.1:8081/api/v1/follows \
 
 ## Documentation
 
+- [docs/self-hosting.md](docs/self-hosting.md) — run your own instance (Docker, Cloudflare Tunnel, reverse proxy, federation test)
 - [docs/manifesto.md](docs/manifesto.md) — what we believe and why
 - [docs/architecture.md](docs/architecture.md) — system architecture and design decisions
 - [docs/roadmap.md](docs/roadmap.md) — milestones

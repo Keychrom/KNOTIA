@@ -18,6 +18,9 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] KNP v0.1 outbound delivery: posts to remote followers, replies to remote instances, remote follow, reactions, delete propagation
 - [x] Adapter read support: ActivityPub (WebFinger + actor/note), AT Protocol (public AppView)
 - [x] SvelteKit web client (unified timeline, composer, capabilities, linked identities)
+- [x] Single-service deployment: Go server serves the built web client (SPA) alongside the API and KNP
+- [x] Dockerfile, docker-compose.yml, .env.example, self-hosting guide (Cloudflare Tunnel / Caddy / Nginx)
+- [x] GitHub Actions CI (Go vet/test, web check/build, SDK typecheck, Docker build)
 - [x] TypeScript SDK
 - [x] Demo seed for simulated federation data
 

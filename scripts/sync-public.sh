@@ -17,6 +17,10 @@ ITEMS=(
   CONTRIBUTING.md
   .gitignore
   .gitattributes
+  .dockerignore
+  .env.example
+  Dockerfile
+  docker-compose.yml
   go.mod
   docs
   specifications
@@ -24,6 +28,8 @@ ITEMS=(
   adapters
   web
   sdk
+  deploy
+  .github
   scripts
 )
 
@@ -44,7 +50,9 @@ tar -C "$SRC" \
   --exclude='var' \
   --exclude='data' \
   --exclude='.env' \
-  --exclude='.env.*' \
+  --exclude='.env.local' \
+  --exclude='.env.production' \
+  --exclude='.env.development' \
   --exclude='*.exe' \
   --exclude='*.test' \
   --exclude='*.out' \

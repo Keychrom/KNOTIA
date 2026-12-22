@@ -304,7 +304,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: Concrnt adapter discovery/resolve/profile/post/communities/timeline recent; ingestion service with mock server and idempotency; relay validation/hook
 - [x] Spec (`interoperability/concrnt.md`, `interoperability/relays.md` §3.4), READMEs and release notes `server/release/releases/0.8.14.json`
 
-## v0.8.15 — Major update: Concrnt communities, Arrival Lounge & community posting (current)
+## v0.8.15 — Major update: Concrnt communities, Arrival Lounge & community posting
 
 - [x] Community discovery merges newest (`order=desc`) and oldest (`order=asc`) community pages (up to 200 per server), ensuring long-standing communities such as Arrival Lounge are included; live verified 199 communities on ariake including `arrival lounge`
 - [x] Community metadata on posts: `model.CommunityInfo` (`uri`, `protocol`, `name`, `shortname`, `description`, `banner`, `icon`, `server`) resolved from post `distributes` and stored/returned as `post.community`; Web UI shows a community chip on post cards that opens the community view
@@ -314,6 +314,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Web UI Concrnt view: community cards (Arrival Lounge prioritized + search), community detail (banner/description/server/URI), community timeline, browser-held Concrnt identity (CCID/private key in localStorage only), @noble/curves secp256k1 Keccak256 signing, CCID derivation (bech32 `con` RIPEMD160(SHA256(pub))), time-based CDID, markdown message commit with home timeline + community distributes
 - [x] Tests: adapter community metadata/commit/community list, service community ingestion, API communities/commit/community timeline filter
 - [x] Specs (`interoperability/concrnt.md`), READMEs and release notes `server/release/releases/0.8.15.json`
+
+## v0.8.16 — Concrnt identity in user settings & home-composer crossposting (current)
+
+- [x] Concrnt key/CCID setup moved from the Concrnt page into Settings → 連携・Identity → Concrnt (localStorage only, derived CCID, save/delete)
+- [x] Settings Concrnt card shows the selected posting community and a button to open the Concrnt page to choose it
+- [x] Concrnt community detail adds 「このコミュニティを投稿先にする」 (persisted in localStorage); 「ホームに戻って投稿」 shortcut
+- [x] Home composer shows a Concrnt crosspost checkbox when a key and target community are configured; public text posts are signed client-side and committed to the target community in addition to KNOTIA (and optional Nostr mirror)
+- [x] Concrnt page composer reuses the settings-managed key and links to Settings when unset
+- [x] Release notes `server/release/releases/0.8.16.json`, spec/README updates
 
 ## Later
 

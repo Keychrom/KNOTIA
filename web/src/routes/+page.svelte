@@ -318,6 +318,17 @@
 	let concrntComposerText = $state('');
 	let concrntPostBusy = $state(false);
 	let concrntNotice = $state('');
+	let concrntTargetURI = $state('');
+	let concrntCrosspostEnabled = $state(true);
+	let concrntReady = $derived(isValidConcrntKey(concrntIdentityKey));
+	let concrntTargetCommunity = $derived<CommunityInfo | null>(
+		concrntTargetURI
+			? (concrntCommunities.find((c) => c.uri === concrntTargetURI) ?? {
+					uri: concrntTargetURI,
+					protocol: 'concrnt'
+				})
+			: null
+	);
 	let concrntFilteredCommunities = $derived(
 		[...concrntCommunities]
 			.filter((c) => {
@@ -1058,6 +1069,7 @@
 			]);
 			connectStream();
 			applyRouteFromLocation();
+			if (isValidConcrntKey(concrntIdentityKey)) void loadConcrntCommunities();
 		} finally {
 			loading = false;
 		}
@@ -2049,6 +2061,45 @@
 		if (typeof localStorage === 'undefined') return;
 		concrntIdentityCCID = localStorage.getItem('knotia-concrnt-ccid') ?? '';
 		concrntIdentityKey = localStorage.getItem('knotia-concrnt-key') ?? '';
+		concrntTargetURI = localStorage.getItem('knotia-concrnt-community') ?? '';
+		if (isValidConcrntKey(concrntIdentityKey)) {
+			try {
+				concrntIdentityCCID = deriveConcrntCCID(concrntIdentityKey);
+			} catch {
+				// keep stored CCID
+			}
+		}
+	}
+
+	function selectConcrntCommunity(community: CommunityInfo) {
+		concrntTargetURI = community.uri;
+		concrntCrosspostEnabled = true;
+		localStorage.setItem('knotia-concrnt-community', community.uri);
+		concrntNotice = `「${community.name || community.shortname || community.uri}」を投稿先に設定しました。ホームの投稿欄からもこのコミュニティへ投稿できます。`;
+	}
+
+	async function commitConcrntText(text: string, communityURI: string) {
+		const key = cleanHex(concrntIdentityKey);
+		if (!isValidConcrntKey(key)) {
+			throw new Error('Concrnt の秘密鍵が設定されていません');
+		}
+		const ccid = deriveConcrntCCID(key);
+		if (concrntIdentityCCID.trim() && concrntIdentityCCID.trim().toLowerCase() !== ccid) {
+			throw new Error('Concrnt Identity の CCID と秘密鍵が一致しません');
+		}
+		const timestamp = new Date();
+		const postId = newConcrntCDID(text, timestamp);
+		const document = {
+			kind: 'record',
+			key: `cckv://${ccid}/concrnt.world/profiles/main/posts/${postId}`,
+			schema: 'https://schema.concrnt.world/m/markdown.json',
+			value: { body: text, emojis: {} },
+			author: ccid,
+			distributes: [`cckv://${ccid}/concrnt.world/profiles/main/home-timeline`, communityURI],
+			createdAt: timestamp.toISOString()
+		};
+		const signed = signConcrntDocument(document, key);
+		await api.concrntCommit(signed as unknown as Record<string, unknown>);
 	}
 
 	function saveConcrntIdentity() {
@@ -2156,22 +2207,7 @@
 		}
 		concrntPostBusy = true;
 		try {
-			const timestamp = new Date();
-			const postId = newConcrntCDID(text, timestamp);
-			const document = {
-				kind: 'record',
-				key: `cckv://${ccid}/concrnt.world/profiles/main/posts/${postId}`,
-				schema: 'https://schema.concrnt.world/m/markdown.json',
-				value: { body: text, emojis: {} },
-				author: ccid,
-				distributes: [
-					`cckv://${ccid}/concrnt.world/profiles/main/home-timeline`,
-					community.uri
-				],
-				createdAt: timestamp.toISOString()
-			};
-			const signed = signConcrntDocument(document, key);
-			await api.concrntCommit(signed as unknown as Record<string, unknown>);
+			await commitConcrntText(text, community.uri);
 			concrntComposerText = '';
 			concrntNotice = `「${community.name || community.shortname || community.uri}」に投稿しました。KNOTIA への取り込みまで少し時間がかかる場合があります。`;
 			window.setTimeout(() => {
@@ -2561,6 +2597,8 @@
 		notice = '';
 		adminNotice = '';
 		mediaLibraryNotice = '';
+		loadConcrntIdentity();
+		if (concrntReady) void loadConcrntCommunities();
 		try {
 			await Promise.all([loadTokens(), loadPasskeys(), loadSafety(), loadMediaLibrary()]);
 			me = await api.me();
@@ -4009,6 +4047,26 @@
 					notice = `Nostr への配信に失敗しました: ${describeError(e)}`;
 				}
 			}
+			if (
+				content &&
+				visibility === 'public' &&
+				concrntReady &&
+				concrntCrosspostEnabled &&
+				concrntTargetCommunity
+			) {
+				try {
+					await commitConcrntText(content, concrntTargetCommunity.uri);
+					const label =
+						concrntTargetCommunity.name ||
+						concrntTargetCommunity.shortname ||
+						concrntTargetCommunity.uri;
+					const msg = `Concrnt「${label}」にも投稿しました。`;
+					notice = notice ? `${notice} / ${msg}` : msg;
+				} catch (e) {
+					const msg = `Concrnt への投稿に失敗しました: ${describeError(e)}`;
+					notice = notice ? `${notice} / ${msg}` : msg;
+				}
+			}
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -5330,6 +5388,20 @@
 							投稿
 						</button>
 					</div>
+					{#if concrntReady && concrntTargetCommunity}
+						<div class="composer-row" style="margin-top: 6px; flex-wrap: wrap">
+							<label class="check-label">
+								<input type="checkbox" bind:checked={concrntCrosspostEnabled} />
+								Concrnt「{concrntTargetCommunity.name ||
+									concrntTargetCommunity.shortname ||
+									concrntTargetCommunity.uri}」にも投稿
+							</label>
+							<span class="spacer"></span>
+							<button class="link-btn" type="button" onclick={() => void switchView('concrnt')}>
+								コミュニティ変更
+							</button>
+						</div>
+					{/if}
 					<div class="composer-schedule-row">
 						{#if editingDraftId}
 							<span class="vis-tag">下書きを編集中</span>
@@ -5922,32 +5994,36 @@
 							{#if concrntSelected.description}
 								<p>{concrntSelected.description}</p>
 							{/if}
+							<div class="composer-row" style="margin-top: 10px; flex-wrap: wrap">
+								{#if concrntTargetURI === concrntSelected.uri}
+									<span class="vis-tag">投稿先に設定済み</span>
+								{:else}
+									<button
+										class="primary sm"
+										onclick={() => concrntSelected && selectConcrntCommunity(concrntSelected)}>
+										このコミュニティを投稿先にする
+									</button>
+								{/if}
+								<span class="spacer"></span>
+								<button class="ghost sm" onclick={() => void switchView('home')}>
+									ホームに戻って投稿
+								</button>
+							</div>
 						</div>
 						<div class="settings-card">
 							<h2>Concrnt に投稿</h2>
-							{#if !isValidConcrntKey(concrntIdentityKey)}
+							{#if !concrntReady}
 								<p class="muted small">
-									コミュニティへ投稿するには Concrnt の秘密鍵（secp256k1 64桁 hex）が必要です。
+									コミュニティへ投稿するには Concrnt の秘密鍵（secp256k1 64桁 hex）を設定する必要があります。
 									秘密鍵はブラウザの localStorage にのみ保存され、KNOTIA サーバーには送信されません。
-									文書への署名はブラウザで行い、署名済み文書だけを Concrnt サーバーへ送信します。
 								</p>
-								<label class="field">
-									秘密鍵（64 hex）
-									<input
-										type="password"
-										bind:value={concrntIdentityKey}
-										placeholder="0x... / 64 hex"
-										autocomplete="off" />
-								</label>
-								<label class="field">
-									CCID（空欄なら秘密鍵から自動計算）
-									<input bind:value={concrntIdentityCCID} placeholder="con1..." autocomplete="off" />
-								</label>
-								<button class="primary sm" onclick={saveConcrntIdentity}>Identity を保存</button>
+								<button class="primary sm" onclick={() => void openSettings('links')}>
+									設定の「連携・Identity」で Concrnt キーを設定
+								</button>
 							{:else}
 								<p class="muted small">
 									投稿者 CCID: <code>{concrntIdentityCCID || '(計算中)'}</code>
-									<button class="link-btn" onclick={clearConcrntIdentity}>設定をクリア</button>
+									<button class="link-btn" onclick={() => void openSettings('links')}>キーを変更</button>
 								</p>
 								<label class="field">
 									「{concrntSelected.name || concrntSelected.shortname || 'コミュニティ'}」への投稿
@@ -5965,9 +6041,6 @@
 										{concrntPostBusy ? '署名・送信中…' : '投稿'}
 									</button>
 								</div>
-							{/if}
-							{#if concrntIdentityNotice}
-								<div class="banner info" style="margin-top: 8px">{concrntIdentityNotice}</div>
 							{/if}
 						</div>
 						{#if concrntPostsLoading}
@@ -6578,6 +6651,56 @@
 									<p class="muted small">
 										セッション作成後は、公開（public）投稿が Bluesky にもクロスポストされ、Bluesky
 										投稿への返信・いいね・リポストも行えます。
+									</p>
+								</div>
+								<div class="settings-card">
+									<h2><Icon name="hash" size={16} /> Concrnt</h2>
+									<p class="muted small">
+										Concrnt の秘密鍵（secp256k1 64桁 hex）をこのブラウザー（localStorage）にのみ保存します。
+										KNOTIA サーバーへは送信されません。CCID は秘密鍵から自動計算されます。
+									</p>
+									{#if concrntReady}
+										<p class="small">
+											設定済み CCID: <code>{concrntIdentityCCID}</code>
+											<button class="link-btn" onclick={clearConcrntIdentity}>鍵を削除</button>
+										</p>
+									{:else}
+										<label class="field">
+											秘密鍵（64 hex）
+											<input
+												type="password"
+												bind:value={concrntIdentityKey}
+												placeholder="64 hex"
+												autocomplete="off" />
+										</label>
+										<label class="field">
+											CCID（空欄なら秘密鍵から自動計算）
+											<input bind:value={concrntIdentityCCID} placeholder="con1..." autocomplete="off" />
+										</label>
+										<button class="primary sm" onclick={saveConcrntIdentity}>Concrnt キーを保存</button>
+									{/if}
+									{#if concrntIdentityNotice}
+										<div class="banner info" style="margin-top: 8px">{concrntIdentityNotice}</div>
+									{/if}
+									<div class="composer-row" style="margin-top: 12px; flex-wrap: wrap">
+										<span class="small">
+											<strong>投稿先コミュニティ:</strong>
+											{concrntTargetCommunity
+												? concrntTargetCommunity.name ||
+													concrntTargetCommunity.shortname ||
+													concrntTargetCommunity.uri
+												: '未選択'}
+										</span>
+										<span class="spacer"></span>
+										<button class="ghost sm" onclick={() => void switchView('concrnt')}>
+											Concrnt ページで選ぶ
+										</button>
+									</div>
+									{#if concrntTargetCommunity}
+										<p class="muted small">{concrntTargetCommunity.uri}</p>
+									{/if}
+									<p class="muted small">
+										コミュニティを選ぶと、ホームの投稿欄から公開投稿をそのコミュニティにも投稿できます。
 									</p>
 								</div>
 						</div>

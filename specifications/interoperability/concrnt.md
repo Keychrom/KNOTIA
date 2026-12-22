@@ -92,9 +92,17 @@ name. The handle is `@<alias>` when an alias exists, otherwise
 - `GET /api/v1/timeline?protocol=concrnt&community=<CCKV URI>` filters the
   stored timeline to one community.
 - The Web UI Concrnt view lists communities (arrival lounge prioritized and
-  searchable), shows community details and posts, and provides a community
-  composer plus a browser-held Concrnt identity (CCID + secp256k1 private key
-  in `localStorage`, never sent to the server).
+  searchable), shows community details and posts, and lets the user choose a
+  posting target community; the community composer posts to the viewed
+  community.
+- Concrnt identity setup lives in **Settings → 連携・Identity → Concrnt**
+  (v0.8.16): the secp256k1 private key is stored only in browser
+  `localStorage`, the CCID is derived automatically, and the card shows the
+  selected posting community with a button that opens the Concrnt page.
+- When a Concrnt key and target community are configured, the home composer
+  shows a 「Concrnt『…』にも投稿」 checkbox; public posts with text are
+  cross-posted to that community using the same client-side signing flow
+  (in addition to the native KNOTIA post and optional Nostr mirror).
 - `POST /api/v1/concrnt/commit` (authenticated) forwards a client-signed
   `concrnt-ecrecover-direct` document to the author's home server. The browser
   builds a `kind: record` markdown message with a time-based CDID key and

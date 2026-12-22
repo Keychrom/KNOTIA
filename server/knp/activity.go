@@ -15,7 +15,7 @@ const ProtocolVersion = "0.1"
 
 // Capabilities advertised by this build.
 var Capabilities = []string{
-	"create", "update", "delete", "follow", "like", "emoji_react", "announce",
+	"create", "update", "delete", "follow", "like", "emoji_react", "announce", "vote",
 }
 
 // Activity types in KNP v0.1.
@@ -29,7 +29,14 @@ const (
 	ActivityLike       = "Like"
 	ActivityEmojiReact = "EmojiReact"
 	ActivityAnnounce   = "Announce"
+	ActivityVote       = "Vote"
 )
+
+// VoteObject is the object of a Vote activity (poll votes on a post).
+type VoteObject struct {
+	PostID    string   `json:"post_id"`
+	OptionIDs []string `json:"option_ids"`
+}
 
 // Signature is the embedded signature over the canonical activity JSON
 // (everything except the signature field itself).

@@ -26,6 +26,9 @@ type NativeFederation interface {
 	// DeliverReaction sends Like / EmojiReact / Announce for a remote KNOTIA post.
 	DeliverReaction(ctx context.Context, account *model.Account, target model.Post, kind, emoji string) *model.Delivery
 
+	// DeliverVote sends a Vote activity for a poll on a remote KNOTIA post.
+	DeliverVote(ctx context.Context, account *model.Account, target model.Post, optionIDs []string) *model.Delivery
+
 	// FollowRemote resolves a remote KNOTIA handle on domain and sends a Follow
 	// activity to that instance.
 	FollowRemote(ctx context.Context, account *model.Account, handle, domain string) (*model.Follow, *model.Delivery, error)

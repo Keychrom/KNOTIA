@@ -106,6 +106,7 @@ type EditInput struct {
 	Content        string
 	ContentWarning *string
 	Attachments    *[]model.Attachment
+	Poll           *model.Poll
 }
 
 const (
@@ -287,7 +288,11 @@ func (r *Router) EditPost(ctx context.Context, accountID, postID string, in Edit
 		}
 	}
 	content := in.Content
-	if strings.TrimSpace(content) == "" && len(attachments) == 0 {
+	poll := existing.Poll
+	if in.Poll != nil {
+		poll = in.Poll
+	}
+	if strings.TrimSpace(content) == "" && len(attachments) == 0 && poll == nil {
 		return nil, fmt.Errorf("%w: post content is empty", ErrInvalidInput)
 	}
 	now := r.clock()
@@ -295,6 +300,7 @@ func (r *Router) EditPost(ctx context.Context, accountID, postID string, in Edit
 	updated.Content = content
 	updated.ContentWarning = contentWarning
 	updated.Attachments = attachments
+	updated.Poll = poll
 	updated.Edited = true
 	updated.UpdatedAt = &now
 	if err := r.store.SavePost(&updated); err != nil {
@@ -308,6 +314,59 @@ func (r *Router) EditPost(ctx context.Context, accountID, postID string, in Edit
 		deliveries = append(deliveries, r.apub.DeliverUpdate(ctx, account, updated)...)
 	}
 	return &PublishResult{Post: updated, Deliveries: deliveries}, nil
+}
+
+// VotePoll records a poll ballot for accountID. Local posts are updated
+// directly and the new results are pushed to KNP followers. For poll posts
+// hosted on another KNOTIA instance the ballot is stored locally and a Vote
+// activity is delivered to the origin instance, which applies it and sends an
+// Update back with the authoritative counts. Voting on remote polls from other
+// protocols is refused because those protocols do not standardize vote
+// delivery.
+func (r *Router) VotePoll(ctx context.Context, accountID, postID string, optionIDs []string) (*PublishResult, error) {
+	account, err := r.account(accountID)
+	if err != nil {
+		return nil, err
+	}
+	post, err := r.store.GetPost(postID)
+	if err != nil {
+		return nil, mapStoreErr(err)
+	}
+	if post.Deleted {
+		return nil, ErrNotFound
+	}
+	if post.Poll == nil {
+		return nil, fmt.Errorf("%w: post has no poll", ErrInvalidInput)
+	}
+	if r.isLocalPost(post) {
+		updated, err := r.store.VotePoll(post.ID, account.ID, optionIDs, r.clock())
+		if err != nil {
+			return nil, mapStoreErr(err)
+		}
+		deliveries := make([]model.Delivery, 0)
+		if r.native != nil {
+			deliveries = append(deliveries, r.native.DeliverUpdate(ctx, account, *updated)...)
+		}
+		return &PublishResult{Post: *updated, Deliveries: deliveries}, nil
+	}
+	if post.Source.Protocol != model.ProtocolKnotia {
+		return nil, &CapabilityError{
+			Protocol:   post.Source.Protocol,
+			Capability: adapter.CapPoll,
+			Reason:     "federated poll voting is not supported for this protocol",
+		}
+	}
+	updated, err := r.store.VotePoll(post.ID, account.ID, optionIDs, r.clock())
+	if err != nil {
+		return nil, mapStoreErr(err)
+	}
+	deliveries := make([]model.Delivery, 0, 1)
+	if r.native != nil {
+		if d := r.native.DeliverVote(ctx, account, *post, optionIDs); d != nil {
+			deliveries = append(deliveries, *d)
+		}
+	}
+	return &PublishResult{Post: *updated, Deliveries: deliveries}, nil
 }
 
 // protocol p. Capability and privacy refusals are recorded as refused.

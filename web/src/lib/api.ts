@@ -464,7 +464,12 @@ export const api = {
 		}),
 	updatePost: (
 		postId: string,
-		body: { content: string; content_warning?: string; attachments?: Attachment[] }
+		body: {
+			content: string;
+			content_warning?: string;
+			attachments?: Attachment[];
+			poll?: { options?: string[]; multiple?: boolean; expires_in?: number; close?: boolean };
+		}
 	) =>
 		request<{ post: PostView; deliveries: Delivery[] }>(
 			`/api/v1/posts/${encodeURIComponent(postId)}`,

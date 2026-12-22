@@ -109,15 +109,66 @@ func (s *Server) handleEditPost(w http.ResponseWriter, r *http.Request) {
 		Content        string              `json:"content"`
 		ContentWarning *string             `json:"content_warning"`
 		Attachments    *[]model.Attachment `json:"attachments"`
+		Poll           *struct {
+			Options   []string `json:"options"`
+			Multiple  bool     `json:"multiple"`
+			ExpiresIn int      `json:"expires_in"`
+			Close     bool     `json:"close"`
+		} `json:"poll"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
 		return
 	}
+	var pollEdit *model.Poll
+	if req.Poll != nil {
+		existing, err := s.store.GetPost(r.PathValue("id"))
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		if existing.Deleted {
+			s.writeError(w, interop.ErrNotFound)
+			return
+		}
+		now := s.clock().UTC()
+		if req.Poll.Close {
+			if existing.Poll == nil {
+				s.writeError(w, newInvalidInput("post has no poll"))
+				return
+			}
+			copyPoll := *existing.Poll
+			copyPoll.Options = append([]model.PollOption(nil), existing.Poll.Options...)
+			if copyPoll.ExpiresAt == nil || copyPoll.ExpiresAt.After(now) {
+				copyPoll.ExpiresAt = &now
+			}
+			pollEdit = &copyPoll
+		} else {
+			if existing.Poll != nil && existing.Poll.TotalVotes() > 0 {
+				s.writeError(w, newInvalidInput("poll cannot be changed after votes; close it instead"))
+				return
+			}
+			built, err := buildPoll(&pollRequest{
+				Options:   req.Poll.Options,
+				Multiple:  req.Poll.Multiple,
+				ExpiresIn: req.Poll.ExpiresIn,
+			}, now)
+			if err != nil {
+				s.writeError(w, err)
+				return
+			}
+			if existing.Poll != nil {
+				built.ID = existing.Poll.ID
+				built.CreatedAt = existing.Poll.CreatedAt
+			}
+			pollEdit = built
+		}
+	}
 	res, err := s.router.EditPost(r.Context(), current.ID, r.PathValue("id"), interop.EditInput{
 		Content:        req.Content,
 		ContentWarning: req.ContentWarning,
 		Attachments:    req.Attachments,
+		Poll:           pollEdit,
 	})
 	if err != nil {
 		s.writeError(w, err)

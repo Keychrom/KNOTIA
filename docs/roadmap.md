@@ -132,8 +132,10 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] Quote posts: `quoted_post_id` on `POST /api/v1/posts` (comment or quote-only), quoted post embedded in `postView.quoted_post`, visibility clamped to the quoted post (never widened), KNP carries a `quoted_snapshot` for remote instances, ActivityPub uses `quote`, AT Protocol uses `embed.record` when the quoted post belongs to that protocol
 - [x] Video and audio uploads: MP4/WebM video and MP3 audio accepted by `POST /api/v1/media` (25 MiB limit), rendered with native `<video>`/`<audio>` players in the timeline and composer previews
 - [x] Web UI: poll composer (options, multiple choice, duration), inline poll voting/results with bars, quote action + composer preview, quoted post cards, media picker accepts video/audio
-- [ ] Outbound federated poll votes and live poll result sync
-- [ ] Poll editing, quote-of-quote chains, video transcoding/thumbnails
+- [x] KNP federated poll votes (`Vote` activity): remote KNOTIA ballots are applied by the origin, a `poll_vote` notification is created, and authoritative counts are synced back to the voter instance and KNOTIA followers via `Update`
+- [x] Poll editing before votes and closing polls (`PATCH /api/v1/posts/{id}` with `poll: {options, multiple, expires_in}` or `poll: {close: true}`), Web UI "投票を締め切る" button, recursive quote-of-quote embedding
+- [ ] ActivityPub poll vote federation (not standardized by ActivityPub; remote AP polls stay read-only)
+- [ ] Video transcoding and thumbnails
 
 ## Later
 

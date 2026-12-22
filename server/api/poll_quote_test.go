@@ -168,6 +168,87 @@ func TestPollCreateVoteAndExpiry(t *testing.T) {
 	}
 }
 
+func TestPollEditAndClose(t *testing.T) {
+	h, _ := newTestHandler(t)
+	_, aliceToken, _ := registerAccount(t, h, "alice")
+	_, bobToken, _ := registerAccount(t, h, "bob")
+
+	rec, out := doJSON(t, h, http.MethodPost, "/api/v1/posts", map[string]any{
+		"content": "Original poll", "poll": map[string]any{"options": []string{"A", "B"}},
+	}, aliceToken)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create poll: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	postID := out["post"].(map[string]any)["id"].(string)
+
+	// Edit poll options before any votes.
+	rec, out = doJSON(t, h, http.MethodPatch, "/api/v1/posts/"+postID, map[string]any{
+		"content": "Edited poll",
+		"poll":    map[string]any{"options": []string{"Go", "Rust", "Zig"}, "multiple": true, "expires_in": 3600},
+	}, aliceToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit poll: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	edited := out["post"].(map[string]any)
+	poll := edited["poll"].(map[string]any)
+	opts := poll["options"].([]any)
+	if edited["content"] != "Edited poll" || len(opts) != 3 || opts[0].(map[string]any)["text"] != "Go" || poll["multiple"] != true || poll["expires_at"] == nil {
+		t.Fatalf("edited poll = %v", edited)
+	}
+	optGo := opts[0].(map[string]any)["id"].(string)
+
+	// After a vote, changing options is rejected.
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/posts/"+postID+"/poll/vote", map[string]any{
+		"option_id": optGo,
+	}, bobToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("vote: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec, _ = doJSON(t, h, http.MethodPatch, "/api/v1/posts/"+postID, map[string]any{
+		"content": "Edited poll",
+		"poll":    map[string]any{"options": []string{"X", "Y"}},
+	}, aliceToken)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("edit poll after votes status=%d, want 400", rec.Code)
+	}
+
+	// The author can close the poll; voting afterwards returns poll_closed.
+	rec, out = doJSON(t, h, http.MethodPatch, "/api/v1/posts/"+postID, map[string]any{
+		"content": "Edited poll",
+		"poll":    map[string]any{"close": true},
+	}, aliceToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("close poll: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if vp := out["post"].(map[string]any)["viewer_poll"].(map[string]any); vp["expired"] != true {
+		t.Errorf("viewer_poll after close = %v", vp)
+	}
+	_, carolToken, _ := registerAccount(t, h, "carol")
+	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/posts/"+postID+"/poll/vote", map[string]any{
+		"option_id": optGo,
+	}, carolToken)
+	if rec.Code != http.StatusConflict || errorCode(t, out) != "poll_closed" {
+		t.Errorf("vote after close: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Adding a poll to an existing post with no poll is allowed.
+	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/posts", map[string]any{"content": "No poll yet"}, aliceToken)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("plain post: status=%d", rec.Code)
+	}
+	plainID := out["post"].(map[string]any)["id"].(string)
+	rec, out = doJSON(t, h, http.MethodPatch, "/api/v1/posts/"+plainID, map[string]any{
+		"content": "Now with poll",
+		"poll":    map[string]any{"options": []string{"Yes", "No"}},
+	}, aliceToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("add poll via edit: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if out["post"].(map[string]any)["poll"] == nil {
+		t.Errorf("poll not added: %s", rec.Body.String())
+	}
+}
+
 func TestQuotePosts(t *testing.T) {
 	h, _ := newTestHandler(t)
 	_, aliceToken, _ := registerAccount(t, h, "alice")
@@ -229,6 +310,23 @@ func TestQuotePosts(t *testing.T) {
 	}
 	if vis := out["post"].(map[string]any)["visibility"]; vis != string(model.VisibilityFollowers) {
 		t.Errorf("quote visibility = %v, want followers", vis)
+	}
+
+	// Quote-of-quote chains embed recursively.
+	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/posts", map[string]any{
+		"content": "Quoting the quote", "quoted_post_id": qp["id"],
+	}, aliceToken)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("quote of quote: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	qoq := out["post"].(map[string]any)
+	firstLevel, _ := qoq["quoted_post"].(map[string]any)
+	if firstLevel == nil {
+		t.Fatalf("quote-of-quote missing quoted_post: %s", rec.Body.String())
+	}
+	secondLevel, _ := firstLevel["quoted_post"].(map[string]any)
+	if firstLevel["id"] != qp["id"] || secondLevel == nil || secondLevel["id"] != origID {
+		t.Errorf("quote chain = first %v second %v", firstLevel["id"], secondLevel)
 	}
 }
 

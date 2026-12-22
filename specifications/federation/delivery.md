@@ -20,6 +20,7 @@ In v0.1 delivery is synchronous and recorded as a `Delivery` audit entry. The ta
    - A **reply** to a post on another KNOTIA instance is also sent to that post's origin instance.
    - **Follow** is sent to the target user's instance; the target instance answers with **Accept**.
    - **Like / EmojiReact / Announce** are sent to the origin instance of the target post.
+   - **Vote** (poll vote) is sent to the origin instance of the poll post; the origin applies the ballot and sends an **Update** back with the updated counts, and also sends **Update** to its remote followers when poll results change.
    - **Delete** is sent to remote followers of the author.
 5. Each delivery is recorded as `delivered`, `partial`, `failed` or `refused` with a remote activity ID or error reason.
 

@@ -281,6 +281,53 @@ func (s *Service) DeliverUpdate(ctx context.Context, account *model.Account, pos
 	return deliveries
 }
 
+// DeliverVote sends a Vote activity for a poll on a remote KNOTIA post to the
+// post's origin instance.
+func (s *Service) DeliverVote(ctx context.Context, account *model.Account, target model.Post, optionIDs []string) *model.Delivery {
+	now := s.clock()
+	d := &model.Delivery{
+		ID:         model.NewID("delivery"),
+		AccountID:  account.ID,
+		Protocol:   model.ProtocolKnotia,
+		Capability: "vote",
+		Target:     target.ID,
+		CreatedAt:  now,
+	}
+	domain := target.Source.SourceInstance
+	if target.Source.Protocol != model.ProtocolKnotia || domain == "" || domain == s.domain {
+		d.Status = model.DeliveryFailed
+		d.Reason = "target is not a remote KNOTIA post"
+		s.store.AddDelivery(*d)
+		return d
+	}
+	if !s.store.IsInstanceAllowed(domain) {
+		d.Status = model.DeliveryRefused
+		d.Reason = "instance is blocked by federation policy"
+		s.store.AddDelivery(*d)
+		return d
+	}
+	payload := VoteObject{PostID: target.ID, OptionIDs: append([]string(nil), optionIDs...)}
+	act, err := NewActivity(ActivityVote, account.ID, payload, []string{target.Author.ID}, now)
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		s.store.AddDelivery(*d)
+		return d
+	}
+	if err := s.client.SendActivity(ctx, domain, act); err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+	} else {
+		d.Status = model.DeliveryDelivered
+		d.RemoteObjectID = act.ID
+	}
+	s.store.AddDelivery(*d)
+	if d.Status == model.DeliveryFailed {
+		s.scheduleRetry(d, domain, act)
+	}
+	return d
+}
+
 // DeliverReaction sends Like / EmojiReact / Announce for a remote KNOTIA post.
 func (s *Service) DeliverReaction(ctx context.Context, account *model.Account, target model.Post, kind, emoji string) *model.Delivery {
 	now := s.clock()
@@ -423,6 +470,8 @@ func (s *Service) apply(ctx context.Context, a *Activity, fromDomain string) err
 		return nil
 	case ActivityLike, ActivityEmojiReact, ActivityAnnounce:
 		return s.applyReaction(ctx, a, fromDomain)
+	case ActivityVote:
+		return s.applyVote(ctx, a, fromDomain)
 	default:
 		// Unknown activity types are ignored (KNP-0001 §7).
 		return nil
@@ -523,10 +572,13 @@ func (s *Service) applyUpdate(ctx context.Context, a *Activity, fromDomain strin
 	if err := json.Unmarshal(a.Object, &update); err != nil {
 		return fmt.Errorf("%w: update object: %v", ErrInvalidActivity, err)
 	}
-	if strings.TrimSpace(update.Content) == "" && len(update.Attachments) == 0 {
+	if strings.TrimSpace(update.Content) == "" && len(update.Attachments) == 0 && update.Poll == nil {
 		return fmt.Errorf("%w: update has empty content", ErrInvalidActivity)
 	}
 	now := s.clock()
+	contentChanged := existing.Content != update.Content ||
+		existing.ContentWarning != update.ContentWarning ||
+		!attachmentsEqual(existing.Attachments, update.Attachments)
 	existing.Content = update.Content
 	existing.ContentWarning = update.ContentWarning
 	existing.Attachments = update.Attachments
@@ -535,9 +587,113 @@ func (s *Service) applyUpdate(ctx context.Context, a *Activity, fromDomain strin
 	if update.Visibility.Valid() {
 		existing.Visibility = update.Visibility
 	}
-	existing.UpdatedAt = &now
-	existing.Edited = true
+	if update.Poll != nil {
+		existing.Poll = update.Poll
+	}
+	if update.QuotedPostID != "" {
+		existing.QuotedPostID = update.QuotedPostID
+		existing.QuotedSnapshot = update.QuotedSnapshot
+	}
+	if update.Edited || contentChanged {
+		existing.Edited = true
+		if update.UpdatedAt != nil {
+			existing.UpdatedAt = update.UpdatedAt
+		} else {
+			existing.UpdatedAt = &now
+		}
+	}
 	return s.store.SavePost(existing)
+}
+
+func attachmentsEqual(a, b []model.Attachment) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// applyVote applies a remote Vote activity on a poll of a local post, updates
+// the aggregated counts, notifies the author and syncs the updated post back
+// to the voting instance.
+func (s *Service) applyVote(ctx context.Context, a *Activity, fromDomain string) error {
+	var vote VoteObject
+	if err := json.Unmarshal(a.Object, &vote); err != nil || vote.PostID == "" || len(vote.OptionIDs) == 0 {
+		return fmt.Errorf("%w: vote object is invalid", ErrInvalidActivity)
+	}
+	post, err := s.store.GetPost(vote.PostID)
+	if err != nil || post.Deleted {
+		return ErrNotFound
+	}
+	if post.Author.LocalAccountID == "" || post.Source.SourceInstance != s.domain {
+		return fmt.Errorf("%w: votes are only accepted by the origin instance", ErrForbidden)
+	}
+	if post.Poll == nil {
+		return fmt.Errorf("%w: post has no poll", ErrInvalidActivity)
+	}
+	now := s.clock()
+	if post.Poll.Expired(now) {
+		return fmt.Errorf("%w: poll has ended", ErrInvalidActivity)
+	}
+	optionIDs := make([]string, 0, len(vote.OptionIDs))
+	seen := make(map[string]bool, len(vote.OptionIDs))
+	for _, id := range vote.OptionIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		optionIDs = append(optionIDs, id)
+	}
+	if len(optionIDs) == 0 {
+		return fmt.Errorf("%w: vote has no options", ErrInvalidActivity)
+	}
+	if !post.Poll.Multiple && len(optionIDs) != 1 {
+		return fmt.Errorf("%w: poll accepts a single choice", ErrInvalidActivity)
+	}
+	valid := make(map[string]bool, len(post.Poll.Options))
+	for _, opt := range post.Poll.Options {
+		valid[opt.ID] = true
+	}
+	for _, id := range optionIDs {
+		if !valid[id] {
+			return fmt.Errorf("%w: unknown poll option", ErrInvalidActivity)
+		}
+	}
+	updated, err := s.store.VotePoll(post.ID, "remote:"+a.Actor, optionIDs, now)
+	if err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			return nil
+		}
+		if errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("%w: unknown poll option", ErrInvalidActivity)
+		}
+		return err
+	}
+	voter := s.remoteAuthor(ctx, a.Actor, fromDomain)
+	if recipient := post.Author.LocalAccountID; recipient != "" {
+		s.store.AddNotification(&model.Notification{
+			ID:        model.NewID("notif"),
+			AccountID: recipient,
+			Type:      "poll_vote",
+			PostID:    post.ID,
+			Actor:     voter,
+			Summary:   "voted in your poll",
+			CreatedAt: now,
+		})
+	}
+	if fromDomain != "" {
+		if act, err := NewActivity(ActivityUpdate, post.Author.ID, s.wirePost(*updated), []string{a.Actor}, now); err == nil {
+			if err := s.client.SendActivity(ctx, fromDomain, act); err != nil {
+				s.logger.Warn("knp: poll update sync failed", "domain", fromDomain, "err", err)
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) applyDelete(ctx context.Context, a *Activity, fromDomain string) error {

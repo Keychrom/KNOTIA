@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -141,13 +142,13 @@ func (s *Server) handleVotePoll(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	updated, err := s.store.VotePoll(post.ID, current.ID, optionIDs, now)
+	res, err := s.router.VotePoll(r.Context(), current.ID, post.ID, optionIDs)
 	if err != nil {
-		if err == store.ErrConflict {
+		if errors.Is(err, store.ErrConflict) || errors.Is(err, interop.ErrConflict) {
 			s.writeError(w, newAPIError(http.StatusConflict, "already_voted", "you have already voted in this poll"))
 			return
 		}
-		if err == store.ErrNotFound {
+		if errors.Is(err, store.ErrNotFound) || errors.Is(err, interop.ErrNotFound) {
 			s.writeError(w, newInvalidInput("unknown poll option"))
 			return
 		}
@@ -167,6 +168,7 @@ func (s *Server) handleVotePoll(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hub.publish("refresh", map[string]any{"topic": "posts", "account_id": current.ID})
 	writeJSON(w, http.StatusOK, map[string]any{
-		"post": s.postViewFor(*updated, current.ID),
+		"post":       s.postViewFor(res.Post, current.ID),
+		"deliveries": res.Deliveries,
 	})
 }

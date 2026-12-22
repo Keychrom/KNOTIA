@@ -901,6 +901,27 @@
 		}
 	}
 
+	async function closePoll(post: PostView) {
+		if (!me || busy || !post.poll) return;
+		busy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.updatePost(post.id, {
+				content: post.content,
+				content_warning: post.content_warning ?? '',
+				attachments: post.attachments ?? [],
+				poll: { close: true }
+			});
+			replacePost(res.post);
+			notice = '投票を締め切りました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
 	function startEditPost(post: PostView) {
 		editingPostId = post.id;
 		editText = post.content;
@@ -1823,6 +1844,9 @@
 								<span>{pollExpired(post) ? '終了' : '期限'}: {new Date(post.poll.expires_at).toLocaleString('ja-JP')}</span>
 							{/if}
 							{#if pollMyVotes(post).length > 0}<span>投票済み</span>{/if}
+							{#if post.author.local_account_id === me?.id && !pollExpired(post)}
+								<button class="link-btn" onclick={() => closePoll(post)} disabled={busy}>投票を締め切る</button>
+							{/if}
 						</div>
 					</div>
 				{/if}

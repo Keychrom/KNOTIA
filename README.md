@@ -133,6 +133,7 @@ curl http://127.0.0.1:8787/knp/v1/keys/main
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 instance key file (created on first start; never commit it) |
 | `KNOTIA_STATE_FILE` | `var/state.json` | Persistent state snapshot (accounts, posts, sessions); empty disables persistence |
 | `KNOTIA_NOSTR_RELAYS` | public default relays | Comma-separated Nostr relay URLs for reads and client-signed event broadcasting |
+| `KNOTIA_DATABASE_URL` | unset | Optional PostgreSQL URL; when set, state is persisted in the `knotia_state` table instead of the JSON file |
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | Allowed browser origin (`*` to allow all) |
 | `KNOTIA_DEMO` | unset | Set to `1` to seed simulated demo data |
 

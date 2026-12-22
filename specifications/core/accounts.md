@@ -69,7 +69,8 @@
 - **Logout:** `POST /api/v1/auth/logout` deletes the current session and clears the cookie.
 - **Identity:** `GET /api/v1/auth/me` returns the authenticated account.
 - **Authorization:** write endpoints (post, reply, delete, like, react, repost, follow, link identity, notifications, deliveries) require authentication; `account_id` defaults to the authenticated account and must match it (admins may act on deliveries/identities where noted). Public read endpoints (timeline, search, profiles, capabilities, KNP discovery/objects) remain unauthenticated.
-- Passkeys (WebAuthn) and rate limiting are planned for a later phase.
+- **Rate limiting:** login attempts and registration are limited per client IP (and username for login) with a sliding window; exceeding the limit returns `429 rate_limited` with `Retry-After`. Behind Cloudflare Tunnel / reverse proxies, `CF-Connecting-IP` / `X-Forwarded-For` is used for the client address.
+- Passkeys (WebAuthn) are planned for a later phase.
 
 ## 5. Account Migration (future)
 

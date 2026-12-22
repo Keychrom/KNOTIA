@@ -121,6 +121,11 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	if !s.registerLimiter.allow("register|"+clientIP(r), s.clock()) {
+		w.Header().Set("Retry-After", "3600")
+		s.writeError(w, newAPIError(http.StatusTooManyRequests, "rate_limited", "too many registration attempts; try again later"))
+		return
+	}
 	req.Username = strings.TrimSpace(req.Username)
 	if !usernamePattern.MatchString(req.Username) {
 		s.writeError(w, fmt.Errorf("%w: username must match %s", interop.ErrInvalidInput, usernamePattern.String()))
@@ -181,6 +186,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	username := strings.TrimSpace(req.Username)
+	if !s.loginLimiter.allow("login|"+clientIP(r)+"|"+strings.ToLower(username), s.clock()) {
+		w.Header().Set("Retry-After", "300")
+		s.writeError(w, newAPIError(http.StatusTooManyRequests, "rate_limited", "too many login attempts; try again later"))
+		return
+	}
 	badCredentials := newAPIError(http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 	account, err := s.store.GetAccountByUsername(username)
 	if err != nil {

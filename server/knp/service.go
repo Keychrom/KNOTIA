@@ -38,6 +38,11 @@ type Service struct {
 	mu             sync.Mutex
 	processed      map[string]time.Time
 	processedOrder []string
+
+	retryMu      sync.Mutex
+	retryQueue   []*retryJob
+	retryBackoff []time.Duration
+	retryTick    time.Duration
 }
 
 // NewService creates a KNP service for this instance.
@@ -49,14 +54,16 @@ func NewService(st *store.Memory, key *Key, domain, instanceURL string, clock fu
 		logger = slog.Default()
 	}
 	return &Service{
-		store:       st,
-		key:         key,
-		domain:      strings.ToLower(strings.TrimSpace(domain)),
-		instanceURL: strings.TrimRight(strings.TrimSpace(instanceURL), "/"),
-		clock:       clock,
-		logger:      logger,
-		client:      NewClient(key, clock),
-		processed:   make(map[string]time.Time),
+		store:        st,
+		key:          key,
+		domain:       strings.ToLower(strings.TrimSpace(domain)),
+		instanceURL:  strings.TrimRight(strings.TrimSpace(instanceURL), "/"),
+		clock:        clock,
+		logger:       logger,
+		client:       NewClient(key, clock),
+		processed:    make(map[string]time.Time),
+		retryBackoff: append([]time.Duration(nil), defaultRetryBackoff...),
+		retryTick:    15 * time.Second,
 	}
 }
 
@@ -138,6 +145,9 @@ func (s *Service) DeliverPost(ctx context.Context, account *model.Account, post 
 			d.RemoteObjectID = act.ID
 		}
 		s.store.AddDelivery(d)
+		if d.Status == model.DeliveryFailed && act != nil {
+			s.scheduleRetry(&d, domain, act)
+		}
 		deliveries = append(deliveries, d)
 	}
 	return deliveries
@@ -176,6 +186,9 @@ func (s *Service) DeliverDelete(ctx context.Context, account *model.Account, pos
 			d.RemoteObjectID = act.ID
 		}
 		s.store.AddDelivery(d)
+		if d.Status == model.DeliveryFailed && act != nil {
+			s.scheduleRetry(&d, domain, act)
+		}
 		deliveries = append(deliveries, d)
 	}
 	return deliveries
@@ -234,6 +247,9 @@ func (s *Service) DeliverReaction(ctx context.Context, account *model.Account, t
 		d.RemoteObjectID = act.ID
 	}
 	s.store.AddDelivery(*d)
+	if d.Status == model.DeliveryFailed {
+		s.scheduleRetry(d, domain, act)
+	}
 	return d
 }
 
@@ -275,6 +291,7 @@ func (s *Service) FollowRemote(ctx context.Context, account *model.Account, hand
 		d.Status = model.DeliveryFailed
 		d.Reason = err.Error()
 		s.store.AddDelivery(*d)
+		s.scheduleRetry(d, domain, act)
 		return nil, d, err
 	}
 	d.Status = model.DeliveryDelivered
@@ -506,6 +523,9 @@ func (s *Service) applyFollow(ctx context.Context, a *Activity, fromDomain strin
 		d.RemoteObjectID = act.ID
 	}
 	s.store.AddDelivery(d)
+	if d.Status == model.DeliveryFailed && act != nil {
+		s.scheduleRetry(&d, fromDomain, act)
+	}
 	return nil
 }
 

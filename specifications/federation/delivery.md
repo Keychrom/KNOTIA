@@ -2,7 +2,7 @@
 
 - Spec: `federation/delivery`
 - Version: 0.1
-- Status: synchronous delivery and audit implemented in KNOTIA v0.1; persistent queue and retries planned for v0.2
+- Status: synchronous delivery, retry queue and dead-letter visibility implemented (in-memory queue)
 
 ## 1. Overview
 
@@ -34,13 +34,14 @@ Deliveries are returned with the API response and retained for diagnostics (`GET
 | `failed` | Remote unreachable or rejected |
 | `refused` | Not attempted: capability or privacy rule |
 
-## 4. Retries (planned for v0.2)
+## 4. Retries (implemented for KNP)
 
-- Retry network failures and `429` / `5xx` with exponential backoff + jitter.
-- Initial schedule: 1m, 5m, 30m, 2h, 12h (max 5 attempts).
-- Do not retry `400`, `401`, `403`, `404`, `422`.
+- Failed KNP deliveries are queued in memory with a backoff schedule of 1m, 5m, 30m by default (configurable).
+- Delivery records carry `attempts`, `next_attempt_at` and `dead_letter`.
+- A successful retry marks the delivery `delivered` with a reason such as `delivered after 3 attempts`.
+- Exhausted retries set `dead_letter: true` with `next_attempt_at` cleared; operators can list them via `GET /api/v1/deliveries?dead_letter=1` (or `status=failed`).
 - Refused deliveries are never retried and never fall back to broader visibility.
-- Exhausted deliveries remain visible to operators (dead-letter view).
+- Current limitation: the retry queue is in memory, so pending retries are lost on restart; persisting the queue is planned with the normalized PostgreSQL store.
 
 ## 5. Updates and Deletions
 

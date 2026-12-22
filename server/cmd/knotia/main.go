@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/knotia-project/knotia/adapters/activitypub"
 	"github.com/knotia-project/knotia/adapters/atproto"
 	"github.com/knotia-project/knotia/adapters/nostr"
@@ -47,7 +48,31 @@ func main() {
 
 	st := store.NewMemory()
 	statePath := envOr("KNOTIA_STATE_FILE", filepath.Join("var", "state.json"))
-	if statePath != "" {
+	databaseURL := envOr("KNOTIA_DATABASE_URL", "")
+	var pgPool *pgxpool.Pool
+	if databaseURL != "" {
+		pool, err := pgxpool.New(context.Background(), databaseURL)
+		if err != nil {
+			logger.Error("invalid KNOTIA_DATABASE_URL", "err", err)
+			os.Exit(1)
+		}
+		pingCtx, cancelPing := context.WithTimeout(context.Background(), 10*time.Second)
+		err = pool.Ping(pingCtx)
+		cancelPing()
+		if err != nil {
+			logger.Error("failed to connect to PostgreSQL", "err", err)
+			os.Exit(1)
+		}
+		loadCtx, cancelLoad := context.WithTimeout(context.Background(), 30*time.Second)
+		err = st.LoadFromPostgres(loadCtx, pool)
+		cancelLoad()
+		if err != nil {
+			logger.Error("failed to load state from PostgreSQL", "err", err)
+			os.Exit(1)
+		}
+		pgPool = pool
+		logger.Info("persistence backend: PostgreSQL snapshot table knotia_state")
+	} else if statePath != "" {
 		if err := st.LoadFromFile(statePath); err != nil {
 			logger.Error("failed to load persisted state", "path", statePath, "err", err)
 			os.Exit(1)
@@ -107,7 +132,29 @@ func main() {
 	nostrSync := nostrsync.NewService(st, nostrAdapter, mapper, clock, logger)
 	go nostrSync.Run(ctx)
 
-	if statePath != "" {
+	// KNP delivery retry worker (dead-letter after exhausted backoff).
+	go knpService.Start(ctx)
+
+	saveState := func(saveCtx context.Context) {
+		if pgPool != nil {
+			pgCtx, cancel := context.WithTimeout(saveCtx, 30*time.Second)
+			defer cancel()
+			if err := st.SaveToPostgres(pgCtx, pgPool); err != nil {
+				logger.Error("failed to persist state to PostgreSQL", "err", err)
+			}
+			return
+		}
+		if statePath != "" {
+			if err := st.SaveToFile(statePath); err != nil {
+				logger.Error("failed to persist state", "path", statePath, "err", err)
+			}
+		}
+	}
+	stateLabel := statePath
+	if pgPool != nil {
+		stateLabel = "postgres"
+	}
+	if pgPool != nil || statePath != "" {
 		go func() {
 			ticker := time.NewTicker(5 * time.Second)
 			defer ticker.Stop()
@@ -116,9 +163,7 @@ func main() {
 				case <-ctx.Done():
 					return
 				case <-ticker.C:
-					if err := st.SaveToFile(statePath); err != nil {
-						logger.Error("failed to persist state", "path", statePath, "err", err)
-					}
+					saveState(ctx)
 				}
 			}
 		}()
@@ -132,7 +177,7 @@ func main() {
 			"knp", knp.ProtocolVersion,
 			"keyId", key.KeyID,
 			"web", webDir,
-			"state", statePath,
+			"state", stateLabel,
 			"demo", *demoFlag,
 		)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -148,10 +193,11 @@ func main() {
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		logger.Error("shutdown error", "err", err)
 	}
-	if statePath != "" {
-		if err := st.SaveToFile(statePath); err != nil {
-			logger.Error("failed to persist state on shutdown", "path", statePath, "err", err)
-		}
+	if pgPool != nil || statePath != "" {
+		saveState(context.Background())
+	}
+	if pgPool != nil {
+		pgPool.Close()
 	}
 }
 

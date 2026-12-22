@@ -55,7 +55,7 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] Remote media attachment mapping and SSRF-guarded media proxy (`/ap/media?url=…`, image/video/audio only, 10 MiB limit, no redirects)
 - [ ] Real-world Mastodon/Misskey verification (requires live instances)
 
-## v0.4 — Nostr (current)
+## v0.4 — Nostr
 
 - [x] Relay pool (`go-nostr` SimplePool) with configurable relays (`KNOTIA_NOSTR_RELAYS`)
 - [x] Read kind 0 metadata and kind 1 notes; NIP-10 reply target, hashtag/mention tags, npub/nprofile/note1/nevent1 identifiers
@@ -70,6 +70,16 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] NIP-46 remote signer: `bunker://` URL / NIP-05 input in Settings using `nostr-tools` BunkerSigner (client key stored locally only) for pubkey, linking and signing
 - [ ] Manual verification against live relays and a real NIP-46 bunker
 
+## v0.4.1 — Foundation hardening (current)
+
+- [x] PostgreSQL persistence backend via `KNOTIA_DATABASE_URL` (`knotia_state` snapshot table); JSON file remains the default fallback
+- [x] Login / registration rate limiting (in-memory sliding window, 429 + `Retry-After`, client IP via `CF-Connecting-IP` / `X-Forwarded-For`)
+- [x] KNP delivery retry queue with backoff, attempt tracking and dead-letter flag; `GET /api/v1/deliveries?status=failed&dead_letter=1`
+- [ ] Passkeys (WebAuthn)
+- [ ] KNP key rotation grace period, followers collection sync, server-level capability registry
+- [ ] Normalized PostgreSQL schema (accounts/posts/... tables instead of snapshot)
+- [ ] Real-world Mastodon/Misskey, live Nostr relay and NIP-46 bunker verification
+
 ## v0.5 — AT Protocol
 
 - [ ] OAuth / PDS session handling
@@ -78,8 +88,9 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [ ] Lexicon-aware adapter mapping and capability reporting
 - [ ] Quote posts and embeds where supported
 
-## v0.6 — Search, discovery, trust & safety
+## v0.6 — Search, discovery, admin & trust/safety
 
+- [ ] Admin console (users, instance settings, federation allow/block lists, delivery/dead-letter queue, moderation reports)
 - [ ] Cross-protocol search (PostgreSQL FTS / OpenSearch)
 - [ ] Unified notifications with per-protocol grouping
 - [ ] Moderation tools (instance-level block lists, report handling)

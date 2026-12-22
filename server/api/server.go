@@ -41,18 +41,20 @@ type NostrPublisher interface {
 
 // Server wires the HTTP API to the store and interoperability layer.
 type Server struct {
-	store      *store.Memory
-	router     *interop.Router
-	caps       *interop.CapabilityManager
-	resolver   *interop.IdentityResolver
-	domain     string
-	corsOrigin string
-	logger     *slog.Logger
-	clock      func() time.Time
-	registrars []RouteRegistrar
-	webDir     string
-	hub        *eventHub
-	nostrPub   NostrPublisher
+	store           *store.Memory
+	router          *interop.Router
+	caps            *interop.CapabilityManager
+	resolver        *interop.IdentityResolver
+	domain          string
+	corsOrigin      string
+	logger          *slog.Logger
+	clock           func() time.Time
+	registrars      []RouteRegistrar
+	webDir          string
+	hub             *eventHub
+	nostrPub        NostrPublisher
+	loginLimiter    *rateLimiter
+	registerLimiter *rateLimiter
 }
 
 // SetNostrPublisher enables client-signed Nostr event broadcasting via
@@ -98,15 +100,17 @@ func New(
 		logger = slog.Default()
 	}
 	return &Server{
-		store:      st,
-		router:     router,
-		caps:       caps,
-		resolver:   resolver,
-		domain:     domain,
-		corsOrigin: corsOrigin,
-		logger:     logger,
-		clock:      clock,
-		hub:        newEventHub(),
+		store:           st,
+		router:          router,
+		caps:            caps,
+		resolver:        resolver,
+		domain:          domain,
+		corsOrigin:      corsOrigin,
+		logger:          logger,
+		clock:           clock,
+		hub:             newEventHub(),
+		loginLimiter:    newRateLimiter(5, 5*time.Minute),
+		registerLimiter: newRateLimiter(10, time.Hour),
 	}
 }
 
@@ -702,6 +706,21 @@ func (s *Server) handleDeliveries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	deliveries := s.store.ListDeliveries(accountID)
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	deadLetter := r.URL.Query().Get("dead_letter") == "1" || r.URL.Query().Get("dead_letter") == "true"
+	if status != "" || deadLetter {
+		filtered := make([]model.Delivery, 0, len(deliveries))
+		for _, d := range deliveries {
+			if status != "" && d.Status != status {
+				continue
+			}
+			if deadLetter && !d.DeadLetter {
+				continue
+			}
+			filtered = append(filtered, d)
+		}
+		deliveries = filtered
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"deliveries": deliveries,
 		"count":      len(deliveries),

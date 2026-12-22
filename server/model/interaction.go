@@ -72,14 +72,17 @@ const (
 
 // Delivery is an audit record of an outbound adapter operation.
 type Delivery struct {
-	ID             string    `json:"id"`
-	AccountID      string    `json:"account_id,omitempty"`
-	Protocol       Protocol  `json:"protocol"`
-	Capability     string    `json:"capability"`
-	Target         string    `json:"target,omitempty"`
-	Status         string    `json:"status"`
-	Reason         string    `json:"reason,omitempty"`
-	RemoteObjectID string    `json:"remote_object_id,omitempty"`
-	Lossy          bool      `json:"lossy,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID             string     `json:"id"`
+	AccountID      string     `json:"account_id,omitempty"`
+	Protocol       Protocol   `json:"protocol"`
+	Capability     string     `json:"capability"`
+	Target         string     `json:"target,omitempty"`
+	Status         string     `json:"status"`
+	Reason         string     `json:"reason,omitempty"`
+	RemoteObjectID string     `json:"remote_object_id,omitempty"`
+	Lossy          bool       `json:"lossy,omitempty"`
+	Attempts       int        `json:"attempts,omitempty"`
+	NextAttemptAt  *time.Time `json:"next_attempt_at,omitempty"`
+	DeadLetter     bool       `json:"dead_letter,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
 }

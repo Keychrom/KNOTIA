@@ -131,6 +131,7 @@ curl http://127.0.0.1:8787/knp/v1/keys/main
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 インスタンス鍵ファイル（初回起動時に生成。コミットしないこと） |
 | `KNOTIA_STATE_FILE` | `var/state.json` | 永続化スナップショット（アカウント・投稿・セッション）。空文字で永続化を無効化 |
 | `KNOTIA_NOSTR_RELAYS` | 既定の公開リレー | 読み取りとクライアント署名イベント配信に使う Nostr リレー URL（カンマ区切り） |
+| `KNOTIA_DATABASE_URL` | 未設定 | 任意の PostgreSQL URL。設定時は JSON ファイルではなく `knotia_state` テーブルに永続化 |
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | 許可するブラウザー Origin（`*` で全許可） |
 | `KNOTIA_DEMO` | 未設定 | `1` でデモデータを投入 |
 

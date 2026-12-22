@@ -617,9 +617,6 @@ func (s *Service) DeliverPost(ctx context.Context, account *model.Account, post 
 		return []model.Delivery{d}
 	}
 	followers := s.remoteFollowers(account.ID)
-	if len(followers) == 0 {
-		return nil
-	}
 	activity := s.createActivityForPost(account, post)
 	deliveries := make([]model.Delivery, 0, len(followers))
 	seenInbox := make(map[string]bool)
@@ -659,6 +656,9 @@ func (s *Service) DeliverPost(ctx context.Context, account *model.Account, post 
 		s.recordDelivery(account.ID, inbox, activity, &d)
 		deliveries = append(deliveries, d)
 	}
+	if post.Visibility == model.VisibilityPublic {
+		deliveries = append(deliveries, s.deliverToRelays(ctx, account, activity, "create", now)...)
+	}
 	return deliveries
 }
 
@@ -677,9 +677,6 @@ func (s *Service) DeliverUpdate(ctx context.Context, account *model.Account, pos
 		return []model.Delivery{d}
 	}
 	followers := s.remoteFollowers(account.ID)
-	if len(followers) == 0 {
-		return nil
-	}
 	activity := s.createActivityForPost(account, post)
 	activity.Type = "Update"
 	activity.ID = s.instanceURL + "/ap/activities/update/" + post.ID
@@ -726,15 +723,15 @@ func (s *Service) DeliverUpdate(ctx context.Context, account *model.Account, pos
 		s.recordDelivery(account.ID, inbox, activity, &d)
 		deliveries = append(deliveries, d)
 	}
+	if post.Visibility == model.VisibilityPublic {
+		deliveries = append(deliveries, s.deliverToRelays(ctx, account, activity, "update", now)...)
+	}
 	return deliveries
 }
 
 // DeliverDelete sends a Delete activity to remote ActivityPub followers.
 func (s *Service) DeliverDelete(ctx context.Context, account *model.Account, post model.Post) []model.Delivery {
 	followers := s.remoteFollowers(account.ID)
-	if len(followers) == 0 {
-		return nil
-	}
 	now := s.clock()
 	raw, _ := json.Marshal(s.objectURL(post.ID))
 	activity := Activity{
@@ -782,6 +779,9 @@ func (s *Service) DeliverDelete(ctx context.Context, account *model.Account, pos
 		}
 		s.recordDelivery(account.ID, inbox, activity, &d)
 		deliveries = append(deliveries, d)
+	}
+	if post.Visibility == model.VisibilityPublic {
+		deliveries = append(deliveries, s.deliverToRelays(ctx, account, activity, "delete", now)...)
 	}
 	return deliveries
 }

@@ -59,6 +59,15 @@ type KNPObjectFetcher interface {
 	FetchRemoteObject(ctx context.Context, domain, id string) (*model.Post, error)
 }
 
+// RelayHooks pushes updated relay configurations to protocol adapters/services
+// when an admin adds, toggles or removes a relay. Each hook receives the full
+// list of stored relays for its protocol (including disabled entries).
+type RelayHooks struct {
+	Nostr       func(relays []model.Relay)
+	ActivityPub func(relays []model.Relay)
+	ATProto     func(relays []model.Relay)
+}
+
 // Server wires the HTTP API to the store and interoperability layer.
 type Server struct {
 	store           *store.Memory
@@ -82,6 +91,12 @@ type Server struct {
 	instanceURL     string
 	knpKeys         KNPKeyRotator
 	knpFetcher      KNPObjectFetcher
+	relayHooks      RelayHooks
+}
+
+// SetRelayHooks installs runtime hooks applied after admin relay changes.
+func (s *Server) SetRelayHooks(hooks RelayHooks) {
+	s.relayHooks = hooks
 }
 
 // SetKNPKeyRotator enables admin KNP key rotation.
@@ -244,6 +259,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/admin/posts/{id}", s.handleAdminDeletePost)
 	mux.HandleFunc("GET /api/v1/admin/audit", s.handleAdminAudit)
 	mux.HandleFunc("POST /api/v1/admin/knp/rotate-key", s.handleAdminRotateKNPKey)
+	mux.HandleFunc("GET /api/v1/admin/relays", s.handleAdminListRelays)
+	mux.HandleFunc("POST /api/v1/admin/relays", s.handleAdminAddRelay)
+	mux.HandleFunc("PATCH /api/v1/admin/relays/{id}", s.handleAdminUpdateRelay)
+	mux.HandleFunc("DELETE /api/v1/admin/relays/{id}", s.handleAdminDeleteRelay)
 	mux.HandleFunc("POST /api/v1/reports", s.handleCreateReport)
 	mux.HandleFunc("GET /api/v1/remote/profile", s.handleRemoteProfile)
 	mux.HandleFunc("GET /api/v1/remote/post", s.handleRemotePost)

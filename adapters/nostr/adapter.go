@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/knotia-project/knotia/server/adapter"
@@ -23,10 +24,11 @@ var DefaultRelays = []string{
 
 // Adapter implements adapter.Adapter for Nostr.
 type Adapter struct {
-	relays []string
-	client *http.Client
-	now    func() time.Time
-	pool   *gonostr.SimplePool
+	relayMu sync.RWMutex
+	relays  []string
+	client  *http.Client
+	now     func() time.Time
+	pool    *gonostr.SimplePool
 }
 
 var _ adapter.Adapter = (*Adapter)(nil)
@@ -55,7 +57,30 @@ func NewWithOptions(relays []string, client *http.Client, now func() time.Time) 
 }
 
 // Relays returns the configured relay URLs.
-func (a *Adapter) Relays() []string { return append([]string(nil), a.relays...) }
+func (a *Adapter) Relays() []string {
+	a.relayMu.RLock()
+	defer a.relayMu.RUnlock()
+	return append([]string(nil), a.relays...)
+}
+
+// SetRelays replaces the relay list at runtime (used by admin relay
+// management). Subsequent reads, publishes and syncs use the new list; an
+// empty list disables relay access until relays are configured.
+func (a *Adapter) SetRelays(relays []string) {
+	seen := make(map[string]bool, len(relays))
+	out := make([]string, 0, len(relays))
+	for _, relay := range relays {
+		relay = strings.TrimSpace(relay)
+		if relay == "" || seen[relay] {
+			continue
+		}
+		seen[relay] = true
+		out = append(out, relay)
+	}
+	a.relayMu.Lock()
+	a.relays = out
+	a.relayMu.Unlock()
+}
 
 // Protocol returns the Nostr protocol identifier.
 func (a *Adapter) Protocol() model.Protocol { return model.ProtocolNostr }

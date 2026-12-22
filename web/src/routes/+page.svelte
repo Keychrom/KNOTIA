@@ -21,6 +21,7 @@
 		type NotificationItem,
 		type PasskeyInfo,
 		type PostView,
+		type RelayInfo,
 		type ReportItem,
 		type TrendTag
 	} from '$lib/api';
@@ -133,7 +134,7 @@
 	let atprotoStatus = $state('');
 
 	// Admin console
-	let adminTab = $state<'overview' | 'users' | 'federation' | 'deliveries' | 'reports' | 'audit'>('overview');
+	let adminTab = $state<'overview' | 'users' | 'federation' | 'relays' | 'deliveries' | 'reports' | 'audit'>('overview');
 	let adminOverview = $state<AdminOverview | null>(null);
 	let adminUsers = $state<Account[]>([]);
 	let adminDeliveriesList = $state<Delivery[]>([]);
@@ -147,6 +148,10 @@
 	let adminReports = $state<ReportItem[]>([]);
 	let adminAudit = $state<AuditEntry[]>([]);
 	let adminReportFilter = $state('all');
+	let adminRelays = $state<RelayInfo[]>([]);
+	let relayProtocol = $state('nostr');
+	let relayUrl = $state('');
+	let relayLabel = $state('');
 
 	let composerText = $state('');
 	let composerVisibility = $state('public');
@@ -1181,12 +1186,13 @@
 	}
 
 	async function loadAdmin() {
-		const [ov, users, fed, reports, audit] = await Promise.all([
+		const [ov, users, fed, reports, audit, relaysRes] = await Promise.all([
 			api.adminOverview(),
 			api.adminUsers(),
 			api.adminFederation(),
 			api.adminReports(adminReportFilter),
-			api.adminAudit(100)
+			api.adminAudit(100),
+			api.adminRelays()
 		]);
 		adminOverview = ov;
 		adminUsers = users.users ?? [];
@@ -1195,7 +1201,63 @@
 		adminAllowedText = (fed.allowed ?? []).join('\n');
 		adminReports = reports.reports ?? [];
 		adminAudit = audit.entries ?? [];
+		adminRelays = relaysRes.relays ?? [];
 		await loadAdminDeliveries();
+	}
+
+	async function addRelay() {
+		if (adminBusy || !relayUrl.trim()) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminAddRelay({
+				protocol: relayProtocol,
+				url: relayUrl.trim(),
+				label: relayLabel.trim() || undefined
+			});
+			relayUrl = '';
+			relayLabel = '';
+			await loadAdmin();
+			adminNotice = `リレーを追加しました: ${res.relay.url}`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
+	}
+
+	async function toggleRelay(relay: RelayInfo) {
+		if (adminBusy) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminUpdateRelay(relay.id, !relay.enabled);
+			await loadAdmin();
+			adminNotice = `${relay.label || relay.url} を${relay.enabled ? '無効化' : '有効化'}しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
+	}
+
+	async function deleteRelay(id: string) {
+		if (adminBusy) return;
+		if (!window.confirm('このリレーを削除しますか？')) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminDeleteRelay(id);
+			await loadAdmin();
+			adminNotice = 'リレーを削除しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
 	}
 
 	async function loadAdminReports() {
@@ -2708,6 +2770,7 @@
 						<button class="tab {adminTab === 'overview' ? 'active' : ''}" onclick={() => (adminTab = 'overview')}>概要</button>
 						<button class="tab {adminTab === 'users' ? 'active' : ''}" onclick={() => (adminTab = 'users')}>ユーザー</button>
 						<button class="tab {adminTab === 'federation' ? 'active' : ''}" onclick={() => (adminTab = 'federation')}>連合ポリシー</button>
+						<button class="tab {adminTab === 'relays' ? 'active' : ''}" onclick={() => (adminTab = 'relays')}>リレー</button>
 						<button class="tab {adminTab === 'deliveries' ? 'active' : ''}" onclick={() => (adminTab = 'deliveries')}>配信ログ</button>
 						<button class="tab {adminTab === 'reports' ? 'active' : ''}" onclick={() => (adminTab = 'reports')}>通報</button>
 						<button class="tab {adminTab === 'audit' ? 'active' : ''}" onclick={() => (adminTab = 'audit')}>監査ログ</button>
@@ -2789,6 +2852,62 @@
 								インスタンス署名鍵（Ed25519）をローテーションします。旧公開鍵は猶予期間（既定 7 日）中も検証に使われ、期限後に無効になります。
 							</p>
 							<button class="ghost sm" onclick={rotateKNPKey} disabled={adminBusy}>鍵をローテーション</button>
+						</div>
+					{:else if adminTab === 'relays'}
+						<div class="settings-card">
+							<h2>リレー / 外部サービス</h2>
+							<p class="muted small">
+								<strong>Nostr</strong>: 読み取り・イベント配信・同期に使う WebSocket リレー（未登録時は既定リレーを使用）。
+								<strong>ActivityPub</strong>: 公開投稿を配送するリレー Actor の URL（公開投稿のみ送信）。
+								<strong>AT Protocol</strong>: 公開プロフィール・投稿の読み取りに使う AppView / リレーのベース URL（順にフォールバック、未登録時は公式 AppView）。
+							</p>
+							<div class="composer-row" style="align-items: flex-end; flex-wrap: wrap">
+								<label class="vis">
+									プロトコル
+									<select bind:value={relayProtocol}>
+										<option value="nostr">Nostr（WebSocket リレー）</option>
+										<option value="activitypub">ActivityPub（リレー Actor URL）</option>
+										<option value="atproto">AT Protocol（AppView / リレー URL）</option>
+									</select>
+								</label>
+								<label class="field" style="flex: 1; min-width: 220px; margin: 0">
+									リレー URL
+									<input
+										bind:value={relayUrl}
+										placeholder={relayProtocol === 'nostr'
+											? 'wss://relay.example'
+											: relayProtocol === 'activitypub'
+												? 'https://relay.example/actor'
+												: 'https://public.api.bsky.app'}
+										autocomplete="off" />
+								</label>
+								<label class="field" style="min-width: 140px; margin: 0">
+									ラベル（任意）
+									<input bind:value={relayLabel} maxlength="60" placeholder="My relay" />
+								</label>
+								<button class="primary sm" onclick={addRelay} disabled={adminBusy || !relayUrl.trim()}>追加</button>
+							</div>
+							{#each [{ protocol: 'nostr', label: 'Nostr リレー' }, { protocol: 'activitypub', label: 'ActivityPub リレー' }, { protocol: 'atproto', label: 'AT Protocol リレー / AppView' }] as group (group.protocol)}
+								<h3 style="margin: 18px 0 6px; font-size: 13px">{group.label}</h3>
+								{#each adminRelays.filter((r) => r.protocol === group.protocol) as relay (relay.id)}
+									<div class="admin-row">
+										<div class="admin-row-main">
+											<div>
+												<strong>{relay.label || relay.url}</strong>
+												{#if !relay.enabled}<span class="vis-tag">無効</span>{/if}
+											</div>
+											<div class="muted small">{relay.url}</div>
+										</div>
+										<button class="ghost sm" onclick={() => toggleRelay(relay)} disabled={adminBusy}>
+											{relay.enabled ? '無効化' : '有効化'}
+										</button>
+										<button class="ghost sm" onclick={() => deleteRelay(relay.id)} disabled={adminBusy}>削除</button>
+									</div>
+								{/each}
+								{#if adminRelays.filter((r) => r.protocol === group.protocol).length === 0}
+									<p class="muted small">登録なし（既定の設定を使用）</p>
+								{/if}
+							{/each}
 						</div>
 					{:else if adminTab === 'deliveries'}
 						<div class="settings-card">

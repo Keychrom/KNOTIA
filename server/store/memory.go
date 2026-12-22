@@ -45,6 +45,8 @@ type Memory struct {
 	feedOrder     []string
 	pollBallots   map[string]*model.PollBallot    // key: postID + "|" + accountID
 	retryJobs     map[string]*model.DeliveryRetry // key: delivery ID
+	relays        map[string]*model.Relay
+	relayOrder    []string
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -76,6 +78,7 @@ func NewMemory() *Memory {
 		feeds:            make(map[string]*model.Feed),
 		pollBallots:      make(map[string]*model.PollBallot),
 		retryJobs:        make(map[string]*model.DeliveryRetry),
+		relays:           make(map[string]*model.Relay),
 		federationMode:   FederationModeOpen,
 		blockedInstances: make(map[string]bool),
 		allowedInstances: make(map[string]bool),

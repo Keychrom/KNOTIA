@@ -137,7 +137,7 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [ ] ActivityPub poll vote federation (not standardized by ActivityPub; remote AP polls stay read-only)
 - [ ] Video transcoding and thumbnails
 
-## v0.10 — KNP v0.2 hardening (current)
+## v0.10 — KNP v0.2 hardening
 
 - [x] KNP key rotation with grace period: `POST /api/v1/admin/knp/rotate-key` (default 7 days, configurable `grace_seconds` 60 s–90 days, admin only + audit log), key file persists active + retired public keys, `GET /knp/v1/keys/main` publishes `previousKeys`, verifiers accept retired keys until `validUntil` and refresh cached key documents on signature failure (rotation recovery); Admin console rotation button
 - [x] Persistent KNP delivery retry queue: retry jobs (domain, signed activity, attempts, next attempt) are stored in the state snapshot and restored on restart; delivered/dead-lettered jobs are removed
@@ -148,6 +148,15 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] External adapter plugins: `KNOTIA_ADAPTER_PLUGINS` JSON config registers HTTP/JSON plugin adapters for arbitrary custom protocols (capabilities, fetch profile/post, publish/follow/like/react/repost/delete, ownership proof verification), usable in identity linking, capability matrix, publish fan-out and on-demand remote fetch
 - [ ] Persistent retry queue for feeds/other transports (not needed: feed polling retries on next sync)
 - [ ] Plugin adapter sandboxing/isolation beyond HTTP process boundaries
+
+## v0.11 — Admin-managed relays (current)
+
+- [x] Admin relay management API (`GET/POST /api/v1/admin/relays`, `PATCH/DELETE /api/v1/admin/relays/{id}`) and Admin console "リレー" tab with protocol selector, label, enable/disable and delete; every change is persisted and written to the audit log (`relay.add` / `relay.update` / `relay.delete`)
+- [x] **Nostr relays**: add/remove/toggle `ws://` / `wss://` relays; the adapter relay pool updates immediately for reads, client-signed event publishing and relay sync; when no relays are stored, `KNOTIA_NOSTR_RELAYS` or the built-in defaults apply; disabling every stored relay disables relay access
+- [x] **ActivityPub relays**: add/remove/toggle relay actor URLs; public posts are delivered to the relay's inbox (Create / Update / Delete) with delivery records and the persistent retry queue; unlisted/followers/private posts are never sent to relays (visibility is never widened)
+- [x] **AT Protocol relays/AppViews**: add/remove/toggle AppView/relay base URLs used for public reads (profiles, posts, handle resolution, post refs) with ordered fallback; empty list falls back to the public AppView (`https://public.api.bsky.app`)
+- [ ] ActivityPub relay Follow/Accept subscription handshake (relay actor URL is configured manually and receives public posts; inbound relayed activities are accepted through the normal inbox)
+- [ ] AT Protocol firehose/Jetstream relay ingestion
 
 ## Later
 

@@ -32,10 +32,11 @@ type PublishReport struct {
 }
 
 func (a *Adapter) querySingle(ctx context.Context, filter gonostr.Filter) (*gonostr.RelayEvent, error) {
-	if a.pool == nil || len(a.relays) == 0 {
+	relays := a.Relays()
+	if a.pool == nil || len(relays) == 0 {
 		return nil, fmt.Errorf("%w: no Nostr relays configured", adapter.ErrNotImplemented)
 	}
-	ev := a.pool.QuerySingle(ctx, a.relays, filter)
+	ev := a.pool.QuerySingle(ctx, relays, filter)
 	if ev == nil || ev.Event == nil {
 		return nil, fmt.Errorf("%w: no matching event found on configured relays", adapter.ErrNotFound)
 	}
@@ -374,11 +375,12 @@ func (a *Adapter) PublishSignedEvent(ctx context.Context, raw []byte) (*PublishR
 	if err != nil {
 		return nil, err
 	}
-	if a.pool == nil || len(a.relays) == 0 {
+	relays := a.Relays()
+	if a.pool == nil || len(relays) == 0 {
 		return nil, fmt.Errorf("%w: no Nostr relays configured", adapter.ErrNotImplemented)
 	}
 	report := &PublishReport{EventID: ev.ID}
-	for res := range a.pool.PublishMany(ctx, a.relays, *ev) {
+	for res := range a.pool.PublishMany(ctx, relays, *ev) {
 		if res.Error != nil {
 			report.RejectedRelays = append(report.RejectedRelays, res.RelayURL)
 		} else {
@@ -406,7 +408,7 @@ func (a *Adapter) PublishSignedEventInfo(ctx context.Context, raw []byte) (accep
 func (a *Adapter) queryAll(ctx context.Context, filter gonostr.Filter) []*gonostr.RelayEvent {
 	seen := make(map[string]bool)
 	out := make([]*gonostr.RelayEvent, 0)
-	for _, relayURL := range a.relays {
+	for _, relayURL := range a.Relays() {
 		relay, err := a.pool.EnsureRelay(relayURL)
 		if err != nil {
 			continue

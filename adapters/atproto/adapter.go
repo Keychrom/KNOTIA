@@ -32,7 +32,7 @@ const defaultDirectoryURL = "https://plc.directory"
 // Adapter implements adapter.Adapter for AT Protocol.
 type Adapter struct {
 	client       *http.Client
-	baseURL      string
+	baseURLs     []string
 	directoryURL string
 	userAgent    string
 	now          func() time.Time
@@ -60,12 +60,85 @@ func NewWithOptions(client *http.Client, baseURL string) *Adapter {
 	}
 	return &Adapter{
 		client:       client,
-		baseURL:      strings.TrimRight(baseURL, "/"),
+		baseURLs:     []string{strings.TrimRight(baseURL, "/")},
 		directoryURL: defaultDirectoryURL,
 		userAgent:    defaultUserAgent,
 		now:          time.Now,
 		sessions:     make(map[string]*pdsSession),
 	}
+}
+
+// SetBaseURLs replaces the AppView/relay base URLs used for public reads.
+// Multiple URLs are tried in order until one succeeds; an empty list falls
+// back to the public AppView.
+func (a *Adapter) SetBaseURLs(urls []string) {
+	seen := make(map[string]bool, len(urls))
+	cleaned := make([]string, 0, len(urls))
+	for _, raw := range urls {
+		u := strings.TrimRight(strings.TrimSpace(raw), "/")
+		if u == "" || seen[u] {
+			continue
+		}
+		seen[u] = true
+		cleaned = append(cleaned, u)
+	}
+	if len(cleaned) == 0 {
+		cleaned = []string{defaultBaseURL}
+	}
+	a.mu.Lock()
+	a.baseURLs = cleaned
+	a.mu.Unlock()
+}
+
+// BaseURLs returns the configured read base URLs.
+func (a *Adapter) BaseURLs() []string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	out := append([]string(nil), a.baseURLs...)
+	if len(out) == 0 {
+		out = []string{defaultBaseURL}
+	}
+	return out
+}
+
+// getXRPC performs a GET request against each configured base URL until one
+// succeeds.
+func (a *Adapter) getXRPC(ctx context.Context, path string) ([]byte, error) {
+	var lastErr error
+	for _, base := range a.BaseURLs() {
+		body, err := a.get(ctx, base+path)
+		if err == nil {
+			return body, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("%w: no AT Protocol base URLs configured", adapter.ErrNotFound)
+	}
+	return nil, lastErr
+}
+
+// doJSONAnyBase performs a JSON request against each configured base URL until
+// one returns a 2xx response.
+func (a *Adapter) doJSONAnyBase(ctx context.Context, method, path string, body any, bearer string) (int, []byte, error) {
+	var lastStatus int
+	var lastData []byte
+	var lastErr error
+	for _, base := range a.BaseURLs() {
+		status, data, err := a.doJSON(ctx, method, base+path, body, bearer)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if status >= 200 && status < 300 {
+			return status, data, nil
+		}
+		lastStatus, lastData = status, data
+	}
+	if lastStatus == 0 && lastErr != nil {
+		return 0, nil, lastErr
+	}
+	return lastStatus, lastData, nil
 }
 
 // SetDirectoryURL overrides the DID directory base URL (PLC directory) for
@@ -122,8 +195,7 @@ func (a *Adapter) FetchProfile(ctx context.Context, identifier string) (*adapter
 	if actor == "" {
 		return nil, fmt.Errorf("%w: empty AT Protocol identifier", adapter.ErrNotFound)
 	}
-	endpoint := a.baseURL + "/xrpc/app.bsky.actor.getProfile?actor=" + url.QueryEscape(actor)
-	raw, err := a.get(ctx, endpoint)
+	raw, err := a.getXRPC(ctx, "/xrpc/app.bsky.actor.getProfile?actor="+url.QueryEscape(actor))
 	if err != nil {
 		return nil, err
 	}
@@ -154,8 +226,7 @@ func (a *Adapter) FetchProfile(ctx context.Context, identifier string) (*adapter
 
 // FetchPost fetches an AT Protocol post (at:// URI) via the AppView.
 func (a *Adapter) FetchPost(ctx context.Context, objectID string) (*adapter.RemotePost, error) {
-	endpoint := a.baseURL + "/xrpc/app.bsky.feed.getPosts?uris=" + url.QueryEscape(objectID)
-	raw, err := a.get(ctx, endpoint)
+	raw, err := a.getXRPC(ctx, "/xrpc/app.bsky.feed.getPosts?uris="+url.QueryEscape(objectID))
 	if err != nil {
 		return nil, err
 	}

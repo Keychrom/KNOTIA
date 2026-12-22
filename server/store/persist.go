@@ -29,6 +29,7 @@ type snapshot struct {
 	PollBallots   []model.PollBallot        `json:"poll_ballots,omitempty"`
 	RetryJobs     []model.DeliveryRetry     `json:"retry_jobs,omitempty"`
 	FollowChanges []model.FollowChange      `json:"follow_changes,omitempty"`
+	Relays        []model.Relay             `json:"relays,omitempty"`
 	Passwords     map[string]string         `json:"passwords,omitempty"`
 	Sessions      map[string]model.Session  `json:"sessions,omitempty"`
 	Tokens        map[string]model.APIToken `json:"tokens,omitempty"`
@@ -111,6 +112,11 @@ func (m *Memory) SaveToFile(path string) error {
 		}
 	}
 	snap.FollowChanges = append([]model.FollowChange(nil), m.followChanges...)
+	for _, id := range m.relayOrder {
+		if r := m.relays[id]; r != nil {
+			snap.Relays = append(snap.Relays, *r)
+		}
+	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
 	for k, v := range m.passwords {
 		snap.Passwords[k] = v
@@ -263,6 +269,13 @@ func (m *Memory) LoadFromFile(path string) error {
 		m.retryJobs[job.DeliveryID] = &cp
 	}
 	m.followChanges = append(m.followChanges[:0], snap.FollowChanges...)
+	m.relays = make(map[string]*model.Relay, len(snap.Relays))
+	m.relayOrder = m.relayOrder[:0]
+	for i := range snap.Relays {
+		r := snap.Relays[i]
+		m.relays[r.ID] = &r
+		m.relayOrder = append(m.relayOrder, r.ID)
+	}
 
 	m.passwords = make(map[string]string, len(snap.Passwords))
 	for k, v := range snap.Passwords {

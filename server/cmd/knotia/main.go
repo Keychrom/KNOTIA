@@ -27,6 +27,7 @@ import (
 	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
+	"github.com/knotia-project/knotia/server/model"
 	nostrsync "github.com/knotia-project/knotia/server/nostr"
 	"github.com/knotia-project/knotia/server/store"
 )
@@ -150,6 +151,38 @@ func main() {
 	apiServer.SetMediaDir(mediaDir)
 	apiServer.SetFeeds(feedService)
 	apiServer.SetInstanceURL(instanceURL)
+	relayHooks := api.RelayHooks{
+		Nostr: func(relays []model.Relay) {
+			if len(relays) == 0 {
+				configured := splitRelays(envOr("KNOTIA_NOSTR_RELAYS", ""))
+				if len(configured) == 0 {
+					configured = append([]string(nil), nostr.DefaultRelays...)
+				}
+				nostrAdapter.SetRelays(configured)
+				return
+			}
+			urls := make([]string, 0, len(relays))
+			for _, r := range relays {
+				if r.Enabled {
+					urls = append(urls, r.URL)
+				}
+			}
+			nostrAdapter.SetRelays(urls)
+		},
+		ATProto: func(relays []model.Relay) {
+			urls := make([]string, 0, len(relays))
+			for _, r := range relays {
+				if r.Enabled {
+					urls = append(urls, r.URL)
+				}
+			}
+			atprotoAdapter.SetBaseURLs(urls)
+		},
+	}
+	apiServer.SetRelayHooks(relayHooks)
+	// Apply persisted admin relay settings at startup.
+	relayHooks.Nostr(st.ListRelays(model.ProtocolNostr))
+	relayHooks.ATProto(st.ListRelays(model.ProtocolATProto))
 	rpID := envOr("KNOTIA_RPID", domain)
 	rpOrigins := splitRelays(envOr("KNOTIA_RP_ORIGINS", instanceURL))
 	if err := apiServer.EnablePasskeys(rpID, "KNOTIA", rpOrigins); err != nil {

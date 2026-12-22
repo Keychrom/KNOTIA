@@ -176,6 +176,15 @@ export interface Delivery {
 	created_at: string;
 }
 
+export interface RelayInfo {
+	id: string;
+	protocol: 'activitypub' | 'nostr' | 'atproto' | string;
+	url: string;
+	label?: string;
+	enabled: boolean;
+	created_at: string;
+}
+
 export interface FederationPolicy {
 	mode: 'open' | 'allowlist' | string;
 	blocked: string[];
@@ -426,6 +435,19 @@ export const api = {
 			method: 'PUT',
 			body: JSON.stringify(policy)
 		}),
+	adminRelays: () => request<{ relays: RelayInfo[]; count: number }>('/api/v1/admin/relays'),
+	adminAddRelay: (body: { protocol: string; url: string; label?: string; enabled?: boolean }) =>
+		request<{ relay: RelayInfo }>('/api/v1/admin/relays', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	adminUpdateRelay: (id: string, enabled: boolean) =>
+		request<{ relay: RelayInfo }>(`/api/v1/admin/relays/${encodeURIComponent(id)}`, {
+			method: 'PATCH',
+			body: JSON.stringify({ enabled })
+		}),
+	adminDeleteRelay: (id: string) =>
+		request<void>(`/api/v1/admin/relays/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 	adminRotateKNPKey: (graceSeconds?: number) =>
 		request<{
 			rotation: { keyId: string; publicKey: string; previous_keys: number; grace_until: string };

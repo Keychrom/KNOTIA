@@ -70,8 +70,8 @@ func (a *Adapter) doJSON(ctx context.Context, method, endpoint string, body any,
 }
 
 func (a *Adapter) resolveHandle(ctx context.Context, handle string) (string, error) {
-	endpoint := a.baseURL + "/xrpc/com.atproto.identity.resolveHandle?handle=" + url.QueryEscape(handle)
-	status, data, err := a.doJSON(ctx, http.MethodGet, endpoint, nil, "")
+	path := "/xrpc/com.atproto.identity.resolveHandle?handle=" + url.QueryEscape(handle)
+	status, data, err := a.doJSONAnyBase(ctx, http.MethodGet, path, nil, "")
 	if err != nil {
 		return "", err
 	}
@@ -419,8 +419,8 @@ type postRef struct {
 
 // resolvePostRef looks up a post's CID (and thread root) through the AppView.
 func (a *Adapter) resolvePostRef(ctx context.Context, uri string) (cid, rootURI, rootCID string, err error) {
-	endpoint := a.baseURL + "/xrpc/app.bsky.feed.getPosts?uris=" + url.QueryEscape(uri)
-	status, data, err := a.doJSON(ctx, http.MethodGet, endpoint, nil, "")
+	path := "/xrpc/app.bsky.feed.getPosts?uris=" + url.QueryEscape(uri)
+	status, data, err := a.doJSONAnyBase(ctx, http.MethodGet, path, nil, "")
 	if err != nil {
 		return "", "", "", err
 	}

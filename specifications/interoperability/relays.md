@@ -24,7 +24,9 @@ snapshot.
   `409 conflict`.
 - URL validation:
   - `nostr`: `ws://` or `wss://` URL with a host.
-  - `activitypub`: `http(s)` relay actor URL.
+  - `activitypub`: `http(s)` relay inbox URL (Mastodon / Misskey style, e.g.
+    `https://relay.fedibird.com/inbox`). A relay actor URL is accepted and
+    converted to the inbox URL advertised by the relay actor document.
   - `atproto`: `http(s)` AppView/relay base URL (trailing slashes trimmed).
 
 ## 2. Admin API
@@ -56,12 +58,14 @@ Every change is recorded in the audit log with action `relay.add`,
 
 ### 3.2 ActivityPub
 
-- Each enabled relay entry is a relay **actor URL**. Before delivering, KNOTIA
-  fetches the relay actor document to resolve its inbox (shared inbox is
-  preferred when advertised). If an admin pastes an `/inbox` URL instead of
-  the actor URL (for example `https://relay.fedibird.com/inbox`), KNOTIA tries
-  derived actor URL variants (such as `/actor`), caches the resolved actor and
-  rewrites the stored relay URL to the canonical actor ID.
+- Each enabled relay entry is a relay **inbox URL** in the Mastodon / Misskey
+  style (for example `https://relay.fedibird.com/inbox`). Before delivering,
+  KNOTIA resolves the relay actor document (trying derived actor URL variants
+  such as the origin or `/actor` when the configured URL is an `/inbox` URL),
+  caches the resolved actor and uses the configured `/inbox` URL as the
+  delivery target. If an admin registers a Pleroma / Akkoma-style actor URL
+  instead, the stored relay URL is rewritten to the inbox URL advertised by
+  the relay actor document.
 - **Subscription handshake:** when an ActivityPub relay is added, enabled or
   at server startup, KNOTIA sends a signed Mastodon-compatible relay `Follow`
   from the instance's admin actor to the relay inbox with

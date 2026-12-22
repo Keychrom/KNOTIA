@@ -243,13 +243,20 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Actor posts API `GET /api/v1/actors/posts` (protocol/id/handle/local_account_id, mute/block filtering, follow state)
 - [x] Specs (`core/threads.md`, `core/follows.md`) and release notes `server/release/releases/0.8.8.json`
 
-## v0.8.9 — ActivityPub relay federation fix (current)
+## v0.8.9 — ActivityPub relay federation fix
 
 - [x] Relay URL resolution: `/inbox` (or alias) relay URLs resolve to the canonical relay actor document (e.g. `https://relay.fedibird.com/inbox` → `/actor`) and the stored relay URL is rewritten
 - [x] Relay Follow subscription handshake from the admin actor on add/enable/startup (`relay_follow` delivery records, deduplicated per process) and Undo Follow on disable/delete (`relay_unfollow`)
 - [x] Inbound relay forwarding: requests signed by an enabled configured relay actor are accepted when the activity actor is the original remote author; original actor resolved and applied normally; LitePub/FEP-1b12 relay Announce wrappers dereferenced and ingested; non-relay signer/actor mismatches still rejected
 - [x] Tests: relay URL normalization + Follow/Undo sync, relay-signed forwarded Create ingestion
 - [x] Spec (`interoperability/relays.md` §3.2) and release notes `server/release/releases/0.8.9.json`
+
+## v0.8.10 — ActivityPub relay inbox URL style (current)
+
+- [x] ActivityPub relays now store and deliver to Mastodon / Misskey-style `/inbox` URLs instead of rewriting them to Pleroma / Akkoma actor URLs
+- [x] A relay actor URL entered by an admin is converted to the inbox URL advertised by the relay actor document; Follow subscription and Undo use that inbox URL
+- [x] Admin relay UI, API validation message, spec §3.2, READMEs and release notes updated
+- [x] Tests cover stored `/inbox` URL, Public-object Follow delivery to the inbox, and inbound relay forwarding
 
 ## Later
 

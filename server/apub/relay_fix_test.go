@@ -71,13 +71,13 @@ func TestRelaySubscriptionNormalizesInboxURLAndSubscribes(t *testing.T) {
 	}
 	local.apub.SyncRelays(context.Background(), []model.Relay{relayConfig})
 
-	// Stored URL was corrected to the canonical actor URL.
+	// Stored URL stays the Mastodon/Misskey-style inbox URL.
 	stored, err := local.store.GetRelay(relayConfig.ID)
 	if err != nil {
 		t.Fatalf("GetRelay: %v", err)
 	}
-	if stored.URL != relay.URL+"/actor" {
-		t.Errorf("stored relay URL = %q, want %q", stored.URL, relay.URL+"/actor")
+	if stored.URL != relay.URL+"/inbox" {
+		t.Errorf("stored relay URL = %q, want %q", stored.URL, relay.URL+"/inbox")
 	}
 	mu.Lock()
 	if len(delivered) != 1 {

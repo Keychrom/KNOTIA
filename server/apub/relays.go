@@ -14,8 +14,8 @@ import (
 	"github.com/knotia-project/knotia/server/model"
 )
 
-// enabledRelays returns the admin-configured, enabled ActivityPub relay actor
-// URLs.
+// enabledRelays returns the admin-configured, enabled ActivityPub relay URLs
+// (Mastodon/Misskey-style inbox URLs).
 func (s *Service) enabledRelays() []model.Relay {
 	all := s.store.ListRelays(model.ProtocolActivityPub)
 	out := make([]model.Relay, 0, len(all))
@@ -118,6 +118,19 @@ func (s *Service) relaySubscriber() *model.Account {
 	return any
 }
 
+// relayInboxURL prefers the Mastodon/Misskey-style inbox URL configured by the
+// admin (anything ending in /inbox) and falls back to the inbox advertised by
+// the relay actor document.
+func relayInboxURL(rawURL string, actor *Actor) string {
+	rawURL = strings.TrimSpace(rawURL)
+	if u, err := url.Parse(rawURL); err == nil && u.Host != "" {
+		if strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/inbox") {
+			return rawURL
+		}
+	}
+	return preferredInbox(actor)
+}
+
 func (s *Service) recordRelayDelivery(accountID, targetHost, capability, status, reason, remoteID string) {
 	s.store.AddDelivery(model.Delivery{
 		ID:             model.NewID("delivery"),
@@ -146,7 +159,8 @@ func (s *Service) SyncRelays(ctx context.Context, relays []model.Relay) {
 			continue
 		}
 		actor, err := s.relayActor(ctx, relay.URL)
-		if err != nil || actor == nil || preferredInbox(actor) == "" {
+		inbox := relayInboxURL(relay.URL, actor)
+		if err != nil || actor == nil || inbox == "" {
 			reason := "relay actor has no inbox"
 			if err != nil {
 				reason = err.Error()
@@ -155,10 +169,10 @@ func (s *Service) SyncRelays(ctx context.Context, relays []model.Relay) {
 			s.recordRelayDelivery(account.ID, HostFromURL(relay.URL), "relay_follow", model.DeliveryFailed, reason, "")
 			continue
 		}
-		if actor.ID != "" && actor.ID != relay.URL {
-			// Correct a stored /inbox (or other alias) URL to the canonical
-			// relay actor URL.
-			if updated, uerr := s.store.UpdateRelayURL(relay.ID, actor.ID); uerr == nil && updated != nil {
+		// Store the Mastodon/Misskey-style inbox URL (converting an actor URL
+		// entry to the inbox URL advertised by the relay actor document).
+		if inbox != relay.URL {
+			if updated, uerr := s.store.UpdateRelayURL(relay.ID, inbox); uerr == nil && updated != nil {
 				relay.URL = updated.URL
 			}
 		}
@@ -173,7 +187,6 @@ func (s *Service) SyncRelays(ctx context.Context, relays []model.Relay) {
 		if existing != nil && existing.actorID == actor.ID {
 			continue
 		}
-		inbox := preferredInbox(actor)
 		followID := s.instanceURL + "/ap/activities/relay-follow/" + model.RandomToken(8)
 		// Mastodon-compatible relay subscription: a Follow whose object is the
 		// ActivityStreams Public collection, delivered to the relay inbox.
@@ -186,10 +199,10 @@ func (s *Service) SyncRelays(ctx context.Context, relays []model.Relay) {
 		}
 		if err := s.deliverActivity(ctx, account, inbox, follow); err != nil {
 			s.logger.Warn("apub: relay follow delivery failed", "relay", actor.ID, "inbox", inbox, "err", err)
-			s.recordRelayDelivery(account.ID, HostFromURL(actor.ID), "relay_follow", model.DeliveryFailed, err.Error(), followID)
+			s.recordRelayDelivery(account.ID, HostFromURL(inbox), "relay_follow", model.DeliveryFailed, err.Error(), followID)
 			continue
 		}
-		s.recordRelayDelivery(account.ID, HostFromURL(actor.ID), "relay_follow", model.DeliveryDelivered, "", followID)
+		s.recordRelayDelivery(account.ID, HostFromURL(inbox), "relay_follow", model.DeliveryDelivered, "", followID)
 		s.relayMu.Lock()
 		s.relaySubs[relay.ID] = &relaySubscription{
 			relayID:   relay.ID,
@@ -199,7 +212,7 @@ func (s *Service) SyncRelays(ctx context.Context, relays []model.Relay) {
 			accountID: account.ID,
 		}
 		s.relayMu.Unlock()
-		s.logger.Info("apub: relay subscription sent", "relay", actor.ID, "actor", s.actorURL(account))
+		s.logger.Info("apub: relay subscription sent", "relay", actor.ID, "inbox", inbox, "actor", s.actorURL(account))
 	}
 
 	// Unsubscribe relays that were removed or disabled in this process.
@@ -343,7 +356,7 @@ func (s *Service) deliverToRelays(ctx context.Context, account *model.Account, a
 			continue
 		}
 		remote, err := s.relayActor(ctx, relay.URL)
-		inbox := preferredInbox(remote)
+		inbox := relayInboxURL(relay.URL, remote)
 		if err != nil || inbox == "" {
 			d.Status = model.DeliveryFailed
 			if err != nil {

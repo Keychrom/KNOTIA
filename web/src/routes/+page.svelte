@@ -6417,7 +6417,7 @@
 							<h2>リレー / 外部サービス</h2>
 							<p class="muted small">
 								<strong>Nostr</strong>: 読み取り・イベント配信・同期に使う WebSocket リレー（未登録時は既定リレーを使用）。
-								<strong>ActivityPub</strong>: 公開投稿を配送するリレー Actor の URL（公開投稿のみ送信）。
+								<strong>ActivityPub</strong>: Mastodon / Misskey 形式のリレー Inbox URL（例: <code>https://relay.example/inbox</code>）。公開投稿のみ送信し、Actor URL を入力した場合は Inbox URL に自動変換します。
 								<strong>AT Protocol</strong>: 公開プロフィール・投稿の読み取りに使う AppView / リレーのベース URL（順にフォールバック、未登録時は公式 AppView）。
 							</p>
 							<div class="composer-row" style="align-items: flex-end; flex-wrap: wrap">
@@ -6425,7 +6425,7 @@
 									プロトコル
 									<select bind:value={relayProtocol}>
 										<option value="nostr">Nostr（WebSocket リレー）</option>
-										<option value="activitypub">ActivityPub（リレー Actor URL）</option>
+										<option value="activitypub">ActivityPub（リレー Inbox URL）</option>
 										<option value="atproto">AT Protocol（AppView / リレー URL）</option>
 									</select>
 								</label>
@@ -6436,7 +6436,7 @@
 										placeholder={relayProtocol === 'nostr'
 											? 'wss://relay.example'
 											: relayProtocol === 'activitypub'
-												? 'https://relay.example/actor'
+												? 'https://relay.example/inbox'
 												: 'https://public.api.bsky.app'}
 										autocomplete="off" />
 								</label>

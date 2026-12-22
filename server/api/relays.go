@@ -40,7 +40,7 @@ func validateRelayURL(protocol model.Protocol, raw string) (string, error) {
 		return raw, nil
 	case model.ProtocolActivityPub:
 		if u.Scheme != "http" && u.Scheme != "https" {
-			return "", newInvalidInput("ActivityPub relay URL must use http:// or https://")
+			return "", newInvalidInput("ActivityPub relay inbox URL must use http:// or https://")
 		}
 		return raw, nil
 	case model.ProtocolATProto:

@@ -1,0 +1,18 @@
+{
+  "version": "0.8.10",
+  "released_at": "2026-12-23T18:00:00+09:00",
+  "title": "ActivityPub リレーを Mastodon / Misskey 形式の Inbox URL に統一",
+  "summary": "ActivityPub リレーの登録・保存形式を Pleroma / Akkoma 形式の Actor URL ではなく、Mastodon / Misskey 形式の Inbox URL（例: https://relay.fedibird.com/inbox）に統一しました。既存の Actor URL 登録は自動的に Inbox URL へ変換されます。",
+  "sections": [
+    {
+      "title": "変更",
+      "items": [
+        "ActivityPub リレーは Mastodon / Misskey 形式のリレー Inbox URL（/inbox で終わる URL）を保存・配送先として優先するようにしました。",
+        "管理画面から Actor URL を登録した場合でも、リレー Actor ドキュメントの Inbox URL に自動変換して保存し直します。",
+        "購読 Follow および通常の配送・Undo は、変換後の Inbox URL に対して送信します（従来どおり Follow の object は ActivityStreams の Public コレクション）。",
+        "管理画面のリレー追加フォームの選択肢・プレースホルダー・説明を「ActivityPub（リレー Inbox URL）」「https://relay.example/inbox」に更新しました。",
+        "バージョンを 0.8.10 に更新しました。"
+      ]
+    }
+  ]
+}

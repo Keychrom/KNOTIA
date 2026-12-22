@@ -43,6 +43,8 @@ type snapshot struct {
 	Lists          []model.UserList           `json:"lists,omitempty"`
 	ListMembers    []model.ListMember         `json:"list_members,omitempty"`
 	SavedSearches  []model.SavedSearch        `json:"saved_searches,omitempty"`
+	Feedback       []model.Feedback           `json:"feedback,omitempty"`
+	Announcements  []model.Announcement       `json:"announcements,omitempty"`
 	Passwords      map[string]string          `json:"passwords,omitempty"`
 	Sessions       map[string]model.Session   `json:"sessions,omitempty"`
 	Tokens         map[string]model.APIToken  `json:"tokens,omitempty"`
@@ -197,6 +199,21 @@ func (m *Memory) SaveToFile(path string) error {
 	for _, id := range m.savedSearchOrder {
 		if s := m.savedSearches[id]; s != nil {
 			snap.SavedSearches = append(snap.SavedSearches, *s)
+		}
+	}
+	for _, id := range m.feedbackOrder {
+		if f := m.feedback[id]; f != nil {
+			snap.Feedback = append(snap.Feedback, *f)
+		}
+	}
+	for _, id := range m.announcementOrder {
+		if a := m.announcements[id]; a != nil {
+			cp := *a
+			if a.ExpiresAt != nil {
+				t := *a.ExpiresAt
+				cp.ExpiresAt = &t
+			}
+			snap.Announcements = append(snap.Announcements, cp)
 		}
 	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
@@ -442,6 +459,24 @@ func (m *Memory) LoadFromFile(path string) error {
 		s := snap.SavedSearches[i]
 		m.savedSearches[s.ID] = &s
 		m.savedSearchOrder = append(m.savedSearchOrder, s.ID)
+	}
+	m.feedback = make(map[string]*model.Feedback, len(snap.Feedback))
+	m.feedbackOrder = m.feedbackOrder[:0]
+	for i := range snap.Feedback {
+		f := snap.Feedback[i]
+		m.feedback[f.ID] = &f
+		m.feedbackOrder = append(m.feedbackOrder, f.ID)
+	}
+	m.announcements = make(map[string]*model.Announcement, len(snap.Announcements))
+	m.announcementOrder = m.announcementOrder[:0]
+	for i := range snap.Announcements {
+		a := snap.Announcements[i]
+		if a.ExpiresAt != nil {
+			t := *a.ExpiresAt
+			a.ExpiresAt = &t
+		}
+		m.announcements[a.ID] = &a
+		m.announcementOrder = append(m.announcementOrder, a.ID)
 	}
 
 	m.passwords = make(map[string]string, len(snap.Passwords))

@@ -218,13 +218,21 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] WebSub: RSS/Atom hub/self discovery, subscribe (sync verification), callback verification GET with challenge echo, HMAC-SHA256 signed push ingestion (no extra GET), unsubscribe on feed delete, persisted subscription secrets, feed `hub_url`/`websub_active`, Feeds view badge and real-time status
 - [x] Specs (`core/drafts.md`, `interoperability/rss-atom.md` §4) and release notes `server/release/releases/0.8.5.json`
 
-## v0.8.6 — Major update: user lists, saved searches & feed filters (current)
+## v0.8.6 — Major update: user lists, saved searches & feed filters
 
 - [x] User lists: private per-account lists (max 50, title ≤ 40 chars, description ≤ 200 chars), local/remote actor members (max 500), idempotent add, member removal, membership lookup via `contains_member_id`; API `GET/POST /api/v1/lists`, `GET/PATCH/DELETE /api/v1/lists/{id}`, `POST /api/v1/lists/{id}/members`, `DELETE /api/v1/lists/{id}/members/{memberId}`, `GET /api/v1/lists/{id}/timeline` (member-authored posts, viewer mute/block filters applied); persisted (`lists`, `list_members`)
 - [x] Web UI lists: リスト nav, list index with create/edit modal, list detail with member chips/removal and member timeline, post action 「リストに追加」 modal with per-list checkboxes
 - [x] Saved searches: `GET/POST /api/v1/saved-searches`, `DELETE /api/v1/saved-searches/{id}`, 1–200 char queries, case-insensitive dedupe, max 50 per account, persisted; search view chips and 「この検索を保存」
 - [x] Per-feed filters: `Feed.include_keywords`, `Feed.exclude_keywords`, `Feed.require_media` with `PATCH /api/v1/feeds/{id}` validation; applied in ingestion/WebSub push before post creation; Feeds view inline editor and summary badge
 - [x] Specs (`core/lists.md`, `core/saved-searches.md`, `interoperability/rss-atom.md` §5) and release notes `server/release/releases/0.8.6.json`
+
+## v0.8.7 — Major update: feedback corner, admin announcements & notification read (current)
+
+- [x] Feedback corner: authenticated users submit bug/feature/other feedback (optional subject ≤ 80 chars, message 1–2000 chars, 10/hour per-account rate limit); own submission history shows status and admin reply; API `POST/GET /api/v1/feedback`; persisted (`feedback`)
+- [x] Admin feedback inbox: `GET /api/v1/admin/feedback` (status/category filters, reporter info, open_count/total), `PATCH /api/v1/admin/feedback/{id}` (status open/in_progress/resolved/dismissed, admin reply ≤ 2000 chars); audit `feedback.update`; `feedback_update` notification with `feedback_id` for the submitter; admin overview `feedback_open`; admin console フィードバック tab with filters, inline status select and reply editor
+- [x] Single notification read: `POST /api/v1/notifications/{id}/read` (owner only) and 「既読」 action in the notifications list; `feedback_update` notifications have an 「開く」 action to the feedback view
+- [x] Instance announcements: admin CRUD (`GET/POST /api/v1/admin/announcements`, `PATCH/DELETE /api/v1/admin/announcements/{id}`) with title ≤ 80 chars, body ≤ 1000 chars, active flag and optional expiry; audit entries; active endpoint `GET /api/v1/announcements`; SSE refresh; admin console お知らせ tab; dismissible user banners persisted in `localStorage`
+- [x] Specs (`core/feedback.md`, `core/announcements.md`) and release notes `server/release/releases/0.8.7.json`
 
 ## Later
 

@@ -49,6 +49,7 @@ const (
 	NotificationRepost   = "repost"
 	NotificationMention  = "mention"
 	NotificationDM       = "direct_message"
+	NotificationFeedback = "feedback_update"
 )
 
 // Notification is a unified per-account notification.
@@ -58,6 +59,7 @@ type Notification struct {
 	Type           string    `json:"type"`
 	PostID         string    `json:"post_id,omitempty"`
 	ConversationID string    `json:"conversation_id,omitempty"`
+	FeedbackID     string    `json:"feedback_id,omitempty"`
 	Actor          Author    `json:"actor"`
 	Summary        string    `json:"summary,omitempty"`
 	Read           bool      `json:"read"`

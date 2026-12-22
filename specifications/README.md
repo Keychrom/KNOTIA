@@ -17,6 +17,8 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [core/drafts.md](core/drafts.md) — drafts, scheduled posts, publishing and the background scheduler
 - [core/lists.md](core/lists.md) — private user lists, members and list timelines
 - [core/saved-searches.md](core/saved-searches.md) — reusable saved search queries
+- [core/feedback.md](core/feedback.md) — feedback corner, admin inbox, statuses/replies and notifications
+- [core/announcements.md](core/announcements.md) — admin-created instance announcements and user banners
 
 ### Federation
 - [federation/knp-0001.md](federation/knp-0001.md) — KNOTIA Network Protocol overview

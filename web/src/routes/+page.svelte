@@ -12,6 +12,7 @@
 		apiBaseLabel,
 		type Account,
 		type AdminOverview,
+		type AnnouncementInfo,
 		type APITokenInfo,
 		type Attachment,
 		type AuditEntry,
@@ -22,6 +23,7 @@
 		type DirectMessage,
 		type DMConversation,
 		type DraftInfo,
+		type FeedbackInfo,
 		type FeedInfo,
 		type ListMemberInfo,
 		type MuteInfo,
@@ -121,6 +123,7 @@
 		| 'bookmarks'
 		| 'lists'
 		| 'drafts'
+		| 'feedback'
 		| 'profile'
 		| 'settings'
 		| 'admin'
@@ -152,6 +155,17 @@
 	let feedExcludeText = $state('');
 	let feedRequireMedia = $state(false);
 	let feedFilterBusy = $state(false);
+	let announcements = $state<AnnouncementInfo[]>([]);
+	let dismissedAnnouncementIds = $state<string[]>([]);
+	let feedbackCategory = $state('feature');
+	let feedbackSubject = $state('');
+	let feedbackMessage = $state('');
+	let feedbackBusy = $state(false);
+	let myFeedback = $state<FeedbackInfo[]>([]);
+	let myFeedbackLoading = $state(false);
+	let visibleAnnouncements = $derived(
+		announcements.filter((a) => !dismissedAnnouncementIds.includes(a.id))
+	);
 	let dmConversations = $state<DMConversation[]>([]);
 	let dmUnreadCount = $state(0);
 	let activeDMId = $state<string | null>(null);
@@ -191,6 +205,7 @@
 		| 'bookmarks'
 		| 'lists'
 		| 'drafts'
+		| 'feedback'
 		| 'profile'
 	>('home');
 	let latestUpdate = $derived(updates[0] ?? null);
@@ -252,7 +267,9 @@
 	let atprotoStatus = $state('');
 
 	// Admin console
-	let adminTab = $state<'overview' | 'users' | 'federation' | 'relays' | 'deliveries' | 'reports' | 'audit'>('overview');
+	let adminTab = $state<
+		'overview' | 'users' | 'federation' | 'relays' | 'deliveries' | 'reports' | 'feedback' | 'announcements' | 'audit'
+	>('overview');
 	let adminOverview = $state<AdminOverview | null>(null);
 	let adminUsers = $state<Account[]>([]);
 	let adminDeliveriesList = $state<Delivery[]>([]);
@@ -267,6 +284,26 @@
 	let adminAudit = $state<AuditEntry[]>([]);
 	let adminReportFilter = $state('all');
 	let adminRelays = $state<RelayInfo[]>([]);
+	let adminFeedback = $state<FeedbackInfo[]>([]);
+	let adminFeedbackOpenCount = $state(0);
+	let adminFeedbackFilter = $state('all');
+	let adminFeedbackCategoryFilter = $state('all');
+	let adminFeedbackReplyDraft = $state<Record<string, string>>({});
+	let adminAnnouncements = $state<AnnouncementInfo[]>([]);
+	let announcementFormOpen = $state(false);
+	let announcementEditingId = $state<string | null>(null);
+	let announcementTitle = $state('');
+	let announcementBody = $state('');
+	let announcementExpires = $state('');
+	let announcementActive = $state(true);
+	let announcementBusy = $state(false);
+	let filteredAdminFeedback = $derived(
+		adminFeedback.filter(
+			(f) =>
+				(adminFeedbackFilter === 'all' || f.status === adminFeedbackFilter) &&
+				(adminFeedbackCategoryFilter === 'all' || f.category === adminFeedbackCategoryFilter)
+		)
+	);
 	let relayProtocol = $state('nostr');
 	let relayUrl = $state('');
 	let relayLabel = $state('');
@@ -336,13 +373,15 @@
 									? 'リスト'
 									: view === 'drafts'
 										? '下書き・予約'
-										: view === 'profile'
-											? 'プロフィール'
-											: view === 'updates'
-												? '更新履歴'
-												: view === 'admin'
-													? '管理'
-													: '設定'
+										: view === 'feedback'
+											? 'フィードバック'
+											: view === 'profile'
+												? 'プロフィール'
+												: view === 'updates'
+													? '更新履歴'
+													: view === 'admin'
+														? '管理'
+														: '設定'
 	);
 	let displayedNotifications = $derived(notifications.slice(0, 4));
 	let visibleNotifications = $derived(
@@ -353,6 +392,17 @@
 		const saved = localStorage.getItem('knotia-theme');
 		if (saved === 'light' || saved === 'dark') theme = saved;
 		applyTheme(theme);
+		try {
+			const rawDismissed = localStorage.getItem('knotia-dismissed-announcements');
+			if (rawDismissed) {
+				const parsed = JSON.parse(rawDismissed);
+				if (Array.isArray(parsed)) {
+					dismissedAnnouncementIds = parsed.filter((v): v is string => typeof v === 'string');
+				}
+			}
+		} catch {
+			dismissedAnnouncementIds = [];
+		}
 		updateClock();
 		clockTimer = setInterval(updateClock, 20000);
 		window.addEventListener('popstate', handlePopState);
@@ -867,7 +917,8 @@
 				loadDMConversations(),
 				loadDrafts(),
 				loadLists(),
-				loadSavedSearches()
+				loadSavedSearches(),
+				loadAnnouncements()
 			]);
 			connectStream();
 			applyRouteFromLocation();
@@ -1310,6 +1361,13 @@
 		listMemberModalLists = [];
 		savedSearches = [];
 		editingFeedId = null;
+		announcements = [];
+		myFeedback = [];
+		feedbackSubject = '';
+		feedbackMessage = '';
+		adminFeedback = [];
+		adminAnnouncements = [];
+		announcementFormOpen = false;
 		mutedAccounts = [];
 		mutedKeywords = [];
 		blockedAccounts = [];
@@ -1380,7 +1438,9 @@
 			if (view === 'bookmarks') await loadBookmarks();
 			await loadDrafts();
 			await loadLists();
+			await loadAnnouncements();
 			if (view === 'lists' && activeListId) await loadActiveList();
+			if (view === 'feedback') await loadMyFeedback();
 			if (settingsOpen) await loadTokens();
 		} catch (e) {
 			error = describeError(e);
@@ -2020,11 +2080,12 @@
 			| 'search'
 			| 'feeds'
 			| 'bookmarks'
-			| 'lists'
-			| 'drafts'
-			| 'profile'
-			| 'settings'
-			| 'admin'
+		| 'lists'
+		| 'drafts'
+		| 'feedback'
+		| 'profile'
+		| 'settings'
+		| 'admin'
 	) {
 		if (target === 'settings') {
 			await openSettings();
@@ -2060,6 +2121,8 @@
 				if (activeListId) await loadActiveList();
 			} else if (target === 'drafts') {
 				await loadDrafts();
+			} else if (target === 'feedback') {
+				await loadMyFeedback();
 			} else if (target === 'profile') {
 				await loadProfilePosts();
 				me = await api.me();
@@ -2252,13 +2315,15 @@
 	}
 
 	async function loadAdmin() {
-		const [ov, users, fed, reports, audit, relaysRes] = await Promise.all([
+		const [ov, users, fed, reports, audit, relaysRes, feedbackRes, announcementsRes] = await Promise.all([
 			api.adminOverview(),
 			api.adminUsers(),
 			api.adminFederation(),
 			api.adminReports(adminReportFilter),
 			api.adminAudit(100),
-			api.adminRelays()
+			api.adminRelays(),
+			api.adminFeedback(),
+			api.adminAnnouncements()
 		]);
 		adminOverview = ov;
 		adminUsers = users.users ?? [];
@@ -2268,6 +2333,14 @@
 		adminReports = reports.reports ?? [];
 		adminAudit = audit.entries ?? [];
 		adminRelays = relaysRes.relays ?? [];
+		adminFeedback = feedbackRes.feedback ?? [];
+		adminFeedbackOpenCount = feedbackRes.open_count ?? 0;
+		const drafts = { ...adminFeedbackReplyDraft };
+		for (const f of adminFeedback) {
+			if (!(f.id in drafts)) drafts[f.id] = f.admin_reply ?? '';
+		}
+		adminFeedbackReplyDraft = drafts;
+		adminAnnouncements = announcementsRes.announcements ?? [];
 		await loadAdminDeliveries();
 	}
 
@@ -3009,6 +3082,254 @@
 		}
 	}
 
+	async function loadAnnouncements() {
+		if (!me) return;
+		try {
+			const res = await api.announcements();
+			announcements = res.announcements ?? [];
+		} catch {
+			announcements = [];
+		}
+	}
+
+	function dismissAnnouncement(id: string) {
+		if (!dismissedAnnouncementIds.includes(id)) {
+			dismissedAnnouncementIds = [...dismissedAnnouncementIds, id];
+			try {
+				localStorage.setItem('knotia-dismissed-announcements', JSON.stringify(dismissedAnnouncementIds));
+			} catch {
+				// ignore storage errors
+			}
+		}
+	}
+
+	async function loadMyFeedback() {
+		if (!me) return;
+		myFeedbackLoading = true;
+		try {
+			const res = await api.myFeedback();
+			myFeedback = res.feedback ?? [];
+		} catch (e) {
+			error = describeError(e);
+			myFeedback = [];
+		} finally {
+			myFeedbackLoading = false;
+		}
+	}
+
+	async function submitFeedback() {
+		if (!me || feedbackBusy) return;
+		const message = feedbackMessage.trim();
+		if (!message) {
+			error = 'フィードバックの内容を入力してください。';
+			return;
+		}
+		feedbackBusy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.createFeedback({
+				category: feedbackCategory,
+				subject: feedbackSubject.trim(),
+				message
+			});
+			feedbackSubject = '';
+			feedbackMessage = '';
+			await loadMyFeedback();
+			notice = 'フィードバックを送信しました。ありがとうございます！';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			feedbackBusy = false;
+		}
+	}
+
+	async function openFeedbackView() {
+		await switchView('feedback');
+	}
+
+	async function markNotificationRead(n: NotificationItem) {
+		if (n.read) return;
+		try {
+			await api.notificationRead(n.id);
+			notifications = notifications.map((item) =>
+				item.id === n.id ? { ...item, read: true } : item
+			);
+		} catch (e) {
+			error = describeError(e);
+		}
+	}
+
+	function feedbackCategoryLabel(category: string): string {
+		if (category === 'bug') return '不具合報告';
+		if (category === 'feature') return '改善要望';
+		return 'その他';
+	}
+
+	function feedbackStatusLabel(status: string): string {
+		const labels: Record<string, string> = {
+			open: '未対応',
+			in_progress: '対応中',
+			resolved: '対応済み',
+			dismissed: '却下'
+		};
+		return labels[status] ?? status;
+	}
+
+	async function setAdminFeedbackStatus(feedback: FeedbackInfo, status: string) {
+		if (adminBusy) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminUpdateFeedback(feedback.id, { status });
+			adminFeedback = adminFeedback.map((f) => (f.id === feedback.id ? res.feedback : f));
+			adminFeedbackReplyDraft = {
+				...adminFeedbackReplyDraft,
+				[feedback.id]: res.feedback.admin_reply ?? ''
+			};
+			adminFeedbackOpenCount = adminFeedback.filter((f) => f.status === 'open').length;
+			if (adminOverview) adminOverview = { ...adminOverview, feedback_open: adminFeedbackOpenCount };
+			adminNotice = 'フィードバックのステータスを更新しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
+	}
+
+	async function saveAdminFeedbackReply(feedback: FeedbackInfo) {
+		if (adminBusy) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const reply = (adminFeedbackReplyDraft[feedback.id] ?? '').trim();
+			const res = await api.adminUpdateFeedback(feedback.id, { admin_reply: reply });
+			adminFeedback = adminFeedback.map((f) => (f.id === feedback.id ? res.feedback : f));
+			adminFeedbackReplyDraft = { ...adminFeedbackReplyDraft, [feedback.id]: reply };
+			adminNotice = '返信を保存しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
+	}
+
+	function openAnnouncementCreate() {
+		announcementEditingId = null;
+		announcementTitle = '';
+		announcementBody = '';
+		announcementExpires = '';
+		announcementActive = true;
+		announcementFormOpen = true;
+		error = '';
+	}
+
+	function openAnnouncementEdit(a: AnnouncementInfo) {
+		announcementEditingId = a.id;
+		announcementTitle = a.title;
+		announcementBody = a.body;
+		announcementExpires = a.expires_at ? toDatetimeLocal(a.expires_at) : '';
+		announcementActive = a.active;
+		announcementFormOpen = true;
+		error = '';
+	}
+
+	function closeAnnouncementForm() {
+		if (announcementBusy) return;
+		announcementFormOpen = false;
+		announcementEditingId = null;
+		announcementTitle = '';
+		announcementBody = '';
+		announcementExpires = '';
+		announcementActive = true;
+	}
+
+	async function saveAnnouncement() {
+		if (announcementBusy) return;
+		const title = announcementTitle.trim();
+		const body = announcementBody.trim();
+		if (!title || !body) {
+			error = 'タイトルと本文を入力してください。';
+			return;
+		}
+		let expiresAt = '';
+		if (announcementExpires) {
+			const d = new Date(announcementExpires);
+			if (Number.isNaN(d.getTime())) {
+				error = '有効期限の日時が正しくありません。';
+				return;
+			}
+			expiresAt = d.toISOString();
+		}
+		announcementBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			if (announcementEditingId) {
+				await api.adminUpdateAnnouncement(announcementEditingId, {
+					title,
+					body,
+					active: announcementActive,
+					expires_at: expiresAt
+				});
+				adminNotice = 'お知らせを更新しました';
+			} else {
+				await api.adminCreateAnnouncement({
+					title,
+					body,
+					active: announcementActive,
+					expires_at: expiresAt
+				});
+				adminNotice = 'お知らせを作成しました';
+			}
+			closeAnnouncementForm();
+			await Promise.all([loadAdmin(), loadAnnouncements()]);
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			announcementBusy = false;
+		}
+	}
+
+	async function toggleAdminAnnouncement(a: AnnouncementInfo) {
+		if (adminBusy) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminUpdateAnnouncement(a.id, { active: !a.active });
+			adminAnnouncements = adminAnnouncements.map((item) =>
+				item.id === a.id ? res.announcement : item
+			);
+			await loadAnnouncements();
+			adminNotice = `${a.title} を${res.announcement.active ? '有効化' : '無効化'}しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
+	}
+
+	async function deleteAdminAnnouncement(a: AnnouncementInfo) {
+		if (adminBusy) return;
+		if (!window.confirm(`お知らせ「${a.title}」を削除しますか？`)) return;
+		adminBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminDeleteAnnouncement(a.id);
+			adminAnnouncements = adminAnnouncements.filter((item) => item.id !== a.id);
+			await loadAnnouncements();
+			adminNotice = 'お知らせを削除しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBusy = false;
+		}
+	}
+
 	async function createPost() {
 		if (!me || busy || composerUploading) return;
 		const content = composerText.trim();
@@ -3745,6 +4066,9 @@
 					<Icon name="clock" /><span>下書き・予約</span>
 					{#if drafts.length > 0}<span class="nav-badge">{drafts.length}</span>{/if}
 				</button>
+				<button class="nav-item {view === 'feedback' ? 'active' : ''}" onclick={() => switchView('feedback')}>
+					<Icon name="feedback" /><span>フィードバック</span>
+				</button>
 				<button class="nav-item {view === 'search' ? 'active' : ''}" onclick={() => switchView('search')}>
 					<Icon name="search" /><span>検索</span>
 				</button>
@@ -3850,6 +4174,21 @@
 
 			{#if error}<div class="banner error" role="alert">{error}</div>{/if}
 			{#if notice}<div class="banner info">{notice}</div>{/if}
+			{#each visibleAnnouncements as a (a.id)}
+				<div class="announcement-banner">
+					<div class="announcement-main">
+						<strong>{a.title}</strong>
+						<p>{a.body}</p>
+					</div>
+					<button
+						class="icon-btn"
+						onclick={() => dismissAnnouncement(a.id)}
+						title="お知らせを閉じる"
+						aria-label="お知らせを閉じる">
+						<Icon name="close" size={16} />
+					</button>
+				</div>
+			{/each}
 
 			{#if viewFormOpen}
 				<div
@@ -4305,6 +4644,11 @@
 							</div>
 							{#if n.type === 'direct_message' && n.conversation_id}
 								<button class="ghost sm" onclick={() => openDM(n.conversation_id!)}>開く</button>
+							{:else if n.type === 'feedback_update'}
+								<button class="ghost sm" onclick={() => openFeedbackView()}>開く</button>
+							{/if}
+							{#if !n.read}
+								<button class="link-btn" onclick={() => markNotificationRead(n)}>既読</button>
 							{/if}
 						</div>
 					{/each}
@@ -4585,6 +4929,76 @@
 								<button class="ghost sm" onclick={() => editDraft(d)} disabled={busy}>編集</button>
 								<button class="ghost sm" onclick={() => removeDraft(d)} disabled={busy}>削除</button>
 							</div>
+						</article>
+					{/each}
+				</section>
+			{:else if view === 'feedback'}
+				<section class="list-page feedback-page">
+					<div class="settings-card">
+						<h2><Icon name="feedback" size={16} /> フィードバックを送る</h2>
+						<p class="muted small">
+							不具合の報告、改善の要望、その他ご意見をお送りください。管理者が確認します。
+						</p>
+						<div class="chips" style="margin-bottom: 12px">
+							{#each [{ value: 'feature', label: '改善要望' }, { value: 'bug', label: '不具合報告' }, { value: 'other', label: 'その他' }] as c (c.value)}
+								<button
+									class="chip mini {feedbackCategory === c.value ? 'active' : ''}"
+									type="button"
+									onclick={() => (feedbackCategory = c.value)}>
+									{c.label}
+								</button>
+							{/each}
+						</div>
+						<label class="field">
+							件名（任意）
+							<input bind:value={feedbackSubject} maxlength="80" placeholder="例: タイムラインの表示が崩れる" />
+						</label>
+						<label class="field">
+							内容
+							<textarea
+								bind:value={feedbackMessage}
+								rows="5"
+								maxlength="2000"
+								placeholder="できるだけ具体的に書いてください"></textarea>
+						</label>
+						<div class="composer-row">
+							<span class="muted small">{feedbackMessage.length} / 2000</span>
+							<div class="spacer"></div>
+							<button
+								class="primary sm"
+								onclick={submitFeedback}
+								disabled={feedbackBusy || !feedbackMessage.trim()}>
+								{feedbackBusy ? '送信中…' : '送信'}
+							</button>
+						</div>
+					</div>
+					<div class="section-bar">
+						<span>送信履歴</span>
+						<span class="spacer"></span>
+						<button class="ghost sm" onclick={loadMyFeedback} disabled={myFeedbackLoading}>更新</button>
+						<span>{myFeedback.length} 件</span>
+					</div>
+					{#if myFeedbackLoading && myFeedback.length === 0}
+						<p class="empty">読み込み中…</p>
+					{/if}
+					{#if !myFeedbackLoading && myFeedback.length === 0}
+						<p class="empty">まだフィードバックは送信されていません。</p>
+					{/if}
+					{#each myFeedback as f (f.id)}
+						<article class="feedback-card">
+							<div class="feedback-head">
+								<span class="vis-tag">{feedbackCategoryLabel(f.category)}</span>
+								<span class="feedback-status status-{f.status}">{feedbackStatusLabel(f.status)}</span>
+								<span class="muted small">{new Date(f.created_at).toLocaleString('ja-JP')}</span>
+							</div>
+							{#if f.subject}<strong>{f.subject}</strong>{/if}
+							<p class="feedback-message">{f.message}</p>
+							{#if f.admin_reply}
+								<div class="feedback-reply">
+									<strong>管理者からの返信</strong>
+									<p>{f.admin_reply}</p>
+								</div>
+							{/if}
 						</article>
 					{/each}
 				</section>
@@ -5412,12 +5826,18 @@
 					<button class="window-tab {adminTab === 'relays' ? 'active' : ''}" aria-current={adminTab === 'relays' ? 'page' : undefined} onclick={() => (adminTab = 'relays')}>
 						<Icon name="refresh" size={16} /><span>リレー</span>
 					</button>
+					<button class="window-tab {adminTab === 'announcements' ? 'active' : ''}" aria-current={adminTab === 'announcements' ? 'page' : undefined} onclick={() => (adminTab = 'announcements')}>
+						<Icon name="bell" size={16} /><span>お知らせ</span>
+					</button>
 					<div class="window-side-label">モデレーション</div>
 					<button class="window-tab {adminTab === 'deliveries' ? 'active' : ''}" aria-current={adminTab === 'deliveries' ? 'page' : undefined} onclick={() => (adminTab = 'deliveries')}>
 						<Icon name="reply" size={16} /><span>配信ログ</span>
 					</button>
 					<button class="window-tab {adminTab === 'reports' ? 'active' : ''}" aria-current={adminTab === 'reports' ? 'page' : undefined} onclick={() => (adminTab = 'reports')}>
 						<Icon name="flag" size={16} /><span>通報</span>
+					</button>
+					<button class="window-tab {adminTab === 'feedback' ? 'active' : ''}" aria-current={adminTab === 'feedback' ? 'page' : undefined} onclick={() => (adminTab = 'feedback')}>
+						<Icon name="feedback" size={16} /><span>フィードバック{adminFeedbackOpenCount > 0 ? ` (${adminFeedbackOpenCount})` : ''}</span>
 					</button>
 					<button class="window-tab {adminTab === 'audit' ? 'active' : ''}" aria-current={adminTab === 'audit' ? 'page' : undefined} onclick={() => (adminTab = 'audit')}>
 						<Icon name="lock" size={16} /><span>監査ログ</span>
@@ -5435,6 +5855,7 @@
 								<div class="stat-card"><strong>{adminOverview.failed_deliveries}</strong><span>失敗</span></div>
 								<div class="stat-card warn"><strong>{adminOverview.pending_retries}</strong><span>再試行待ち</span></div>
 								<div class="stat-card danger"><strong>{adminOverview.dead_letters}</strong><span>デッドレター</span></div>
+								<div class="stat-card warn"><strong>{adminOverview.feedback_open ?? 0}</strong><span>未対応フィードバック</span></div>
 							</div>
 							<div class="settings-card">
 								<h2>インスタンス</h2>
@@ -5633,6 +6054,152 @@
 							{/each}
 							{#if adminReports.length === 0}
 								<p class="muted small">該当する通報はありません。</p>
+							{/if}
+						</div>
+					{:else if adminTab === 'feedback'}
+						<div class="settings-card">
+							<h2>フィードバック（{filteredAdminFeedback.length} / 未対応 {adminFeedbackOpenCount}）</h2>
+							<div class="composer-row" style="margin-bottom: 12px; flex-wrap: wrap">
+								<label class="vis">
+									状態
+									<select bind:value={adminFeedbackFilter}>
+										<option value="all">すべて</option>
+										<option value="open">未対応</option>
+										<option value="in_progress">対応中</option>
+										<option value="resolved">対応済み</option>
+										<option value="dismissed">却下</option>
+									</select>
+								</label>
+								<label class="vis">
+									種別
+									<select bind:value={adminFeedbackCategoryFilter}>
+										<option value="all">すべて</option>
+										<option value="bug">不具合報告</option>
+										<option value="feature">改善要望</option>
+										<option value="other">その他</option>
+									</select>
+								</label>
+								<span class="spacer"></span>
+								<button class="ghost sm" onclick={() => loadAdmin()} disabled={adminBusy}>再読み込み</button>
+							</div>
+							{#each filteredAdminFeedback as f (f.id)}
+								<div class="admin-feedback-item">
+									<div class="feedback-head">
+										<span class="vis-tag">{feedbackCategoryLabel(f.category)}</span>
+										<span class="feedback-status status-{f.status}">{feedbackStatusLabel(f.status)}</span>
+										<span class="muted small">{new Date(f.created_at).toLocaleString('ja-JP')}</span>
+										<span class="spacer"></span>
+										{#if f.reporter}
+											<span class="muted small">
+												{f.reporter.display_name || f.reporter.username || f.reporter.id}
+												{#if f.reporter.handle}<span> ({f.reporter.handle})</span>{/if}
+											</span>
+										{/if}
+									</div>
+									{#if f.subject}<strong>{f.subject}</strong>{/if}
+									<p class="feedback-message">{f.message}</p>
+									<div class="composer-row">
+										<label class="vis">
+											ステータス
+											<select
+												value={f.status}
+												onchange={(e) => setAdminFeedbackStatus(f, e.currentTarget.value)}
+												disabled={adminBusy}>
+												<option value="open">未対応</option>
+												<option value="in_progress">対応中</option>
+												<option value="resolved">対応済み</option>
+												<option value="dismissed">却下</option>
+											</select>
+										</label>
+									</div>
+									<label class="field" style="margin-top: 8px">
+										管理者からの返信（送信者に通知されます）
+										<textarea
+											rows="2"
+											maxlength="2000"
+											value={adminFeedbackReplyDraft[f.id] ?? ''}
+											oninput={(e) =>
+												(adminFeedbackReplyDraft = {
+													...adminFeedbackReplyDraft,
+													[f.id]: e.currentTarget.value
+												})}
+											placeholder="返信・対応メモ"></textarea>
+									</label>
+									<div class="composer-row">
+										<div class="spacer"></div>
+										<button class="primary sm" onclick={() => saveAdminFeedbackReply(f)} disabled={adminBusy}>
+											返信を保存
+										</button>
+									</div>
+								</div>
+							{/each}
+							{#if filteredAdminFeedback.length === 0}
+								<p class="muted small">該当するフィードバックはありません。</p>
+							{/if}
+						</div>
+					{:else if adminTab === 'announcements'}
+						<div class="settings-card">
+							<h2>お知らせ管理</h2>
+							<div class="composer-row" style="margin-bottom: 12px">
+								<span class="muted small">有効なお知らせはログインユーザーの画面にバナー表示されます（ユーザーごとに閉じる可能）。</span>
+								<span class="spacer"></span>
+								<button class="primary sm" onclick={openAnnouncementCreate} disabled={adminBusy}>+ 新しいお知らせ</button>
+							</div>
+							{#if announcementFormOpen}
+								<div class="feed-filter-editor" style="margin: 0 0 14px">
+									<label class="field">
+										タイトル
+										<input bind:value={announcementTitle} maxlength="80" placeholder="例: メンテナンスのお知らせ" />
+									</label>
+									<label class="field">
+										本文
+										<textarea
+											bind:value={announcementBody}
+											rows="3"
+											maxlength="1000"
+											placeholder="お知らせの内容（1000文字まで）"></textarea>
+									</label>
+									<label class="field">
+										有効期限（任意・空なら無期限）
+										<input type="datetime-local" bind:value={announcementExpires} />
+									</label>
+									<label class="check-label">
+										<input type="checkbox" bind:checked={announcementActive} /> 有効にする（ユーザーに表示）
+									</label>
+									<div class="composer-row">
+										<div class="spacer"></div>
+										<button class="ghost sm" onclick={closeAnnouncementForm} disabled={announcementBusy}>キャンセル</button>
+										<button
+											class="primary sm"
+											onclick={saveAnnouncement}
+											disabled={announcementBusy || !announcementTitle.trim() || !announcementBody.trim()}>
+											{announcementBusy ? '保存中…' : announcementEditingId ? '更新' : '作成'}
+										</button>
+									</div>
+								</div>
+							{/if}
+							{#each adminAnnouncements as a (a.id)}
+								<div class="announcement-admin-row">
+									<div class="admin-row-main">
+										<div>
+											<strong>{a.title}</strong>
+											<span class="vis-tag" style="margin-left: 6px">{a.active ? '有効' : '無効'}</span>
+										</div>
+										<div class="muted small">
+											{new Date(a.created_at).toLocaleString('ja-JP')}
+											{#if a.expires_at} · 期限 {new Date(a.expires_at).toLocaleString('ja-JP')}{/if}
+										</div>
+										<div class="small announcement-body-preview">{a.body}</div>
+									</div>
+									<button class="ghost sm" onclick={() => toggleAdminAnnouncement(a)} disabled={adminBusy}>
+										{a.active ? '無効化' : '有効化'}
+									</button>
+									<button class="ghost sm" onclick={() => openAnnouncementEdit(a)} disabled={adminBusy}>編集</button>
+									<button class="ghost sm" onclick={() => deleteAdminAnnouncement(a)} disabled={adminBusy}>削除</button>
+								</div>
+							{/each}
+							{#if adminAnnouncements.length === 0}
+								<p class="muted small">お知らせはまだありません。</p>
 							{/if}
 						</div>
 					{:else if adminTab === 'audit'}

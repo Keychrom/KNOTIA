@@ -69,6 +69,10 @@ type Memory struct {
 	listMembers       map[string][]*model.ListMember // key: list ID
 	savedSearches     map[string]*model.SavedSearch
 	savedSearchOrder  []string
+	feedback          map[string]*model.Feedback
+	feedbackOrder     []string
+	announcements     map[string]*model.Announcement
+	announcementOrder []string
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -114,6 +118,8 @@ func NewMemory() *Memory {
 		lists:            make(map[string]*model.UserList),
 		listMembers:      make(map[string][]*model.ListMember),
 		savedSearches:    make(map[string]*model.SavedSearch),
+		feedback:         make(map[string]*model.Feedback),
+		announcements:    make(map[string]*model.Announcement),
 		federationMode:   FederationModeOpen,
 		blockedInstances: make(map[string]bool),
 		allowedInstances: make(map[string]bool),
@@ -591,6 +597,18 @@ func (m *Memory) MarkNotificationsRead(accountID string) {
 			n.Read = true
 		}
 	}
+}
+
+// MarkNotificationRead marks one notification owned by accountID as read.
+func (m *Memory) MarkNotificationRead(accountID, notificationID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n, ok := m.notifications[notificationID]
+	if !ok || n.AccountID != accountID {
+		return ErrNotFound
+	}
+	n.Read = true
+	return nil
 }
 
 // ---- Deliveries ----

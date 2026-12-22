@@ -87,6 +87,7 @@ type Server struct {
 	passkeys        *passkeyService
 	loginLimiter    *rateLimiter
 	registerLimiter *rateLimiter
+	feedbackLimiter *rateLimiter
 	mediaDir        string
 	feeds           *feedssvc.Service
 	instanceURL     string
@@ -185,6 +186,7 @@ func New(
 		hub:             newEventHub(),
 		loginLimiter:    newRateLimiter(5, 5*time.Minute),
 		registerLimiter: newRateLimiter(10, time.Hour),
+		feedbackLimiter: newRateLimiter(10, time.Hour),
 	}
 }
 
@@ -198,6 +200,8 @@ func (s *Server) Handler() http.Handler {
 	s.registerDraftRoutes(mux)
 	s.registerListRoutes(mux)
 	s.registerSavedSearchRoutes(mux)
+	s.registerFeedbackRoutes(mux)
+	s.registerAnnouncementRoutes(mux)
 	mux.HandleFunc("PATCH /api/v1/feeds/{id}", s.handleUpdateFeed)
 	mux.HandleFunc("GET /api/v1/updates", s.handleListUpdates)
 	mux.HandleFunc("GET /api/v1/updates/{version}", s.handleGetUpdate)

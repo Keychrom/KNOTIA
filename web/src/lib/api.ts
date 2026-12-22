@@ -175,6 +175,39 @@ export interface SavedSearchInfo {
 	created_at: string;
 }
 
+export interface FeedbackReporter {
+	id: string;
+	username?: string;
+	handle?: string;
+	display_name?: string;
+	avatar_url?: string;
+}
+
+export interface FeedbackInfo {
+	id: string;
+	account_id: string;
+	category: 'bug' | 'feature' | 'other' | string;
+	subject?: string;
+	message: string;
+	status: 'open' | 'in_progress' | 'resolved' | 'dismissed' | string;
+	admin_reply?: string;
+	admin_id?: string;
+	created_at: string;
+	updated_at: string;
+	reporter?: FeedbackReporter;
+}
+
+export interface AnnouncementInfo {
+	id: string;
+	title: string;
+	body: string;
+	active: boolean;
+	created_by: string;
+	created_at: string;
+	updated_at: string;
+	expires_at?: string;
+}
+
 export interface MuteInfo {
 	id: string;
 	account_id: string;
@@ -284,6 +317,7 @@ export interface NotificationItem {
 	type: string;
 	post_id?: string;
 	conversation_id?: string;
+	feedback_id?: string;
 	actor: Author;
 	summary?: string;
 	read: boolean;
@@ -400,6 +434,7 @@ export interface AdminOverview {
 	failed_deliveries: number;
 	dead_letters: number;
 	pending_retries: number;
+	feedback_open?: number;
 	federation: FederationPolicy;
 }
 
@@ -659,6 +694,57 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ name, protocols })
 		}),
+	createFeedback: (body: { category: string; subject?: string; message: string }) =>
+		request<{ feedback: FeedbackInfo }>('/api/v1/feedback', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	myFeedback: () => request<{ feedback: FeedbackInfo[]; count: number }>('/api/v1/feedback'),
+	adminFeedback: (params: { status?: string; category?: string } = {}) => {
+		const query = new URLSearchParams();
+		if (params.status) query.set('status', params.status);
+		if (params.category) query.set('category', params.category);
+		const qs = query.toString();
+		return request<{
+			feedback: FeedbackInfo[];
+			count: number;
+			open_count: number;
+			total: number;
+		}>(`/api/v1/admin/feedback${qs ? `?${qs}` : ''}`);
+	},
+	adminUpdateFeedback: (id: string, body: { status?: string; admin_reply?: string }) =>
+		request<{ feedback: FeedbackInfo }>(`/api/v1/admin/feedback/${encodeURIComponent(id)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		}),
+	announcements: () =>
+		request<{ announcements: AnnouncementInfo[]; count: number }>('/api/v1/announcements'),
+	adminAnnouncements: () =>
+		request<{ announcements: AnnouncementInfo[]; count: number }>(
+			'/api/v1/admin/announcements'
+		),
+	adminCreateAnnouncement: (body: {
+		title: string;
+		body: string;
+		active?: boolean;
+		expires_at?: string;
+	}) =>
+		request<{ announcement: AnnouncementInfo }>('/api/v1/admin/announcements', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	adminUpdateAnnouncement: (
+		id: string,
+		body: { title?: string; body?: string; active?: boolean; expires_at?: string }
+	) =>
+		request<{ announcement: AnnouncementInfo }>(
+			`/api/v1/admin/announcements/${encodeURIComponent(id)}`,
+			{ method: 'PATCH', body: JSON.stringify(body) }
+		),
+	adminDeleteAnnouncement: (id: string) =>
+		request<void>(`/api/v1/admin/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	notificationRead: (id: string) =>
+		request<void>(`/api/v1/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }),
 	lists: (actor?: {
 		protocol?: string;
 		id?: string;

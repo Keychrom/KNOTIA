@@ -42,6 +42,12 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	policy := s.store.GetFederationPolicy()
+	openFeedback := 0
+	for _, f := range s.store.ListAllFeedback() {
+		if f.Status == model.FeedbackStatusOpen {
+			openFeedback++
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"instance":          s.domain,
 		"accounts":          len(s.store.ListAccounts()),
@@ -50,6 +56,7 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"failed_deliveries": failed,
 		"dead_letters":      dead,
 		"pending_retries":   pending,
+		"feedback_open":     openFeedback,
 		"federation":        policy,
 	})
 }

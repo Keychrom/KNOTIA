@@ -149,6 +149,7 @@ API のポートを変えた場合は `web/vite.config.ts` の `API_TARGET` を�
 | `KNOTIA_WEB_DIR` | `web/build`（存在する場合） | 配信する SvelteKit ビルドのディレクトリ |
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 インスタンス鍵ファイル。初回起動時に 0600 で生成 |
 | `KNOTIA_STATE_FILE` | `var/state.json` | 永続化スナップショットのパス。空文字で無効化（Docker では `/data/state.json`） |
+| `KNOTIA_MEDIA_DIR` | `var/media` | アップロード画像（アバター・投稿添付）の保存先（Docker では `/data/media`）。バックアップ対象に含める |
 | `KNOTIA_NOSTR_RELAYS` | 既定の公開リレー | Nostr のリレー URL（カンマ区切り）。読み取りと署名済みイベント配信に使用 |
 | `KNOTIA_RPID` | `KNOTIA_DOMAIN` | パスキー（WebAuthn）の RP ID。公開ドメインに合わせる |
 | `KNOTIA_RP_ORIGINS` | `KNOTIA_INSTANCE_URL` | 許可する WebAuthn Origin（カンマ区切り、例: `https://knotia.example.com`） |

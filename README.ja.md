@@ -7,7 +7,7 @@ KNOTIA は、独立した分散型ソーシャルプラットフォームです�
 
 [English README](README.md)
 
-> **ステータス:** v0.6（AT Protocol + Nostr + ActivityPub + 管理・モデレーション）。KNOTIA のネイティブアカウントが **ActivityPub Actor**（WebFinger、`/users/{username}`、署名付き inbox/outbox、followers/following）として公開され、アカウントごとの RSA 鍵と HTTP Signatures、受信（Follow / Create / Update / Delete / Like / Announce / EmojiReact）、送信（Create / Delete / Accept / Follow / Reply / Like / EmojiReact / Repost）に対応しています。**KNP v0.1**（永続リトライ・dead-letter 表示付き）、**アカウント認証**（パスワード、セッション、API トークン、パスキー/WebAuthn、最初のアカウント = 管理者）、JSON スナップショットまたは任意の PostgreSQL 永続化、SSE リアルタイム更新、**Nostr**（リレー同期、クライアント署名イベント、NIP-07/NIP-46 署名）、**AT Protocol**（公開 AppView 読み取り + アプリパスワードによる PDS 書き込み）、**管理コンソール**（ユーザー、連合ポリシー、配信、レポート、監査ログ）、モデレーション通報も実装済みです。実インスタンス（Mastodon / Misskey）・実リレー・実 WebAuthn での検証、正規化された PostgreSQL スキーマ、AT Protocol の本格 OAuth はロードマップ上でこれから対応します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
+> **ステータス:** v0.7（プロフィール編集・メディア・投稿編集。v0.6 の AT Protocol + Nostr + ActivityPub + 管理・モデレーションを含む）。ネイティブアカウントはプロフィール編集（表示名・自己紹介・アバターアップロード）、ローカル画像アップロード（JPEG/PNG/GIF/WebP、8 MiB まで。`/media/{id}` で配信し投稿に添付可能）、インライン投稿編集と KNP / ActivityPub への Update 配信に対応しています。KNOTIA のネイティブアカウントが **ActivityPub Actor**（WebFinger、`/users/{username}`、署名付き inbox/outbox、followers/following）として公開され、アカウントごとの RSA 鍵と HTTP Signatures、受信（Follow / Create / Update / Delete / Like / Announce / EmojiReact）、送信（Create / Delete / Accept / Follow / Reply / Like / EmojiReact / Repost）に対応しています。**KNP v0.1**（永続リトライ・dead-letter 表示付き）、**アカウント認証**（パスワード、セッション、API トークン、パスキー/WebAuthn、最初のアカウント = 管理者）、JSON スナップショットまたは任意の PostgreSQL 永続化、SSE リアルタイム更新、**Nostr**（リレー同期、クライアント署名イベント、NIP-07/NIP-46 署名）、**AT Protocol**（公開 AppView 読み取り + アプリパスワードによる PDS 書き込み）、**管理コンソール**（ユーザー、連合ポリシー、配信、レポート、監査ログ）、モデレーション通報も実装済みです。実インスタンス（Mastodon / Misskey）・実リレー・実 WebAuthn での検証、正規化された PostgreSQL スキーマ、AT Protocol の本格 OAuth はロードマップ上でこれから対応します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
 
 ---
 
@@ -130,6 +130,7 @@ curl http://127.0.0.1:8787/knp/v1/keys/main
 | `KNOTIA_WEB_DIR` | `web/build`（存在する場合） | Go サーバーが配信する Web クライアントのビルドディレクトリ |
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 インスタンス鍵ファイル（初回起動時に生成。コミットしないこと） |
 | `KNOTIA_STATE_FILE` | `var/state.json` | 永続化スナップショット（アカウント・投稿・セッション）。空文字で永続化を無効化 |
+| `KNOTIA_MEDIA_DIR` | `var/media` | アップロード画像（アバター・投稿添付）の保存先。`/media/{id}` で配信 |
 | `KNOTIA_NOSTR_RELAYS` | 既定の公開リレー | 読み取りとクライアント署名イベント配信に使う Nostr リレー URL（カンマ区切り） |
 | `KNOTIA_RPID` | `KNOTIA_DOMAIN` | パスキー（WebAuthn）の Relying Party ID |
 | `KNOTIA_RP_ORIGINS` | `KNOTIA_INSTANCE_URL` | 許可する WebAuthn Origin（カンマ区切り） |

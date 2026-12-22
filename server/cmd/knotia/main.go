@@ -36,6 +36,7 @@ func main() {
 	domain := envOr("KNOTIA_DOMAIN", "social.example")
 	corsOrigin := envOr("KNOTIA_CORS_ORIGIN", "http://127.0.0.1:5173")
 	instanceURL := strings.TrimRight(envOr("KNOTIA_INSTANCE_URL", defaultInstanceURL(addr)), "/")
+	mediaDir := envOr("KNOTIA_MEDIA_DIR", filepath.Join("var", "media"))
 	webDir := envOr("KNOTIA_WEB_DIR", "")
 	if webDir == "" {
 		if info, err := os.Stat(filepath.Join("web", "build")); err == nil && info.IsDir() {
@@ -117,6 +118,7 @@ func main() {
 	apiServer.AddRoutes(apubService)
 	apiServer.SetNostrPublisher(nostrAdapter)
 	apiServer.SetATProtoSessionManager(atprotoAdapter)
+	apiServer.SetMediaDir(mediaDir)
 	rpID := envOr("KNOTIA_RPID", domain)
 	rpOrigins := splitRelays(envOr("KNOTIA_RP_ORIGINS", instanceURL))
 	if err := apiServer.EnablePasskeys(rpID, "KNOTIA", rpOrigins); err != nil {

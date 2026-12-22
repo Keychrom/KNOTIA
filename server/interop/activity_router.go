@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/knotia-project/knotia/server/adapter"
 	"github.com/knotia-project/knotia/server/model"
@@ -90,10 +92,79 @@ type PublishInput struct {
 	Mentions       []string
 }
 
-// PublishResult is returned by CreatePost and Reply.
+// PublishResult is returned by CreatePost, EditPost and Reply.
 type PublishResult struct {
 	Post       model.Post       `json:"post"`
 	Deliveries []model.Delivery `json:"deliveries"`
+}
+
+// EditInput describes an edit to an existing native post. Nil fields keep the
+// current value.
+type EditInput struct {
+	Content        string
+	ContentWarning *string
+	Attachments    *[]model.Attachment
+}
+
+const (
+	maxAttachments      = 4
+	maxAttachmentAltLen = 300
+	maxAttachmentURLLen = 500
+)
+
+// normalizeAttachments validates post attachments. Local uploads must refer
+// to existing media owned by accountID; remote URLs must be http(s).
+func (r *Router) normalizeAttachments(accountID string, in []model.Attachment) ([]model.Attachment, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	if len(in) > maxAttachments {
+		return nil, fmt.Errorf("%w: a post can have at most %d attachments", ErrInvalidInput, maxAttachments)
+	}
+	out := make([]model.Attachment, 0, len(in))
+	seen := make(map[string]bool, len(in))
+	for _, att := range in {
+		rawURL := strings.TrimSpace(att.URL)
+		if rawURL == "" {
+			return nil, fmt.Errorf("%w: attachment URL is required", ErrInvalidInput)
+		}
+		if strings.HasPrefix(rawURL, "/media/") {
+			id := strings.TrimPrefix(rawURL, "/media/")
+			if id == "" || strings.ContainsAny(id, "/\\?#") {
+				return nil, fmt.Errorf("%w: invalid media URL %q", ErrInvalidInput, rawURL)
+			}
+			media, err := r.store.GetMedia(id)
+			if err != nil {
+				return nil, fmt.Errorf("%w: unknown media %q", ErrInvalidInput, rawURL)
+			}
+			if media.AccountID != accountID {
+				return nil, fmt.Errorf("%w: media does not belong to this account", ErrForbidden)
+			}
+			att.URL = media.URL()
+			att.MediaType = media.ContentType
+		} else {
+			if len(rawURL) > maxAttachmentURLLen {
+				return nil, fmt.Errorf("%w: attachment URL is too long", ErrInvalidInput)
+			}
+			u, err := url.ParseRequestURI(rawURL)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return nil, fmt.Errorf("%w: attachment URL must be an uploaded /media/ URL or http(s)", ErrInvalidInput)
+			}
+		}
+		if seen[rawURL] {
+			continue
+		}
+		seen[rawURL] = true
+		att.Description = strings.TrimSpace(att.Description)
+		if utf8.RuneCountInString(att.Description) > maxAttachmentAltLen {
+			return nil, fmt.Errorf("%w: attachment description is too long (max %d characters)", ErrInvalidInput, maxAttachmentAltLen)
+		}
+		if att.Width < 0 || att.Height < 0 {
+			att.Width, att.Height = 0, 0
+		}
+		out = append(out, att)
+	}
+	return out, nil
 }
 
 // InteractionResult is returned by Like, React and Repost.
@@ -124,6 +195,10 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 	if !in.Visibility.Valid() {
 		return nil, fmt.Errorf("%w: invalid visibility %q", ErrInvalidInput, in.Visibility)
 	}
+	attachments, err := r.normalizeAttachments(account.ID, in.Attachments)
+	if err != nil {
+		return nil, err
+	}
 
 	now := r.clock()
 	id := model.NewID("post")
@@ -134,7 +209,7 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 		ContentWarning: in.ContentWarning,
 		Visibility:     in.Visibility,
 		CreatedAt:      now,
-		Attachments:    in.Attachments,
+		Attachments:    attachments,
 		Tags:           in.Tags,
 		Mentions:       in.Mentions,
 		Source: model.Source{
@@ -171,7 +246,58 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 	return &PublishResult{Post: post, Deliveries: deliveries}, nil
 }
 
-// deliverPost attempts to publish a native post through the adapter for
+// EditPost updates an own native post and propagates the change to remote
+// KNOTIA and ActivityPub followers.
+func (r *Router) EditPost(ctx context.Context, accountID, postID string, in EditInput) (*PublishResult, error) {
+	account, err := r.account(accountID)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := r.store.GetPost(postID)
+	if err != nil {
+		return nil, mapStoreErr(err)
+	}
+	if existing.Deleted {
+		return nil, ErrNotFound
+	}
+	if !r.isLocalPost(existing) || existing.Author.LocalAccountID != account.ID {
+		return nil, ErrForbidden
+	}
+	contentWarning := existing.ContentWarning
+	if in.ContentWarning != nil {
+		contentWarning = strings.TrimSpace(*in.ContentWarning)
+	}
+	attachments := existing.Attachments
+	if in.Attachments != nil {
+		attachments, err = r.normalizeAttachments(account.ID, *in.Attachments)
+		if err != nil {
+			return nil, err
+		}
+	}
+	content := in.Content
+	if strings.TrimSpace(content) == "" && len(attachments) == 0 {
+		return nil, fmt.Errorf("%w: post content is empty", ErrInvalidInput)
+	}
+	now := r.clock()
+	updated := *existing
+	updated.Content = content
+	updated.ContentWarning = contentWarning
+	updated.Attachments = attachments
+	updated.Edited = true
+	updated.UpdatedAt = &now
+	if err := r.store.SavePost(&updated); err != nil {
+		return nil, mapStoreErr(err)
+	}
+	deliveries := make([]model.Delivery, 0)
+	if r.native != nil {
+		deliveries = append(deliveries, r.native.DeliverUpdate(ctx, account, updated)...)
+	}
+	if r.apub != nil {
+		deliveries = append(deliveries, r.apub.DeliverUpdate(ctx, account, updated)...)
+	}
+	return &PublishResult{Post: updated, Deliveries: deliveries}, nil
+}
+
 // protocol p. Capability and privacy refusals are recorded as refused.
 func (r *Router) deliverPost(ctx context.Context, accountID string, p model.Protocol, post model.Post) *model.Delivery {
 	now := r.clock()

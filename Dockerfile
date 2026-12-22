@@ -35,7 +35,8 @@ WORKDIR /data
 ENV KNOTIA_LISTEN_ADDR=0.0.0.0:8787 \
     KNOTIA_WEB_DIR=/app/web \
     KNOTIA_KNP_KEY_FILE=/data/knp-key.json \
-    KNOTIA_STATE_FILE=/data/state.json
+    KNOTIA_STATE_FILE=/data/state.json \
+    KNOTIA_MEDIA_DIR=/data/media
 
 EXPOSE 8787
 VOLUME ["/data"]

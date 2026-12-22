@@ -92,6 +92,24 @@ func (s *Service) inboxURL() string {
 	return s.instanceURL + "/knp/v1/inbox"
 }
 
+// wirePost returns a copy of post whose local media attachment URLs have been
+// rewritten to absolute URLs on this instance so remote instances can load
+// them.
+func (s *Service) wirePost(post model.Post) model.Post {
+	if len(post.Attachments) == 0 {
+		return post
+	}
+	cp := post
+	cp.Attachments = make([]model.Attachment, len(post.Attachments))
+	for i, att := range post.Attachments {
+		cp.Attachments[i] = att
+		if strings.HasPrefix(att.URL, "/") {
+			cp.Attachments[i].URL = s.instanceURL + att.URL
+		}
+	}
+	return cp
+}
+
 // ---- Outbound (interop.NativeFederation) ----
 
 // DeliverPost sends a Create activity to the remote followers of account and,
@@ -140,7 +158,7 @@ func (s *Service) DeliverPost(ctx context.Context, account *model.Account, post 
 			deliveries = append(deliveries, d)
 			continue
 		}
-		act, err := NewActivity(ActivityCreate, account.ID, post, to, now)
+		act, err := NewActivity(ActivityCreate, account.ID, s.wirePost(post), to, now)
 		if err != nil {
 			d.Status = model.DeliveryFailed
 			d.Reason = err.Error()
@@ -189,6 +207,54 @@ func (s *Service) DeliverDelete(ctx context.Context, account *model.Account, pos
 			continue
 		}
 		act, err := NewActivity(ActivityDelete, account.ID, ObjectRef{ID: post.ID}, to, now)
+		if err != nil {
+			d.Status = model.DeliveryFailed
+			d.Reason = err.Error()
+		} else if err := s.client.SendActivity(ctx, domain, act); err != nil {
+			d.Status = model.DeliveryFailed
+			d.Reason = err.Error()
+		} else {
+			d.Status = model.DeliveryDelivered
+			d.RemoteObjectID = act.ID
+		}
+		s.store.AddDelivery(d)
+		if d.Status == model.DeliveryFailed && act != nil {
+			s.scheduleRetry(&d, domain, act)
+		}
+		deliveries = append(deliveries, d)
+	}
+	return deliveries
+}
+
+// DeliverUpdate sends an Update activity with the edited post to remote
+// followers of its author.
+func (s *Service) DeliverUpdate(ctx context.Context, account *model.Account, post model.Post) []model.Delivery {
+	now := s.clock()
+	targets := make(map[string][]string)
+	for _, f := range s.store.ListFollowers(account.ID) {
+		if f.Follower.Protocol == model.ProtocolKnotia && f.Follower.LocalAccountID == "" && f.Follower.Instance != "" {
+			targets[f.Follower.Instance] = append(targets[f.Follower.Instance], f.Follower.ID)
+		}
+	}
+	deliveries := make([]model.Delivery, 0, len(targets))
+	for domain, to := range targets {
+		sort.Strings(to)
+		d := model.Delivery{
+			ID:         model.NewID("delivery"),
+			AccountID:  account.ID,
+			Protocol:   model.ProtocolKnotia,
+			Capability: "update",
+			Target:     domain,
+			CreatedAt:  now,
+		}
+		if !s.store.IsInstanceAllowed(domain) {
+			d.Status = model.DeliveryRefused
+			d.Reason = "instance is blocked by federation policy"
+			s.store.AddDelivery(d)
+			deliveries = append(deliveries, d)
+			continue
+		}
+		act, err := NewActivity(ActivityUpdate, account.ID, s.wirePost(post), to, now)
 		if err != nil {
 			d.Status = model.DeliveryFailed
 			d.Reason = err.Error()

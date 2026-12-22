@@ -13,6 +13,7 @@
 		type Account,
 		type AdminOverview,
 		type APITokenInfo,
+		type Attachment,
 		type AuditEntry,
 		type CapabilitySet,
 		type Delivery,
@@ -143,7 +144,21 @@
 	let composerText = $state('');
 	let composerVisibility = $state('public');
 	let composerDeliveries = $state<Delivery[]>([]);
+	let composerAttachments = $state<Attachment[]>([]);
+	let composerUploading = $state(false);
 	let composerEl: HTMLTextAreaElement | undefined = $state();
+
+	// Profile editing & inline post editing
+	let profileDisplayName = $state('');
+	let profileBio = $state('');
+	let profileAvatarUrl = $state('');
+	let profileSaving = $state(false);
+	let profileUploading = $state(false);
+	let profileNotice = $state('');
+	let editingPostId = $state<string | null>(null);
+	let editText = $state('');
+	let editCw = $state('');
+	let editBusy = $state(false);
 
 	let replyingTo = $state<string | null>(null);
 	let replyText = $state('');
@@ -684,10 +699,136 @@
 	async function afterLogin() {
 		loading = true;
 		try {
+			syncProfileForm();
 			await Promise.all([loadTimeline(), loadNotifications(), loadTrends()]);
 			connectStream();
 		} finally {
 			loading = false;
+		}
+	}
+
+	function syncProfileForm() {
+		profileDisplayName = me?.display_name ?? '';
+		profileBio = me?.bio ?? '';
+		profileAvatarUrl = me?.avatar_url ?? '';
+		profileNotice = '';
+	}
+
+	async function saveProfile() {
+		if (!me || profileSaving || profileUploading) return;
+		profileSaving = true;
+		error = '';
+		notice = '';
+		profileNotice = '';
+		try {
+			const updated = await api.updateProfile({
+				display_name: profileDisplayName.trim(),
+				bio: profileBio.trim(),
+				avatar_url: profileAvatarUrl
+			});
+			me = updated;
+			syncProfileForm();
+			profileNotice = 'プロフィールを更新しました';
+			await loadTimeline();
+			if (view === 'profile') await loadProfilePosts();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			profileSaving = false;
+		}
+	}
+
+	async function onAvatarFile(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file || profileUploading) return;
+		profileUploading = true;
+		error = '';
+		profileNotice = '';
+		try {
+			const res = await api.uploadMedia(file);
+			profileAvatarUrl = res.url;
+			profileNotice = '画像をアップロードしました。「プロフィールを保存」で反映されます。';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			profileUploading = false;
+		}
+	}
+
+	async function onComposerFiles(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const files = Array.from(input.files ?? []);
+		input.value = '';
+		if (files.length === 0 || composerUploading) return;
+		const remaining = 4 - composerAttachments.length;
+		if (remaining <= 0) {
+			error = '画像は1投稿につき4枚までです。';
+			return;
+		}
+		composerUploading = true;
+		error = '';
+		try {
+			for (const file of files.slice(0, remaining)) {
+				const res = await api.uploadMedia(file);
+				composerAttachments = [
+					...composerAttachments,
+					{ url: res.url, media_type: res.media.content_type, description: '' }
+				];
+			}
+			if (files.length > remaining) {
+				notice = '画像は1投稿につき4枚までです。超過分は追加されませんでした。';
+			}
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			composerUploading = false;
+		}
+	}
+
+	function removeComposerAttachment(url: string) {
+		composerAttachments = composerAttachments.filter((a) => a.url !== url);
+	}
+
+	function updateComposerAttachmentDescription(url: string, value: string) {
+		composerAttachments = composerAttachments.map((a) =>
+			a.url === url ? { ...a, description: value } : a
+		);
+	}
+
+	function startEditPost(post: PostView) {
+		editingPostId = post.id;
+		editText = post.content;
+		editCw = post.content_warning ?? '';
+		replyingTo = null;
+		emojiPickerFor = null;
+	}
+
+	async function saveEditPost(post: PostView) {
+		if (editBusy) return;
+		editBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.updatePost(post.id, {
+				content: editText.trim(),
+				content_warning: editCw.trim(),
+				attachments: post.attachments ?? []
+			});
+			const updated = res.post;
+			timeline = timeline.map((p) => (p.id === post.id ? updated : p));
+			profilePosts = profilePosts.map((p) => (p.id === post.id ? updated : p));
+			if (searchResults !== null) {
+				searchResults = searchResults.map((p) => (p.id === post.id ? updated : p));
+			}
+			editingPostId = null;
+			lastDeliveries = res.deliveries ?? [];
+			notice = '投稿を編集しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			editBusy = false;
 		}
 	}
 
@@ -741,7 +882,9 @@
 		profilePosts = [];
 		searchResults = null;
 		composerDeliveries = [];
+		composerAttachments = [];
 		lastDeliveries = [];
+		editingPostId = null;
 		replyingTo = null;
 		searchQuery = '';
 		filterProtocol = '';
@@ -837,6 +980,7 @@
 			} else if (target === 'settings') {
 				await Promise.all([loadTokens(), loadPasskeys()]);
 				me = await api.me();
+				syncProfileForm();
 			} else if (target === 'admin') {
 				await loadAdmin();
 			}
@@ -1031,8 +1175,9 @@
 	}
 
 	async function createPost() {
-		if (!me || !composerText.trim() || busy) return;
+		if (!me || busy || composerUploading) return;
 		const content = composerText.trim();
+		if (!content && composerAttachments.length === 0) return;
 		busy = true;
 		error = '';
 		notice = '';
@@ -1040,16 +1185,18 @@
 		try {
 			const res = await api.createPost({
 				content,
-				visibility: composerVisibility
+				visibility: composerVisibility,
+				attachments: composerAttachments.length > 0 ? composerAttachments : undefined
 			});
 			composerText = '';
+			composerAttachments = [];
 			composerDeliveries = res.deliveries ?? [];
 			lastDeliveries = composerDeliveries;
 			await loadTimeline();
 			await loadTrends();
 			await refreshMe();
 			if (view === 'profile') await loadProfilePosts();
-			if (composerVisibility === 'public' && nostrReady && linkedNostr) {
+			if (content && composerVisibility === 'public' && nostrReady && linkedNostr) {
 				try {
 					const msg = await mirrorToNostr(content);
 					if (msg) notice = msg;
@@ -1353,9 +1500,17 @@
 	<title>KNOTIA — One Platform. Every Protocol.</title>
 </svelte:head>
 
+{#snippet avatar(user: { display_name?: string; avatar_url?: string }, cls: string, proto?: string)}
+	{#if user.avatar_url}
+		<img class="avatar {cls} {proto ? 'proto-' + proto : ''}" src={user.avatar_url} alt="" loading="lazy" />
+	{:else}
+		<div class="avatar {cls} {proto ? 'proto-' + proto : ''}">{initial(user.display_name)}</div>
+	{/if}
+{/snippet}
+
 {#snippet postCard(post: PostView)}
 	<article class="post">
-		<div class="avatar proto-{post.source.protocol}">{initial(post.author.display_name)}</div>
+		{@render avatar(post.author, '', post.source.protocol)}
 		<div class="post-main">
 			<div class="post-head">
 				<div class="post-ident">
@@ -1372,18 +1527,46 @@
 			{#if post.in_reply_to}
 				<div class="reply-hint">返信</div>
 			{/if}
-			{#if post.content_warning}
-				<div class="cw">CW: {post.content_warning}</div>
-			{/if}
-			<p class="post-content">{post.content}</p>
-			{#if post.attachments && post.attachments.length > 0}
-				<div class="media-grid">
-					{#each post.attachments as att (att.url)}
-						<a href={att.url} target="_blank" rel="noreferrer" class="media-item">
-							<img src={att.url} alt={att.description ?? ''} loading="lazy" />
-						</a>
-					{/each}
+			{#if editingPostId === post.id}
+				<div class="edit-box">
+					<input class="cw-input" bind:value={editCw} placeholder="コンテンツ警告（任意）" maxlength="120" />
+					<textarea bind:value={editText} rows="3" placeholder="内容"></textarea>
+					{#if post.attachments && post.attachments.length > 0}
+						<div class="media-grid">
+							{#each post.attachments as att (att.url)}
+								<div class="media-item">
+									<img src={att.url} alt={att.description ?? ''} loading="lazy" />
+								</div>
+							{/each}
+						</div>
+					{/if}
+					<div class="composer-row">
+						<div class="spacer"></div>
+						<button class="ghost sm" onclick={() => (editingPostId = null)} disabled={editBusy}>キャンセル</button>
+						<button
+							class="primary sm"
+							onclick={() => saveEditPost(post)}
+							disabled={editBusy || (!editText.trim() && !(post.attachments && post.attachments.length > 0))}>
+							{editBusy ? '保存中…' : '保存'}
+						</button>
+					</div>
 				</div>
+			{:else}
+				{#if post.content_warning}
+					<div class="cw">CW: {post.content_warning}</div>
+				{/if}
+				{#if post.content}
+					<p class="post-content">{post.content}</p>
+				{/if}
+				{#if post.attachments && post.attachments.length > 0}
+					<div class="media-grid">
+						{#each post.attachments as att (att.url)}
+							<a href={att.url} target="_blank" rel="noreferrer" class="media-item">
+								<img src={att.url} alt={att.description ?? ''} loading="lazy" />
+							</a>
+						{/each}
+					</div>
+				{/if}
 			{/if}
 			{#if post.tags && post.tags.length > 0}
 				<div class="tags">
@@ -1396,6 +1579,9 @@
 				<span class="vis-badge">{post.visibility}</span>
 				{#if post.source.source_instance}
 					<span>via {post.source.source_instance}</span>
+				{/if}
+				{#if post.edited}
+					<span class="edited-tag">編集済み</span>
 				{/if}
 			</div>
 			<div class="post-actions">
@@ -1423,6 +1609,9 @@
 				</button>
 				<span class="spacer"></span>
 				{#if post.author.local_account_id === me?.id}
+					<button class="icon-btn" onclick={() => startEditPost(post)} title="編集" aria-label="編集">
+						<Icon name="pen" size={16} />
+					</button>
 					<button class="icon-btn danger" onclick={() => removePost(post.id)} title="削除" aria-label="削除">
 						<Icon name="trash" size={17} />
 					</button>
@@ -1578,7 +1767,7 @@
 				<span>{theme === 'dark' ? 'ライトテーマ' : 'ダークテーマ'}</span>
 			</button>
 			<div class="nav-account">
-				<div class="avatar sm">{initial(me.display_name)}</div>
+				{@render avatar(me, 'sm')}
 				<div class="nav-account-text">
 					<strong>{me.display_name}</strong>
 					<span>{me.handle}</span>
@@ -1618,7 +1807,7 @@
 			{#if view === 'home'}
 				<section class="composer-card">
 					<div class="composer-top">
-						<div class="avatar sm">{initial(me.display_name)}</div>
+						{@render avatar(me, 'sm')}
 						<textarea
 							bind:this={composerEl}
 							bind:value={composerText}
@@ -1626,6 +1815,32 @@
 							placeholder="いまどうしてる？">
 						</textarea>
 					</div>
+					{#if composerAttachments.length > 0 || composerUploading}
+						<div class="composer-media">
+							{#each composerAttachments as att (att.url)}
+								<div class="media-preview">
+									<img src={att.url} alt={att.description ?? ''} />
+									<input
+										value={att.description ?? ''}
+										placeholder="画像の説明（任意）"
+										maxlength="300"
+										oninput={(e) =>
+											updateComposerAttachmentDescription(
+												att.url,
+												(e.currentTarget as HTMLInputElement).value
+											)} />
+									<button
+										class="ghost sm"
+										onclick={() => removeComposerAttachment(att.url)}
+										aria-label="画像を削除"
+										title="画像を削除">
+										×
+									</button>
+								</div>
+							{/each}
+							{#if composerUploading}<span class="muted small">アップロード中…</span>{/if}
+						</div>
+					{/if}
 					<div class="composer-actions">
 						<div class="chips">
 							{#each FILTERS as f}
@@ -1637,6 +1852,15 @@
 							{/each}
 						</div>
 						<div class="spacer"></div>
+						<label class="ghost sm media-add" title="画像を追加">
+							<input
+								type="file"
+								accept="image/png,image/jpeg,image/gif,image/webp"
+								multiple
+								onchange={onComposerFiles}
+								disabled={composerUploading || composerAttachments.length >= 4} />
+							画像
+						</label>
 						<label class="vis">
 							公開範囲
 							<select bind:value={composerVisibility}>
@@ -1645,7 +1869,12 @@
 								{/each}
 							</select>
 						</label>
-						<button class="primary sm" onclick={createPost} disabled={busy || !composerText.trim()}>投稿</button>
+						<button
+							class="primary sm"
+							onclick={createPost}
+							disabled={busy || composerUploading || (!composerText.trim() && composerAttachments.length === 0)}>
+							投稿
+						</button>
 					</div>
 					{#if composerDeliveries.length > 0}
 						<div class="deliveries">
@@ -1688,7 +1917,7 @@
 					</div>
 					{#each visibleNotifications as n (n.id)}
 						<div class="notif-row {n.read ? '' : 'unread'}">
-							<div class="avatar sm proto-{n.actor.protocol}">{initial(n.actor.display_name)}</div>
+							{@render avatar(n.actor, 'sm', n.actor.protocol)}
 							<div class="notif-body">
 								<div>
 									<strong>{n.actor.display_name || n.actor.handle || n.actor.id}</strong>
@@ -1726,7 +1955,7 @@
 								<h2>アカウント</h2>
 								{#each searchAccounts as acc (acc.id)}
 									<div class="admin-row">
-										<div class="avatar sm">{initial(acc.display_name)}</div>
+										{@render avatar(acc, 'sm')}
 										<div class="admin-row-main">
 											<div><strong>{acc.display_name}</strong> <span class="muted small">{acc.handle}</span></div>
 											<div class="muted small">投稿 {acc.stats?.posts ?? 0} · フォロワー {acc.stats?.followers ?? 0}</div>
@@ -1749,11 +1978,12 @@
 				<section class="profile-hero">
 					<div class="profile-cover"></div>
 					<div class="profile-hero-body">
-						<div class="avatar xl">{initial(me.display_name)}</div>
+						{@render avatar(me, 'xl')}
 						<div class="profile-hero-name">
 							<h2>{me.display_name}</h2>
 							<span>{me.handle}</span>
 						</div>
+						<button class="ghost sm" onclick={() => switchView('settings')}>プロフィールを編集</button>
 						{#if me.bio}<p class="bio">{me.bio}</p>{/if}
 						<div class="profile-stats">
 							<div><strong>{me.stats?.posts ?? 0}</strong><span>投稿</span></div>
@@ -1777,17 +2007,37 @@
 			{:else if view === 'settings'}
 				<section class="list-page settings-page">
 					<div class="settings-card">
-						<h2>アカウント</h2>
-						<dl class="kv">
-							<dt>表示名</dt>
-							<dd>{me.display_name}</dd>
-							<dt>ハンドル</dt>
-							<dd>{me.handle}</dd>
-							<dt>ロール</dt>
-							<dd>{me.role === 'admin' ? '管理者（admin）' : 'ユーザー'}</dd>
-							<dt>プロフィール</dt>
-							<dd>{me.bio || '—'}</dd>
-						</dl>
+						<h2>プロフィール</h2>
+						{#if profileNotice}<div class="banner info" style="margin-bottom: 10px">{profileNotice}</div>{/if}
+						<div class="profile-edit-avatar">
+							{@render avatar({ display_name: profileDisplayName || me.display_name, avatar_url: profileAvatarUrl }, 'lg')}
+							<label class="ghost sm media-add">
+								<input
+									type="file"
+									accept="image/png,image/jpeg,image/gif,image/webp"
+									onchange={onAvatarFile}
+									disabled={profileUploading} />
+								{profileUploading ? 'アップロード中…' : '画像をアップロード'}
+							</label>
+							{#if profileAvatarUrl}
+								<button class="ghost sm" onclick={() => (profileAvatarUrl = '')} disabled={profileUploading}>削除</button>
+							{/if}
+						</div>
+						<label class="field">
+							表示名
+							<input bind:value={profileDisplayName} maxlength="80" placeholder={me.username} />
+						</label>
+						<label class="field">
+							自己紹介
+							<textarea bind:value={profileBio} rows="3" maxlength="500" placeholder="自己紹介（500文字まで）"></textarea>
+						</label>
+						<div class="composer-row">
+							<span class="muted small">{me.handle} · {me.role === 'admin' ? '管理者' : 'ユーザー'}</span>
+							<div class="spacer"></div>
+							<button class="primary sm" onclick={saveProfile} disabled={profileSaving || profileUploading}>
+								{profileSaving ? '保存中…' : 'プロフィールを保存'}
+							</button>
+						</div>
 					</div>
 
 					<div class="settings-card">
@@ -2064,7 +2314,7 @@
 							<h2>ユーザー（{adminUsers.length}）</h2>
 							{#each adminUsers as u (u.id)}
 								<div class="admin-row">
-									<div class="avatar sm">{initial(u.display_name)}</div>
+									{@render avatar(u, 'sm')}
 									<div class="admin-row-main">
 										<div><strong>{u.display_name}</strong> <span class="muted small">{u.handle}</span></div>
 										<div class="muted small">
@@ -2215,7 +2465,7 @@
 			<section class="card profile-mini">
 				<div class="profile-cover small"></div>
 				<div class="profile-mini-body">
-					<div class="avatar lg">{initial(me.display_name)}</div>
+					{@render avatar(me, 'lg')}
 					<strong>{me.display_name}</strong>
 					<span class="muted small">{me.handle}</span>
 					<div class="profile-stats compact">
@@ -2239,7 +2489,7 @@
 				</div>
 				{#each displayedNotifications as n (n.id)}
 					<div class="notif-mini {n.read ? '' : 'unread'}">
-						<div class="avatar xs proto-{n.actor.protocol}">{initial(n.actor.display_name)}</div>
+						{@render avatar(n.actor, 'xs', n.actor.protocol)}
 						<div class="notif-body">
 							<div class="small">
 								<strong>{n.actor.display_name || n.actor.handle || n.actor.id}</strong>

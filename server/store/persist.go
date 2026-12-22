@@ -24,6 +24,7 @@ type snapshot struct {
 	Reports       []model.Report            `json:"reports,omitempty"`
 	Audit         []model.AuditEntry        `json:"audit,omitempty"`
 	Passkeys      []model.Passkey           `json:"passkeys,omitempty"`
+	Media         []model.Media             `json:"media,omitempty"`
 	Passwords     map[string]string         `json:"passwords,omitempty"`
 	Sessions      map[string]model.Session  `json:"sessions,omitempty"`
 	Tokens        map[string]model.APIToken `json:"tokens,omitempty"`
@@ -82,6 +83,9 @@ func (m *Memory) SaveToFile(path string) error {
 				snap.Passkeys = append(snap.Passkeys, *p)
 			}
 		}
+	}
+	for _, media := range m.media {
+		snap.Media = append(snap.Media, *media)
 	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
 	for k, v := range m.passwords {
@@ -207,6 +211,11 @@ func (m *Memory) LoadFromFile(path string) error {
 		cp := p
 		cp.Credential = append([]byte(nil), p.Credential...)
 		m.passkeys[p.AccountID] = append(m.passkeys[p.AccountID], &cp)
+	}
+	m.media = make(map[string]*model.Media, len(snap.Media))
+	for i := range snap.Media {
+		media := snap.Media[i]
+		m.media[media.ID] = &media
 	}
 
 	m.passwords = make(map[string]string, len(snap.Passwords))

@@ -43,6 +43,7 @@ export interface Post {
 	visibility: string;
 	created_at: string;
 	updated_at?: string;
+	edited?: boolean;
 	in_reply_to?: string;
 	quoted_post_id?: string;
 	attachments?: Attachment[];
@@ -240,6 +241,40 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	return (await res.json()) as T;
 }
 
+export interface MediaInfo {
+	id: string;
+	account_id: string;
+	filename?: string;
+	content_type: string;
+	size: number;
+	created_at: string;
+}
+
+async function uploadMediaFile(file: File): Promise<{ media: MediaInfo; url: string }> {
+	const form = new FormData();
+	form.append('file', file);
+	const res = await fetch(`${API_BASE}/api/v1/media`, {
+		method: 'POST',
+		body: form,
+		credentials: 'include'
+	});
+	if (!res.ok) {
+		let message = `HTTP ${res.status}`;
+		let code = 'error';
+		try {
+			const body = await res.json();
+			if (body?.error) {
+				message = body.error.message ?? message;
+				code = body.error.code ?? code;
+			}
+		} catch {
+			// ignore non-JSON error bodies
+		}
+		throw new ApiError(message, code, res.status);
+	}
+	return (await res.json()) as { media: MediaInfo; url: string };
+}
+
 export const api = {
 	// ---- Auth ----
 	register: (body: { username: string; password: string; display_name?: string }) =>
@@ -294,6 +329,14 @@ export const api = {
 		),
 	trends: (limit = 10) =>
 		request<{ tags: TrendTag[]; count: number }>(`/api/v1/trends?limit=${limit}`),
+	updateProfile: (body: { display_name?: string; bio?: string; avatar_url?: string }) =>
+		request<Account>('/api/v1/accounts/me', {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		}),
+	uploadMedia: uploadMediaFile,
+	deleteMedia: (id: string) =>
+		request<void>(`/api/v1/media/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 	linkIdentity: (
 		accountId: string,
 		input: {
@@ -366,11 +409,19 @@ export const api = {
 		);
 	},
 	capabilities: () => request<{ capabilities: CapabilitySet[] }>('/api/v1/capabilities'),
-	createPost: (body: { content: string; visibility: string }) =>
+	createPost: (body: { content: string; visibility: string; attachments?: Attachment[] }) =>
 		request<{ post: PostView; deliveries: Delivery[] }>('/api/v1/posts', {
 			method: 'POST',
 			body: JSON.stringify(body)
 		}),
+	updatePost: (
+		postId: string,
+		body: { content: string; content_warning?: string; attachments?: Attachment[] }
+	) =>
+		request<{ post: PostView; deliveries: Delivery[] }>(
+			`/api/v1/posts/${encodeURIComponent(postId)}`,
+			{ method: 'PATCH', body: JSON.stringify(body) }
+		),
 	reply: (postId: string, body: { content: string; visibility: string }) =>
 		request<{ post: PostView; deliveries: Delivery[] }>(
 			`/api/v1/posts/${encodeURIComponent(postId)}/reply`,

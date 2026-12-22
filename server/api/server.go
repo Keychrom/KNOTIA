@@ -64,6 +64,12 @@ type Server struct {
 	passkeys        *passkeyService
 	loginLimiter    *rateLimiter
 	registerLimiter *rateLimiter
+	mediaDir        string
+}
+
+// SetMediaDir sets the directory where uploaded media files are stored.
+func (s *Server) SetMediaDir(dir string) {
+	s.mediaDir = dir
 }
 
 // SetNostrPublisher enables client-signed Nostr event broadcasting via
@@ -156,10 +162,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/accounts/{id}/posts", s.handleAccountPosts)
 	mux.HandleFunc("GET /api/v1/accounts/{id}/identities", s.handleListIdentities)
 	mux.HandleFunc("POST /api/v1/accounts/{id}/identities", s.handleLinkIdentity)
+	mux.HandleFunc("PATCH /api/v1/accounts/me", s.handleUpdateProfile)
+	mux.HandleFunc("POST /api/v1/media", s.handleUploadMedia)
+	mux.HandleFunc("DELETE /api/v1/media/{id}", s.handleDeleteMedia)
+	mux.HandleFunc("GET /media/{id}", s.handleGetMedia)
 
 	mux.HandleFunc("GET /api/v1/timeline", s.handleTimeline)
 	mux.HandleFunc("POST /api/v1/posts", s.handleCreatePost)
 	mux.HandleFunc("GET /api/v1/posts/{id}", s.handleGetPost)
+	mux.HandleFunc("PATCH /api/v1/posts/{id}", s.handleEditPost)
 	mux.HandleFunc("DELETE /api/v1/posts/{id}", s.handleDeletePost)
 	mux.HandleFunc("POST /api/v1/posts/{id}/reply", s.handleReply)
 	mux.HandleFunc("POST /api/v1/posts/{id}/like", s.handleLike)

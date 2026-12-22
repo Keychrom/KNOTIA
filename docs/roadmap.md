@@ -102,6 +102,16 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [ ] Advanced abuse protection (spam heuristics, captcha, IP reputation)
 - [ ] Real-world verification against live Mastodon/Misskey, Nostr relays and NIP-46 bunker
 
+## v0.7 — Profiles, media & post editing (current)
+
+- [x] Profile editing: `PATCH /api/v1/accounts/me` (display name, bio, avatar URL), author snapshots on existing posts refreshed, ActivityPub actor `icon` updated
+- [x] Local media uploads: `POST /api/v1/media` (JPEG/PNG/GIF/WebP, 8 MiB limit, content sniffing), `GET /media/{id}` with immutable caching and `nosniff`, `DELETE /api/v1/media/{id}` for the owner; files stored under `KNOTIA_MEDIA_DIR`
+- [x] Post attachments: validated uploads tied to the owning account (up to 4 per post, alt text), absolute URLs on ActivityPub Notes and KNP objects
+- [x] Post editing: `PATCH /api/v1/posts/{id}` for own native posts (content, CW, attachments, `edited` / `updated_at`) with Update delivery over KNP and ActivityPub
+- [x] Web UI: profile editing form with avatar upload/image previews in the composer, inline post editing with "編集済み" marker
+- [ ] Media storage backends (S3-compatible), video/audio uploads, image dimension probing
+- [ ] Post edit history and edit-window policy
+
 ## Later
 
 - [ ] Account migration

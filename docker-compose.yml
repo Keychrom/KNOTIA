@@ -15,8 +15,10 @@ services:
       KNOTIA_WEB_DIR: /app/web
       KNOTIA_KNP_KEY_FILE: /data/knp-key.json
       KNOTIA_STATE_FILE: /data/state.json
+      KNOTIA_MEDIA_DIR: /data/media
     volumes:
-      # Persists the KNP instance key and state snapshot (accounts, posts, sessions).
+      # Persists the KNP instance key, state snapshot (accounts, posts, sessions)
+      # and uploaded media files.
       - knotia-data:/data
     healthcheck:
       test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:8787/healthz"]

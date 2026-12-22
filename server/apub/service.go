@@ -120,6 +120,15 @@ func (s *Service) EnsureActorKey(accountID string) (model.ActorKey, error) {
 	return key, nil
 }
 
+// absoluteURL resolves an instance-relative URL (such as /media/{id}) against
+// the public instance URL. Absolute URLs are returned unchanged.
+func (s *Service) absoluteURL(raw string) string {
+	if strings.HasPrefix(raw, "/") {
+		return s.instanceURL + raw
+	}
+	return raw
+}
+
 // ActorDocument builds the ActivityPub actor document for a local account.
 func (s *Service) ActorDocument(a *model.Account) (*Actor, error) {
 	key, err := s.EnsureActorKey(a.ID)
@@ -146,7 +155,7 @@ func (s *Service) ActorDocument(a *model.Account) (*Actor, error) {
 		},
 	}
 	if a.AvatarURL != "" {
-		doc.Icon = &Image{Type: "Image", URL: a.AvatarURL}
+		doc.Icon = &Image{Type: "Image", URL: s.absoluteURL(a.AvatarURL)}
 	}
 	return doc, nil
 }
@@ -524,7 +533,7 @@ func (s *Service) noteForPost(account *model.Account, post model.Post) (Note, []
 			continue
 		}
 		note.Attachment = append(note.Attachment, NoteAttachment{
-			Type: "Document", URL: MediaURL(att.URL), MediaType: att.MediaType,
+			Type: "Document", URL: MediaURL(s.absoluteURL(att.URL)), MediaType: att.MediaType,
 			Name: att.Description, Width: att.Width, Height: att.Height,
 		})
 	}
@@ -578,6 +587,73 @@ func (s *Service) DeliverPost(ctx context.Context, account *model.Account, post 
 		d := model.Delivery{
 			ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
 			Capability: "create", Target: HostFromURL(f.Follower.ID), CreatedAt: now,
+		}
+		if !s.store.IsInstanceAllowed(HostFromURL(f.Follower.ID)) {
+			d.Status = model.DeliveryRefused
+			d.Reason = "instance is blocked by federation policy"
+			s.store.AddDelivery(d)
+			deliveries = append(deliveries, d)
+			continue
+		}
+		remote, err := s.fetchActor(ctx, f.Follower.ID)
+		inbox := preferredInbox(remote)
+		if err != nil || inbox == "" {
+			d.Status = model.DeliveryFailed
+			if err != nil {
+				d.Reason = err.Error()
+			} else {
+				d.Reason = "remote actor has no inbox"
+			}
+		} else if seenInbox[inbox] {
+			d.Status = model.DeliveryDelivered
+			d.RemoteObjectID = activity.ID
+			d.Reason = "shared inbox (deduplicated)"
+		} else if err := s.deliverActivity(ctx, account, inbox, activity); err != nil {
+			d.Status = model.DeliveryFailed
+			d.Reason = err.Error()
+		} else {
+			seenInbox[inbox] = true
+			d.Status = model.DeliveryDelivered
+			d.RemoteObjectID = activity.ID
+		}
+		s.store.AddDelivery(d)
+		deliveries = append(deliveries, d)
+	}
+	return deliveries
+}
+
+// DeliverUpdate sends an Update activity with the edited Note to remote
+// ActivityPub followers.
+func (s *Service) DeliverUpdate(ctx context.Context, account *model.Account, post model.Post) []model.Delivery {
+	now := s.clock()
+	if post.Visibility != model.VisibilityPublic && post.Visibility != model.VisibilityUnlisted && post.Visibility != model.VisibilityFollowers {
+		d := model.Delivery{
+			ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
+			Capability: "update", Target: "ActivityPub", Status: model.DeliveryRefused,
+			Reason:    fmt.Sprintf("ActivityPub federation does not forward %q visibility", post.Visibility),
+			CreatedAt: now,
+		}
+		s.store.AddDelivery(d)
+		return []model.Delivery{d}
+	}
+	followers := s.remoteFollowers(account.ID)
+	if len(followers) == 0 {
+		return nil
+	}
+	activity := s.createActivityForPost(account, post)
+	activity.Type = "Update"
+	activity.ID = s.instanceURL + "/ap/activities/update/" + post.ID
+	updated := post.CreatedAt
+	if post.UpdatedAt != nil {
+		updated = *post.UpdatedAt
+	}
+	activity.Published = &updated
+	deliveries := make([]model.Delivery, 0, len(followers))
+	seenInbox := make(map[string]bool)
+	for _, f := range followers {
+		d := model.Delivery{
+			ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
+			Capability: "update", Target: HostFromURL(f.Follower.ID), CreatedAt: now,
 		}
 		if !s.store.IsInstanceAllowed(HostFromURL(f.Follower.ID)) {
 			d.Status = model.DeliveryRefused

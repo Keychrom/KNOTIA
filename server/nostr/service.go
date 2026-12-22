@@ -6,11 +6,13 @@ package nostr
 import (
 	"context"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	nostradapter "github.com/knotia-project/knotia/adapters/nostr"
+	serveradapter "github.com/knotia-project/knotia/server/adapter"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/model"
 	"github.com/knotia-project/knotia/server/store"
@@ -20,11 +22,15 @@ const (
 	defaultSyncInterval = 60 * time.Second
 	initialLookback     = 24 * time.Hour
 	maxNotesPerSync     = 50
+	maxGlobalNotes      = 50
 	maxEngagementPosts  = 30
+	syncTimeout         = 60 * time.Second
 )
 
-// Service periodically pulls followed Nostr authors' notes and engagement
-// into the local store.
+// Service periodically pulls public Nostr notes from the configured relays
+// into the local store: a global stream independent of linked identities,
+// plus followed authors' notes and engagement for accounts with a verified
+// linked Nostr identity.
 type Service struct {
 	store    *store.Memory
 	adapter  *nostradapter.Adapter
@@ -33,8 +39,9 @@ type Service struct {
 	logger   *slog.Logger
 	interval time.Duration
 
-	mu    sync.Mutex
-	since map[string]time.Time
+	mu          sync.Mutex
+	since       map[string]time.Time
+	globalSince time.Time
 }
 
 // NewService creates a Nostr sync service.
@@ -63,8 +70,10 @@ func (s *Service) SetInterval(d time.Duration) {
 	}
 }
 
-// Run syncs all accounts on a ticker until ctx is cancelled.
+// Run syncs the global public stream and all linked accounts immediately and
+// then on a ticker until ctx is cancelled.
 func (s *Service) Run(ctx context.Context) {
+	s.syncWithTimeout(ctx)
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 	for {
@@ -72,18 +81,82 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.SyncAll(ctx)
+			s.syncWithTimeout(ctx)
 		}
 	}
 }
 
-// SyncAll syncs every account that has a verified linked Nostr identity.
+func (s *Service) syncWithTimeout(ctx context.Context) {
+	syncCtx, cancel := context.WithTimeout(ctx, syncTimeout)
+	defer cancel()
+	s.SyncAll(syncCtx)
+}
+
+// SyncAll syncs the global recent public notes and every account that has a
+// verified linked Nostr identity.
 func (s *Service) SyncAll(ctx context.Context) {
+	if n, err := s.SyncGlobal(ctx); err != nil {
+		s.logger.Debug("nostr global sync failed", "err", err)
+	} else if n > 0 {
+		s.logger.Info("nostr global sync ingested notes", "count", n)
+	}
 	for _, acc := range s.store.ListAccounts() {
 		if _, _, err := s.SyncAccount(ctx, acc.ID); err != nil {
 			s.logger.Debug("nostr sync failed", "account", acc.ID, "err", err)
 		}
 	}
+}
+
+// SyncGlobal pulls recent public kind 1 notes from the configured relay pool
+// without requiring any linked Nostr identity. It keeps a separate cursor so
+// it works alongside per-account followed-author sync.
+func (s *Service) SyncGlobal(ctx context.Context) (int, error) {
+	if len(s.adapter.Relays()) == 0 {
+		return 0, nil
+	}
+	now := s.clock()
+	s.mu.Lock()
+	since := s.globalSince
+	s.mu.Unlock()
+	if since.IsZero() {
+		since = now.Add(-initialLookback)
+	}
+	notes, err := s.adapter.FetchRecentNotes(ctx, since, maxGlobalNotes)
+	if err != nil {
+		return 0, err
+	}
+	sort.SliceStable(notes, func(i, j int) bool { return notes[i].CreatedAt.After(notes[j].CreatedAt) })
+	if len(notes) > maxGlobalNotes {
+		notes = notes[:maxGlobalNotes]
+	}
+	ingested := s.ingestNotes(notes, now)
+	s.mu.Lock()
+	s.globalSince = now
+	s.mu.Unlock()
+	return ingested, nil
+}
+
+func (s *Service) ingestNotes(notes []*serveradapter.RemotePost, now time.Time) int {
+	ingested := 0
+	for _, rp := range notes {
+		post := s.mapper.PostFromRemote(rp)
+		if _, err := s.store.GetPost(post.ID); err == nil {
+			continue
+		}
+		if err := s.store.CreatePost(&post); err != nil {
+			continue
+		}
+		ingested++
+		if post.InReplyTo != "" {
+			if parent, err := s.store.GetPost(post.InReplyTo); err == nil && parent.Author.LocalAccountID != "" {
+				s.store.AddNotification(&model.Notification{
+					ID: model.NewID("notif"), AccountID: parent.Author.LocalAccountID, Type: model.NotificationReply,
+					PostID: post.ID, Actor: post.Author, Summary: "replied to your post", CreatedAt: now,
+				})
+			}
+		}
+	}
+	return ingested
 }
 
 // SyncAccount pulls notes from the authors in the account's Nostr contact
@@ -137,24 +210,7 @@ func (s *Service) SyncAccount(ctx context.Context, accountID string) (ingested, 
 	if err != nil {
 		return 0, 0, err
 	}
-	for _, rp := range notes {
-		post := s.mapper.PostFromRemote(rp)
-		if _, err := s.store.GetPost(post.ID); err == nil {
-			continue
-		}
-		if err := s.store.CreatePost(&post); err != nil {
-			continue
-		}
-		ingested++
-		if post.InReplyTo != "" {
-			if parent, err := s.store.GetPost(post.InReplyTo); err == nil && parent.Author.LocalAccountID != "" {
-				s.store.AddNotification(&model.Notification{
-					ID: model.NewID("notif"), AccountID: parent.Author.LocalAccountID, Type: model.NotificationReply,
-					PostID: post.ID, Actor: post.Author, Summary: "replied to your post", CreatedAt: now,
-				})
-			}
-		}
-	}
+	ingested = s.ingestNotes(notes, now)
 
 	for _, post := range s.store.ListTimeline(maxEngagementPosts, model.ProtocolNostr) {
 		noteID := post.Source.SourceObjectID

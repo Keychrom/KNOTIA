@@ -1,0 +1,32 @@
+{
+  "version": "0.8.11",
+  "released_at": "2026-12-23T18:00:00+09:00",
+  "title": "大幅アップデート: Nostr と AT Protocol の受信・連合タイムライン取り込み",
+  "summary": "Nostr の公開ノートと AT Protocol（Bluesky）の公開投稿を、Identity リンクなしでも受信できるようにしました。Nostr は設定済みリレーから公開 kind 1 ノートを定期取り込みし、AT Protocol は Jetstream（公開ファイアホースまたは管理画面で追加した ws/wss リレー）から公開投稿をリアルタイム受信します。",
+  "sections": [
+    {
+      "title": "追加",
+      "items": [
+        "Nostr グローバル取り込み: 設定済みの WebSocket リレーから最近の公開 kind 1 ノートを取得し、Verified な Nostr Identity リンクがないインスタンスでも連合タイムラインに表示します。起動直後と 60 秒ごとに実行します。",
+        "Nostr 取り込み時に暗号化 JSON や Base64 形式の明らかなスパム（kind 1 として流れる暗号化ペイロード等）を除外するようにしました。",
+        "AT Protocol Jetstream 取り込み: 公開 Jetstream エンドポイント（既定: wss://jetstream2.us-east.bsky.network/subscribe）または管理画面で追加した ws:// / wss:// リレーに接続し、app.bsky.feed.post の create/update レコードを KNOTIA の投稿として取り込みます。",
+        "AT Protocol 取り込みでは facets（ハッシュタグ・メンション）、返信先、引用ポスト、作成日時、CID をマッピングし、AppView から著者プロフィールを取得してキャッシュします。",
+        "AT Protocol の投稿削除/更新のうち update レコードはキャッシュ済み投稿を更新し、新しい投稿は連合タイムラインに表示します。",
+        "AT Protocol のリモート投稿キャッシュは最新 500 件に制限し、公開ファイアホースを長時間受信しても状態スナップショットが無限に増えないようにしました（ローカル投稿は削除しません）。",
+        "管理画面のリレー設定で AT Protocol の ws:// / wss:// URL を Jetstream 受信用リレーとして登録できるようにしました（http:// / https:// は従来どおり AppView 読み取り用）。",
+        "環境変数 KNOTIA_ATPROTO_JETSTREAM で、ws/wss リレー未登録時に使う既定の Jetstream エンドポイントを変更できます。"
+      ]
+    },
+    {
+      "title": "変更",
+      "items": [
+        "Nostr 同期サービスは起動直後から同期を実行し、タイムアウト付きで実行するようにしました（リンク済み Identity がある場合は従来のコンタクトリスト・フォロー著者・リアクション・リポスト同期も継続）。",
+        "Nostr のリレークエリはリレーごとに並列実行し、7秒のタイムアウトを設けました。1つのリレーが遅延・停止していても他のリレーから取り込めるようにし、プロフィールメタデータ（kind 0）は複数著者をまとめて取得してキャッシュします。",
+        "AT Protocol リレー URL のバリデーションが ws:// / wss:// を受け入れるように拡張されました。",
+        "管理画面のリレー説明・選択肢を「AT Protocol（AppView / Jetstream URL）」に更新しました。",
+        "AT Protocol 取り込みのユニットテストと Jetstream クエリ・プロフィールキャッシュ・重複排除の検証を追加しました。",
+        "バージョンを 0.8.11 に更新しました。"
+      ]
+    }
+  ]
+}

@@ -44,8 +44,11 @@ func validateRelayURL(protocol model.Protocol, raw string) (string, error) {
 		}
 		return raw, nil
 	case model.ProtocolATProto:
-		if u.Scheme != "http" && u.Scheme != "https" {
-			return "", newInvalidInput("AT Protocol relay/AppView URL must use http:// or https://")
+		if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "ws" && u.Scheme != "wss" {
+			return "", newInvalidInput("AT Protocol URL must use http://, https://, ws:// or wss://")
+		}
+		if u.Scheme == "ws" || u.Scheme == "wss" {
+			return raw, nil
 		}
 		return strings.TrimRight(raw, "/"), nil
 	default:

@@ -191,3 +191,51 @@ func TestSyncAccountIngestsFollowedNotesAndEngagement(t *testing.T) {
 		t.Errorf("second sync ingested=%d reactions=%d, want 0/0", ingested2, reactions2)
 	}
 }
+
+func TestSyncGlobalIngestsNotesWithoutLinkedIdentity(t *testing.T) {
+	relay := newTestRelay(t)
+	now := time.Now()
+
+	authorSK := gonostr.GeneratePrivateKey()
+	authorPK, _ := gonostr.GetPublicKey(authorSK)
+	note := signedEvent(t, authorSK, 1, gonostr.Tags{{"t", "knotia"}}, "Public note from the nostr firehose")
+	// Relays sometimes carry encrypted payloads as kind 1; global sync skips them.
+	spam := signedEvent(t, authorSK, 1, nil, `{"iv":"aL3cnqkv6nw94dSZxcXN9Q==","ct":"x"}`)
+	relay.add(note, spam)
+
+	// No accounts and no linked identities: global sync must still ingest.
+	st := store.NewMemory()
+	clock := func() time.Time { return now }
+	adapter := nostradapter.NewWithOptions([]string{relay.wsURL()}, relay.server.Client(), clock)
+	mapper := interop.NewObjectMapper(clock)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	svc := nostrsync.NewService(st, adapter, mapper, clock, logger)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ingested, err := svc.SyncGlobal(ctx)
+	if err != nil {
+		t.Fatalf("SyncGlobal: %v", err)
+	}
+	if ingested != 1 {
+		t.Fatalf("global ingested = %d, want 1", ingested)
+	}
+	post, err := st.GetPost(interop.CanonicalRemoteID(model.ProtocolNostr, note.ID))
+	if err != nil {
+		t.Fatalf("global note missing: %v", err)
+	}
+	if post.Content != "Public note from the nostr firehose" || post.Author.ID != authorPK || post.Source.Protocol != model.ProtocolNostr {
+		t.Errorf("global post = %+v author=%+v", post, post.Author)
+	}
+	if len(st.ListTimeline(0, model.ProtocolNostr)) != 1 {
+		t.Errorf("nostr timeline count = %d, want 1", len(st.ListTimeline(0, model.ProtocolNostr)))
+	}
+	// A second global sync is idempotent.
+	ingested2, err := svc.SyncGlobal(ctx)
+	if err != nil {
+		t.Fatalf("second SyncGlobal: %v", err)
+	}
+	if ingested2 != 0 {
+		t.Errorf("second global sync ingested = %d, want 0", ingested2)
+	}
+}

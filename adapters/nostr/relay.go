@@ -2,6 +2,7 @@ package nostr
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/knotia-project/knotia/server/adapter"
@@ -20,8 +22,9 @@ import (
 var _ adapter.ProofVerifier = (*Adapter)(nil)
 
 const (
-	proofMaxSkew   = 10 * time.Minute
-	proofMinLength = 16
+	proofMaxSkew      = 10 * time.Minute
+	proofMinLength    = 16
+	relayQueryTimeout = 7 * time.Second
 )
 
 // PublishReport summarizes broadcasting a signed event to the relay pool.
@@ -36,7 +39,9 @@ func (a *Adapter) querySingle(ctx context.Context, filter gonostr.Filter) (*gono
 	if a.pool == nil || len(relays) == 0 {
 		return nil, fmt.Errorf("%w: no Nostr relays configured", adapter.ErrNotImplemented)
 	}
-	ev := a.pool.QuerySingle(ctx, relays, filter)
+	queryCtx, cancel := context.WithTimeout(ctx, relayQueryTimeout)
+	defer cancel()
+	ev := a.pool.QuerySingle(queryCtx, relays, filter)
 	if ev == nil || ev.Event == nil {
 		return nil, fmt.Errorf("%w: no matching event found on configured relays", adapter.ErrNotFound)
 	}
@@ -170,6 +175,13 @@ func (a *Adapter) FetchProfile(ctx context.Context, identifier string) (*adapter
 		}
 		return nil, err
 	}
+	return profileFromMetadataEvent(ev, pubkey), nil
+}
+
+func profileFromMetadataEvent(ev *gonostr.RelayEvent, pubkey string) *adapter.RemoteProfile {
+	if ev == nil || ev.Event == nil {
+		return &adapter.RemoteProfile{Protocol: model.ProtocolNostr, ID: pubkey, Handle: encodeNpub(pubkey)}
+	}
 	var meta struct {
 		Name        string `json:"name"`
 		DisplayName string `json:"display_name"`
@@ -196,7 +208,35 @@ func (a *Adapter) FetchProfile(ctx context.Context, identifier string) (*adapter
 		AvatarURL:   meta.Picture,
 		Instance:    relayHost(ev),
 		Raw:         raw,
-	}, nil
+	}
+}
+
+// fetchProfiles loads kind 0 metadata for many pubkeys with a single query per
+// relay, keeping the newest metadata event for each author.
+func (a *Adapter) fetchProfiles(ctx context.Context, pubkeys []string) map[string]*adapter.RemoteProfile {
+	out := make(map[string]*adapter.RemoteProfile, len(pubkeys))
+	if len(pubkeys) == 0 {
+		return out
+	}
+	events := a.queryAll(ctx, gonostr.Filter{
+		Kinds:   []int{gonostr.KindProfileMetadata},
+		Authors: pubkeys,
+		Limit:   len(pubkeys) * 2,
+	})
+	latest := make(map[string]*gonostr.RelayEvent, len(pubkeys))
+	for _, ie := range events {
+		if ie == nil || ie.Event == nil {
+			continue
+		}
+		prev := latest[ie.Event.PubKey]
+		if prev == nil || ie.Event.CreatedAt > prev.Event.CreatedAt {
+			latest[ie.Event.PubKey] = ie
+		}
+	}
+	for pubkey, ie := range latest {
+		out[pubkey] = profileFromMetadataEvent(ie, pubkey)
+	}
+	return out
 }
 
 func normalizeEventID(raw string) (string, error) {
@@ -403,29 +443,49 @@ func (a *Adapter) PublishSignedEventInfo(ctx context.Context, raw []byte) (accep
 	return len(report.AcceptedRelays), len(report.AcceptedRelays) + len(report.RejectedRelays), err
 }
 
-// queryAll runs filter against each configured relay and returns deduplicated,
-// signature-verified events.
+// queryAll runs filter against each configured relay in parallel with a
+// per-relay timeout and returns deduplicated, signature-verified events. Running
+// relays concurrently prevents one slow or unreachable relay from blocking
+// ingestion from the others.
 func (a *Adapter) queryAll(ctx context.Context, filter gonostr.Filter) []*gonostr.RelayEvent {
+	urls := a.Relays()
+	results := make([][]*gonostr.RelayEvent, len(urls))
+	var wg sync.WaitGroup
+	for i, relayURL := range urls {
+		wg.Add(1)
+		go func(i int, relayURL string) {
+			defer wg.Done()
+			relay, err := a.pool.EnsureRelay(relayURL)
+			if err != nil {
+				return
+			}
+			queryCtx, cancel := context.WithTimeout(ctx, relayQueryTimeout)
+			defer cancel()
+			events, err := relay.QuerySync(queryCtx, filter)
+			if err != nil {
+				return
+			}
+			for _, ev := range events {
+				if ev == nil {
+					continue
+				}
+				if ok, err := ev.CheckSignature(); err != nil || !ok {
+					continue
+				}
+				results[i] = append(results[i], &gonostr.RelayEvent{Event: ev, Relay: relay})
+			}
+		}(i, relayURL)
+	}
+	wg.Wait()
 	seen := make(map[string]bool)
 	out := make([]*gonostr.RelayEvent, 0)
-	for _, relayURL := range a.Relays() {
-		relay, err := a.pool.EnsureRelay(relayURL)
-		if err != nil {
-			continue
-		}
-		events, err := relay.QuerySync(ctx, filter)
-		if err != nil {
-			continue
-		}
-		for _, ev := range events {
-			if ev == nil || seen[ev.ID] {
+	for _, batch := range results {
+		for _, ie := range batch {
+			if seen[ie.Event.ID] {
 				continue
 			}
-			if ok, err := ev.CheckSignature(); err != nil || !ok {
-				continue
-			}
-			seen[ev.ID] = true
-			out = append(out, &gonostr.RelayEvent{Event: ev, Relay: relay})
+			seen[ie.Event.ID] = true
+			out = append(out, ie)
 		}
 	}
 	return out
@@ -477,18 +537,75 @@ func (a *Adapter) FetchNotesByAuthors(ctx context.Context, authors []string, sin
 		ts := gonostr.Timestamp(since.Unix())
 		filter.Since = &ts
 	}
-	events := a.queryAll(ctx, filter)
-	profiles := make(map[string]*adapter.RemoteProfile)
+	return a.remoteNotes(ctx, a.queryAll(ctx, filter), false), nil
+}
+
+// FetchRecentNotes fetches recent public kind 1 notes from all configured
+// relays without restricting authors. It is used for global relay sync when
+// the instance has no linked Nostr identity. Obvious encrypted/base64 spam
+// events are skipped because some relays carry kind 1 garbage alongside notes.
+func (a *Adapter) FetchRecentNotes(ctx context.Context, since time.Time, limit int) ([]*adapter.RemotePost, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	filter := gonostr.Filter{
+		Kinds: []int{gonostr.KindTextNote},
+		Limit: limit,
+	}
+	if !since.IsZero() {
+		ts := gonostr.Timestamp(since.Unix())
+		filter.Since = &ts
+	}
+	return a.remoteNotes(ctx, a.queryAll(ctx, filter), true), nil
+}
+
+func looksLikeSpamNote(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return true
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "{") && strings.Contains(lower, `"iv"`) && strings.Contains(lower, `"ct"`) {
+		return true
+	}
+	if strings.ContainsAny(trimmed, " \t\r\n") {
+		return false
+	}
+	if len(trimmed) < 24 {
+		return false
+	}
+	decoded, err := base64.StdEncoding.DecodeString(trimmed)
+	return err == nil && len(decoded) >= 16
+}
+
+func (a *Adapter) remoteNotes(ctx context.Context, events []*gonostr.RelayEvent, skipSpam bool) []*adapter.RemotePost {
+	pubkeys := make([]string, 0)
+	seenPub := make(map[string]bool)
+	for _, ie := range events {
+		if ie == nil || ie.Event == nil {
+			continue
+		}
+		if skipSpam && looksLikeSpamNote(ie.Event.Content) {
+			continue
+		}
+		if !seenPub[ie.Event.PubKey] {
+			seenPub[ie.Event.PubKey] = true
+			pubkeys = append(pubkeys, ie.Event.PubKey)
+		}
+	}
+	profiles := a.fetchProfiles(ctx, pubkeys)
 	out := make([]*adapter.RemotePost, 0, len(events))
 	for _, ie := range events {
 		ev := ie.Event
+		if ev == nil {
+			continue
+		}
+		if skipSpam && looksLikeSpamNote(ev.Content) {
+			continue
+		}
 		profile := profiles[ev.PubKey]
 		if profile == nil {
-			if p, err := a.FetchProfile(ctx, ev.PubKey); err == nil && p != nil {
-				profile = p
-			} else {
-				profile = &adapter.RemoteProfile{Protocol: model.ProtocolNostr, ID: ev.PubKey, Handle: encodeNpub(ev.PubKey)}
-			}
+			profile = &adapter.RemoteProfile{Protocol: model.ProtocolNostr, ID: ev.PubKey, Handle: encodeNpub(ev.PubKey)}
 			profiles[ev.PubKey] = profile
 		}
 		tags := make([]model.Tag, 0)
@@ -519,7 +636,7 @@ func (a *Adapter) FetchNotesByAuthors(ctx context.Context, authors []string, sin
 			Raw:                raw,
 		})
 	}
-	return out, nil
+	return out
 }
 
 // Engagement is a kind 6 repost or kind 7 reaction event targeting a note.

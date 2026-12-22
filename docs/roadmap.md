@@ -76,6 +76,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests against an in-process NIP-01 WebSocket relay (reads, publish, tamper rejection, proofs, NIP-05)
 - [x] Web UI: Nostr key panel in Settings (NIP-07 extension or browser-stored nsec, generate/import/remove key), signed-challenge Identity Linking, and automatic cross-posting of public posts/replies to relays
 - [x] Relay sync (`server/nostr`): contact list (kind 3) → followed authors' notes (kind 1) ingested into the timeline, plus reactions (kind 7) and reposts (kind 6) for cached Nostr notes; runs every 60 seconds for accounts with a verified Nostr identity
+- [x] Global public note sync (v0.8.11): recent kind 1 notes from the configured relays are ingested even without a linked Nostr identity, with obvious encrypted/Base64 spam filtering and a startup run
 - [x] Client-signed reactions (kind 7), reposts (kind 6) and replies (kind 1 with NIP-10 `e`/`p` tags) on remote Nostr posts from the Web UI
 - [x] NIP-46 remote signer: `bunker://` URL / NIP-05 input in Settings using `nostr-tools` BunkerSigner (client key stored locally only) for pubkey, linking and signing
 - [ ] Manual verification against live relays and a real NIP-46 bunker
@@ -168,9 +169,10 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] **Nostr relays**: add/remove/toggle `ws://` / `wss://` relays; the adapter relay pool updates immediately for reads, client-signed event publishing and relay sync; when no relays are stored, `KNOTIA_NOSTR_RELAYS` or the built-in defaults apply; disabling every stored relay disables relay access
 - [x] **ActivityPub relays**: add/remove/toggle relay actor URLs; public posts are delivered to the relay's inbox (Create / Update / Delete) with delivery records and the persistent retry queue; unlisted/followers/private posts are never sent to relays (visibility is never widened)
 - [x] **AT Protocol relays/AppViews**: add/remove/toggle AppView/relay base URLs used for public reads (profiles, posts, handle resolution, post refs) with ordered fallback; empty list falls back to the public AppView (`https://public.api.bsky.app`)
+- [x] **AT Protocol Jetstream relays** (v0.8.11): add/remove/toggle `ws://` / `wss://` Jetstream endpoints for real-time inbound public post ingestion; when none are configured the public Jetstream endpoint (or `KNOTIA_ATPROTO_JETSTREAM`) is used
 - [x] ActivityPub relay subscription and inbound forwarding: `/inbox` → actor URL resolution, automatic Follow subscription from the admin actor, Undo on disable/remove, relay-signed forwarded activity acceptance and LitePub Announce dereferencing (v0.8.9)
 - [ ] ActivityPub relay Accept tracking and subscription expiry/renewal
-- [ ] AT Protocol firehose/Jetstream relay ingestion
+- [x] AT Protocol firehose/Jetstream relay ingestion (v0.8.11)
 
 ## v0.12 — Custom federation timeline tabs
 
@@ -251,12 +253,23 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: relay URL normalization + Follow/Undo sync, relay-signed forwarded Create ingestion
 - [x] Spec (`interoperability/relays.md` §3.2) and release notes `server/release/releases/0.8.9.json`
 
-## v0.8.10 — ActivityPub relay inbox URL style (current)
+## v0.8.10 — ActivityPub relay inbox URL style
 
 - [x] ActivityPub relays now store and deliver to Mastodon / Misskey-style `/inbox` URLs instead of rewriting them to Pleroma / Akkoma actor URLs
 - [x] A relay actor URL entered by an admin is converted to the inbox URL advertised by the relay actor document; Follow subscription and Undo use that inbox URL
 - [x] Admin relay UI, API validation message, spec §3.2, READMEs and release notes updated
 - [x] Tests cover stored `/inbox` URL, Public-object Follow delivery to the inbox, and inbound relay forwarding
+
+## v0.8.11 — Major update: Nostr & AT Protocol inbound federation (current)
+
+- [x] Nostr global public note ingestion without a linked identity: startup + 60s background sync from configured relays, 24h initial lookback, incremental cursor, reply notifications, encrypted/Base64 spam filtering, 60s sync timeout
+- [x] Nostr adapter `FetchRecentNotes` (public kind 1 query), service `SyncGlobal`, parallel per-relay queries with 7s timeout, batched kind 0 metadata lookup, and idempotency/spam-filter tests against an in-process relay
+- [x] AT Protocol Jetstream ingestion service (`server/atproto`): connects to public or admin-configured `ws://` / `wss://` endpoints, requested `app.bsky.feed.post` collection, JSON format, bounded batch/window per cycle
+- [x] AT Protocol mapping: text, facets (hashtags/mentions), reply parent, quotes (`embed.record` and record-with-media), timestamps, CID; AppView profile lookup with 10-minute cache and fallback profile
+- [x] AT Protocol duplicate handling and in-place refresh for `update` records; reply notifications for local parent posts; oldest-first pruning to 500 cached remote posts (`PruneProtocolPosts`, local posts protected)
+- [x] Admin relay API/UI accepts `ws://` / `wss://` AT Protocol URLs as Jetstream endpoints while `http(s)` URLs remain AppView read bases; `KNOTIA_ATPROTO_JETSTREAM` overrides the default public Jetstream endpoint
+- [x] Tests: Jetstream WebSocket mock ingestion, query params, profile cache, duplicate idempotency, relay URL validation, store retention
+- [x] Specs, roadmap, READMEs and release notes `server/release/releases/0.8.11.json`
 
 ## Later
 

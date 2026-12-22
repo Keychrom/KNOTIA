@@ -59,7 +59,7 @@ func TestAdminRelayManagement(t *testing.T) {
 		{"protocol": "nostr", "url": "https://relay.example"},
 		{"protocol": "nostr", "url": ""},
 		{"protocol": "activitypub", "url": "ftp://relay.example/actor"},
-		{"protocol": "atproto", "url": "wss://relay.example"},
+		{"protocol": "atproto", "url": "ftp://relay.example"},
 	}
 	for i, body := range badRequests {
 		rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/admin/relays", body, adminToken)
@@ -154,6 +154,17 @@ func TestAdminRelayManagement(t *testing.T) {
 	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/admin/relays", nil, adminToken)
 	if rec.Code != http.StatusOK || out["count"].(float64) != 1 {
 		t.Errorf("relay list after delete = %s", rec.Body.String())
+	}
+
+	// Jetstream ingest relays use ws:// or wss:// URLs.
+	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/admin/relays", map[string]any{
+		"protocol": "atproto", "url": "wss://jetstream.example/subscribe",
+	}, adminToken)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("add atproto jetstream relay: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if out["relay"].(map[string]any)["url"] != "wss://jetstream.example/subscribe" {
+		t.Errorf("atproto jetstream relay = %v", out["relay"])
 	}
 
 	// Audit log records relay operations.

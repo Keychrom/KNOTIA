@@ -6416,9 +6416,9 @@
 						<div class="settings-card">
 							<h2>リレー / 外部サービス</h2>
 							<p class="muted small">
-								<strong>Nostr</strong>: 読み取り・イベント配信・同期に使う WebSocket リレー（未登録時は既定リレーを使用）。
+								<strong>Nostr</strong>: 読み取り・イベント配信・同期に使う WebSocket リレー（未登録時は既定リレーを使用）。公開ノートは Identity リンクなしでも定期取り込みします。
 								<strong>ActivityPub</strong>: Mastodon / Misskey 形式のリレー Inbox URL（例: <code>https://relay.example/inbox</code>）。公開投稿のみ送信し、Actor URL を入力した場合は Inbox URL に自動変換します。
-								<strong>AT Protocol</strong>: 公開プロフィール・投稿の読み取りに使う AppView / リレーのベース URL（順にフォールバック、未登録時は公式 AppView）。
+								<strong>AT Protocol</strong>: AppView（http/https）はプロフィール・投稿の読み取り、Jetstream（ws/wss）は公開投稿のリアルタイム受信に使用します（Jetstream 未登録時は公式 Jetstream）。
 							</p>
 							<div class="composer-row" style="align-items: flex-end; flex-wrap: wrap">
 								<label class="vis">
@@ -6426,7 +6426,7 @@
 									<select bind:value={relayProtocol}>
 										<option value="nostr">Nostr（WebSocket リレー）</option>
 										<option value="activitypub">ActivityPub（リレー Inbox URL）</option>
-										<option value="atproto">AT Protocol（AppView / リレー URL）</option>
+										<option value="atproto">AT Protocol（AppView / Jetstream URL）</option>
 									</select>
 								</label>
 								<label class="field" style="flex: 1; min-width: 220px; margin: 0">
@@ -6446,7 +6446,7 @@
 								</label>
 								<button class="primary sm" onclick={addRelay} disabled={adminBusy || !relayUrl.trim()}>追加</button>
 							</div>
-							{#each [{ protocol: 'nostr', label: 'Nostr リレー' }, { protocol: 'activitypub', label: 'ActivityPub リレー' }, { protocol: 'atproto', label: 'AT Protocol リレー / AppView' }] as group (group.protocol)}
+								{#each [{ protocol: 'nostr', label: 'Nostr リレー' }, { protocol: 'activitypub', label: 'ActivityPub リレー' }, { protocol: 'atproto', label: 'AT Protocol リレー / AppView / Jetstream' }] as group (group.protocol)}
 								<h3 style="margin: 18px 0 6px; font-size: 13px">{group.label}</h3>
 								{#each adminRelays.filter((r) => r.protocol === group.protocol) as relay (relay.id)}
 									<div class="admin-row">

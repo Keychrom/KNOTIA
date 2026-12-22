@@ -27,7 +27,9 @@ snapshot.
   - `activitypub`: `http(s)` relay inbox URL (Mastodon / Misskey style, e.g.
     `https://relay.fedibird.com/inbox`). A relay actor URL is accepted and
     converted to the inbox URL advertised by the relay actor document.
-  - `atproto`: `http(s)` AppView/relay base URL (trailing slashes trimmed).
+  - `atproto`: `http(s)` AppView/relay base URL (trailing slashes trimmed)
+    for public reads, or a `ws://` / `wss://` Jetstream endpoint for
+    real-time inbound post ingestion.
 
 ## 2. Admin API
 
@@ -93,13 +95,21 @@ Every change is recorded in the audit log with action `relay.add`,
 
 ### 3.3 AT Protocol
 
-- Enabled entries are AppView/relay base URLs used for public reads (profile
-  fetch, post fetch, handle resolution, post reference lookup). Multiple URLs
-  are tried in order until one returns a successful response.
-- If no URLs are stored or enabled, the public AppView
+- Enabled `http(s)` entries are AppView/relay base URLs used for public reads
+  (profile fetch, post fetch, handle resolution, post reference lookup).
+  Multiple URLs are tried in order until one returns a successful response.
+  If no `http(s)` URLs are stored or enabled, the public AppView
   (`https://public.api.bsky.app`) is used.
+- Enabled `ws(s)` entries are Jetstream endpoints for real-time inbound post
+  ingestion. The background Jetstream service reads a bounded batch per
+  connection cycle and stores mapped public posts (cached to the newest 500
+  remote AT Protocol posts). If no `ws(s)` relay record exists, the service
+  uses `KNOTIA_ATPROTO_JETSTREAM` when set, otherwise the public Jetstream
+  endpoint (`wss://jetstream2.us-east.bsky.network/subscribe`). If Jetstream
+  relay records exist but all are disabled, ingestion is disabled.
 
 Implementation: `server/api/relays.go`, `server/model/relay.go`,
-`server/store/relays.go`, `server/apub/relays.go`,
+`server/store/relays.go`, `server/store/retention.go`, `server/apub/relays.go`,
+`server/nostr/service.go`, `server/atproto/service.go`,
 `adapters/nostr/adapter.go` (`SetRelays`), `adapters/atproto/adapter.go`
 (`SetBaseURLs`).

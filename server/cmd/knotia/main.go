@@ -23,6 +23,7 @@ import (
 	"github.com/knotia-project/knotia/server/adapter"
 	"github.com/knotia-project/knotia/server/api"
 	"github.com/knotia-project/knotia/server/apub"
+	atprotosync "github.com/knotia-project/knotia/server/atproto"
 	"github.com/knotia-project/knotia/server/demo"
 	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/interop"
@@ -152,6 +153,10 @@ func main() {
 	apiServer.SetMediaDir(mediaDir)
 	apiServer.SetFeeds(feedService)
 	apiServer.SetInstanceURL(instanceURL)
+	// AT Protocol Jetstream ingestion (inbound public posts). Admin ws/wss
+	// relays override the default public Jetstream endpoint.
+	atprotoSync := atprotosync.NewService(st, atprotoAdapter, mapper, clock, logger)
+	atprotoSync.SetDefaultEndpoint(envOr("KNOTIA_ATPROTO_JETSTREAM", atprotosync.DefaultJetstreamEndpoint))
 	relayHooks := api.RelayHooks{
 		Nostr: func(relays []model.Relay) {
 			if len(relays) == 0 {
@@ -171,13 +176,29 @@ func main() {
 			nostrAdapter.SetRelays(urls)
 		},
 		ATProto: func(relays []model.Relay) {
-			urls := make([]string, 0, len(relays))
+			appViews := make([]string, 0, len(relays))
+			jetstreams := make([]string, 0, len(relays))
+			anyJetstream := false
 			for _, r := range relays {
+				lower := strings.ToLower(r.URL)
+				if strings.HasPrefix(lower, "ws://") || strings.HasPrefix(lower, "wss://") {
+					anyJetstream = true
+					if r.Enabled {
+						jetstreams = append(jetstreams, r.URL)
+					}
+					continue
+				}
 				if r.Enabled {
-					urls = append(urls, r.URL)
+					appViews = append(appViews, r.URL)
 				}
 			}
-			atprotoAdapter.SetBaseURLs(urls)
+			atprotoAdapter.SetBaseURLs(appViews)
+			if anyJetstream {
+				// Explicit ws/wss relays: empty means all were disabled.
+				atprotoSync.SetEndpoints(jetstreams)
+			} else {
+				atprotoSync.SetEndpoints(nil)
+			}
 		},
 		ActivityPub: func(relays []model.Relay) {
 			go apubService.SyncRelays(context.Background(), relays)
@@ -207,10 +228,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Periodic Nostr sync: contact lists (kind 3), followed authors' notes
-	// (kind 1), reactions (kind 7) and reposts (kind 6). No private keys.
+	// Periodic Nostr sync: global recent public notes (kind 1) plus, for
+	// linked identities, contact lists (kind 3), followed authors' notes,
+	// reactions (kind 7) and reposts (kind 6). No private keys.
 	nostrSync := nostrsync.NewService(st, nostrAdapter, mapper, clock, logger)
 	go nostrSync.Run(ctx)
+
+	// AT Protocol Jetstream ingestion (inbound public posts).
+	go atprotoSync.Run(ctx)
 
 	// KNP delivery retry worker (dead-letter after exhausted backoff).
 	go knpService.Start(ctx)

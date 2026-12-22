@@ -7,7 +7,7 @@ KNOTIA は、独立した分散型ソーシャルプラットフォームです�
 
 [English README](README.md)
 
-> **ステータス:** v0.6（AT Protocol + Nostr + ActivityPub）。KNOTIA のネイティブアカウントが **ActivityPub Actor**（WebFinger、`/users/{username}`、署名付き inbox/outbox、followers/following）として公開され、アカウントごとの RSA 鍵と HTTP Signatures、受信（Follow / Create / Update / Delete / Like / Announce / EmojiReact）、送信（Create / Delete / Accept）に対応しています。**KNP v0.1**、**アカウント認証**（パスワード、セッション、API トークン、最初のアカウント = 管理者）、JSON スナップショット永続化、SSE リアルタイム更新も実装済みです。外部 ActivityPub アカウントへの Follow / Reply / Like / EmojiReact / Repost 送信、shared inbox 配送、所有証明によるアカウント連携、SSRF 対策済みメディアプロキシにも対応しています。AT Protocol への書き込み、PostgreSQL、パスキー、実インスタンス（Mastodon / Misskey）での疎通検証、永続的な配信キューはロードマップ上でこれから実装します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
+> **ステータス:** v0.6（AT Protocol + Nostr + ActivityPub + 管理・モデレーション）。KNOTIA のネイティブアカウントが **ActivityPub Actor**（WebFinger、`/users/{username}`、署名付き inbox/outbox、followers/following）として公開され、アカウントごとの RSA 鍵と HTTP Signatures、受信（Follow / Create / Update / Delete / Like / Announce / EmojiReact）、送信（Create / Delete / Accept / Follow / Reply / Like / EmojiReact / Repost）に対応しています。**KNP v0.1**（永続リトライ・dead-letter 表示付き）、**アカウント認証**（パスワード、セッション、API トークン、パスキー/WebAuthn、最初のアカウント = 管理者）、JSON スナップショットまたは任意の PostgreSQL 永続化、SSE リアルタイム更新、**Nostr**（リレー同期、クライアント署名イベント、NIP-07/NIP-46 署名）、**AT Protocol**（公開 AppView 読み取り + アプリパスワードによる PDS 書き込み）、**管理コンソール**（ユーザー、連合ポリシー、配信、レポート、監査ログ）、モデレーション通報も実装済みです。実インスタンス（Mastodon / Misskey）・実リレー・実 WebAuthn での検証、正規化された PostgreSQL スキーマ、AT Protocol の本格 OAuth はロードマップ上でこれから対応します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
 
 ---
 
@@ -131,6 +131,8 @@ curl http://127.0.0.1:8787/knp/v1/keys/main
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 インスタンス鍵ファイル（初回起動時に生成。コミットしないこと） |
 | `KNOTIA_STATE_FILE` | `var/state.json` | 永続化スナップショット（アカウント・投稿・セッション）。空文字で永続化を無効化 |
 | `KNOTIA_NOSTR_RELAYS` | 既定の公開リレー | 読み取りとクライアント署名イベント配信に使う Nostr リレー URL（カンマ区切り） |
+| `KNOTIA_RPID` | `KNOTIA_DOMAIN` | パスキー（WebAuthn）の Relying Party ID |
+| `KNOTIA_RP_ORIGINS` | `KNOTIA_INSTANCE_URL` | 許可する WebAuthn Origin（カンマ区切り） |
 | `KNOTIA_DATABASE_URL` | 未設定 | 任意の PostgreSQL URL。設定時は JSON ファイルではなく `knotia_state` テーブルに永続化 |
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | 許可するブラウザー Origin（`*` で全許可） |
 | `KNOTIA_DEMO` | 未設定 | `1` でデモデータを投入 |

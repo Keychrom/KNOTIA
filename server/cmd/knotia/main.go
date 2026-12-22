@@ -117,6 +117,13 @@ func main() {
 	apiServer.AddRoutes(apubService)
 	apiServer.SetNostrPublisher(nostrAdapter)
 	apiServer.SetATProtoSessionManager(atprotoAdapter)
+	rpID := envOr("KNOTIA_RPID", domain)
+	rpOrigins := splitRelays(envOr("KNOTIA_RP_ORIGINS", instanceURL))
+	if err := apiServer.EnablePasskeys(rpID, "KNOTIA", rpOrigins); err != nil {
+		logger.Warn("passkeys disabled: invalid WebAuthn configuration", "err", err)
+	} else {
+		logger.Info("passkeys enabled", "rpID", rpID, "origins", rpOrigins)
+	}
 	if webDir != "" {
 		apiServer.SetWebDir(webDir)
 	}

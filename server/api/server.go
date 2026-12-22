@@ -61,6 +61,7 @@ type Server struct {
 	hub             *eventHub
 	nostrPub        NostrPublisher
 	atprotoSessions ATProtoSessionManager
+	passkeys        *passkeyService
 	loginLimiter    *rateLimiter
 	registerLimiter *rateLimiter
 }
@@ -140,6 +141,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)
 	mux.HandleFunc("GET /api/v1/auth/tokens", s.handleListTokens)
 	mux.HandleFunc("POST /api/v1/auth/tokens", s.handleCreateToken)
+	mux.HandleFunc("GET /api/v1/auth/passkeys", s.handleListPasskeys)
+	mux.HandleFunc("POST /api/v1/auth/passkeys/register/begin", s.handlePasskeyRegisterBegin)
+	mux.HandleFunc("POST /api/v1/auth/passkeys/register/finish", s.handlePasskeyRegisterFinish)
+	mux.HandleFunc("POST /api/v1/auth/passkeys/login/begin", s.handlePasskeyLoginBegin)
+	mux.HandleFunc("POST /api/v1/auth/passkeys/login/finish", s.handlePasskeyLoginFinish)
+	mux.HandleFunc("DELETE /api/v1/auth/passkeys/{id}", s.handleDeletePasskey)
 	mux.HandleFunc("DELETE /api/v1/auth/tokens/{id}", s.handleRevokeToken)
 	mux.HandleFunc("GET /api/v1/stream", s.handleStream)
 

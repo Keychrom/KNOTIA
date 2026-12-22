@@ -32,7 +32,7 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] Real-time updates via Server-Sent Events (`GET /api/v1/stream`)
 - [x] Web login/register, notifications tab, post deletion, live refresh
 - [x] TypeScript SDK auth methods
-- [ ] Passkeys (WebAuthn) login
+- [x] Passkeys (WebAuthn) login
 - [ ] PostgreSQL persistence (replace JSON snapshot)
 - [ ] KNP v0.2: persistent delivery queue with retries and dead-letter visibility
 - [ ] KNP v0.2: key rotation with grace period, followers collection sync, server-level capability registry
@@ -75,7 +75,7 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] PostgreSQL persistence backend via `KNOTIA_DATABASE_URL` (`knotia_state` snapshot table); JSON file remains the default fallback
 - [x] Login / registration rate limiting (in-memory sliding window, 429 + `Retry-After`, client IP via `CF-Connecting-IP` / `X-Forwarded-For`)
 - [x] KNP delivery retry queue with backoff, attempt tracking and dead-letter flag; `GET /api/v1/deliveries?status=failed&dead_letter=1`
-- [ ] Passkeys (WebAuthn)
+- [x] Passkeys (WebAuthn): register/login/list/delete endpoints, Settings management and login button, passkey stored per account with sign-counter updates; RP configured via `KNOTIA_RPID` / `KNOTIA_RP_ORIGINS`
 - [ ] KNP key rotation grace period, followers collection sync, server-level capability registry
 - [ ] Normalized PostgreSQL schema (accounts/posts/... tables instead of snapshot)
 - [ ] Real-world Mastodon/Misskey, live Nostr relay and NIP-46 bunker verification

@@ -17,6 +17,7 @@
 		type CapabilitySet,
 		type Delivery,
 		type NotificationItem,
+		type PasskeyInfo,
 		type PostView,
 		type ReportItem,
 		type TrendTag
@@ -101,6 +102,9 @@
 	let tokens = $state<APITokenInfo[]>([]);
 	let tokenName = $state('');
 	let newToken = $state('');
+	let passkeys = $state<PasskeyInfo[]>([]);
+	let passkeysEnabled = $state(false);
+	let passkeyBusy = $state(false);
 
 	// Nostr signing material stays in the browser (localStorage) or in a
 	// NIP-07 extension; it is never sent to the KNOTIA server.
@@ -508,6 +512,153 @@
 		return `Nostr: ${res.accepted_relays}/${res.total_relays} リレーに配信しました`;
 	}
 
+	// ---- Passkeys (WebAuthn) ----
+
+	function base64urlToBytes(value: string): Uint8Array {
+		const pad = '='.repeat((4 - (value.length % 4)) % 4);
+		const base64 = (value + pad).replace(/-/g, '+').replace(/_/g, '/');
+		const raw = atob(base64);
+		const out = new Uint8Array(raw.length);
+		for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+		return out;
+	}
+
+	function bytesToBase64url(value: ArrayBuffer | Uint8Array): string {
+		const arr = value instanceof Uint8Array ? value : new Uint8Array(value);
+		let binary = '';
+		for (let i = 0; i < arr.length; i++) binary += String.fromCharCode(arr[i]);
+		return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+	}
+
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	function decodeCreationOptions(options: any): PublicKeyCredentialCreationOptions {
+		const pk = options.publicKey;
+		return {
+			...pk,
+			challenge: base64urlToBytes(pk.challenge),
+			user: { ...pk.user, id: base64urlToBytes(pk.user.id) },
+			excludeCredentials: (pk.excludeCredentials ?? []).map((c: any) => ({ ...c, id: base64urlToBytes(c.id) }))
+		};
+	}
+
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	function decodeRequestOptions(options: any): PublicKeyCredentialRequestOptions {
+		const pk = options.publicKey;
+		return {
+			...pk,
+			challenge: base64urlToBytes(pk.challenge),
+			allowCredentials: (pk.allowCredentials ?? []).map((c: any) => ({ ...c, id: base64urlToBytes(c.id) }))
+		};
+	}
+
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	function credentialToJSON(cred: any): Record<string, unknown> {
+		if (typeof cred.toJSON === 'function') return cred.toJSON();
+		const response = cred.response;
+		const out: Record<string, unknown> = {
+			id: cred.id,
+			rawId: bytesToBase64url(cred.rawId),
+			type: cred.type,
+			clientExtensionResults: cred.getClientExtensionResults?.() ?? {}
+		};
+		if (response.attestationObject) {
+			const resp: Record<string, unknown> = {
+				clientDataJSON: bytesToBase64url(response.clientDataJSON),
+				attestationObject: bytesToBase64url(response.attestationObject)
+			};
+			if (typeof response.getTransports === 'function') resp.transports = response.getTransports();
+			out.response = resp;
+		} else {
+			out.response = {
+				clientDataJSON: bytesToBase64url(response.clientDataJSON),
+				authenticatorData: bytesToBase64url(response.authenticatorData),
+				signature: bytesToBase64url(response.signature),
+				userHandle: response.userHandle ? bytesToBase64url(response.userHandle) : null
+			};
+		}
+		return out;
+	}
+
+	async function loginWithPasskey() {
+		if (authBusy) return;
+		error = '';
+		notice = '';
+		const username = authUsername.trim();
+		if (!username) {
+			error = 'パスキーログインにはユーザー名を入力してください。';
+			return;
+		}
+		authBusy = true;
+		try {
+			if (!window.PublicKeyCredential || !navigator.credentials) {
+				throw new Error('このブラウザーはパスキーに対応していません。');
+			}
+			const begin = await api.passkeyLoginBegin(username);
+			const publicKey = decodeRequestOptions(begin.options);
+			const cred = await navigator.credentials.get({ publicKey });
+			if (!cred) throw new Error('パスキー認証がキャンセルされました。');
+			const res = await api.passkeyLoginFinish(begin.state, credentialToJSON(cred));
+			me = res.account;
+			authPassword = '';
+			view = 'home';
+			await afterLogin();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			authBusy = false;
+		}
+	}
+
+	async function loadPasskeys() {
+		try {
+			const res = await api.listPasskeys();
+			passkeys = res.passkeys ?? [];
+			passkeysEnabled = res.enabled;
+		} catch {
+			passkeys = [];
+			passkeysEnabled = false;
+		}
+	}
+
+	async function addPasskey() {
+		if (!me || passkeyBusy) return;
+		passkeyBusy = true;
+		error = '';
+		notice = '';
+		try {
+			if (!window.PublicKeyCredential || !navigator.credentials) {
+				throw new Error('このブラウザーはパスキーに対応していません。');
+			}
+			const name = window.prompt('パスキーの名前（例: このデバイス）', 'Passkey');
+			if (!name || !name.trim()) return;
+			const begin = await api.passkeyRegisterBegin();
+			const publicKey = decodeCreationOptions(begin.options);
+			const cred = await navigator.credentials.create({ publicKey });
+			if (!cred) throw new Error('パスキーの作成がキャンセルされました。');
+			await api.passkeyRegisterFinish(begin.state, name.trim(), credentialToJSON(cred));
+			await loadPasskeys();
+			notice = 'パスキーを追加しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			passkeyBusy = false;
+		}
+	}
+
+	async function removePasskey(id: string) {
+		if (passkeyBusy) return;
+		passkeyBusy = true;
+		error = '';
+		try {
+			await api.deletePasskey(id);
+			await loadPasskeys();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			passkeyBusy = false;
+		}
+	}
+
 	async function init() {
 		error = '';
 		try {
@@ -684,7 +835,7 @@
 				await loadProfilePosts();
 				me = await api.me();
 			} else if (target === 'settings') {
-				await loadTokens();
+				await Promise.all([loadTokens(), loadPasskeys()]);
 				me = await api.me();
 			} else if (target === 'admin') {
 				await loadAdmin();
@@ -1369,6 +1520,11 @@
 					{authBusy ? '処理中…' : authMode === 'login' ? 'ログイン' : 'アカウント作成'}
 				</button>
 			</form>
+			{#if authMode === 'login'}
+				<button class="ghost auth-submit" type="button" onclick={loginWithPasskey} disabled={authBusy}>
+					パスキーでログイン
+				</button>
+			{/if}
 			{#if authMode === 'register'}
 				<p class="muted small">最初に登録したアカウントがインスタンスの管理者になります。</p>
 			{/if}
@@ -1724,6 +1880,34 @@
 							公開（public）投稿を作成すると、リンク済みの Nostr 鍵で kind 1
 							イベントに署名してリレーへも配信します。
 						</p>
+					</div>
+
+					<div class="settings-card">
+						<h2><Icon name="lock" size={16} /> パスキー（WebAuthn）</h2>
+						{#if !passkeysEnabled}
+							<p class="muted small">
+								サーバーでパスキーが有効化されていません（`KNOTIA_RPID` / `KNOTIA_RP_ORIGINS` を確認）。
+							</p>
+						{:else}
+							<p class="muted small">
+								Face ID / Touch ID / Windows Hello / セキュリティキーでログインできます。パスワードと併用可能です。
+							</p>
+							{#each passkeys as pk (pk.id)}
+								<div class="admin-row">
+									<div class="admin-row-main">
+										<div><strong>{pk.name || 'Passkey'}</strong></div>
+										<div class="muted small">登録: {timeAgo(pk.created_at)}</div>
+									</div>
+									<button class="ghost sm" onclick={() => removePasskey(pk.id)} disabled={passkeyBusy}>削除</button>
+								</div>
+							{/each}
+							{#if passkeys.length === 0}
+								<p class="muted small">登録済みのパスキーはありません。</p>
+							{/if}
+							<button class="primary sm" onclick={addPasskey} disabled={passkeyBusy} style="margin-top: 10px">
+								パスキーを追加
+							</button>
+						{/if}
 					</div>
 
 					<div class="settings-card">

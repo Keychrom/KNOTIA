@@ -243,7 +243,7 @@ Implemented:
 - Activity Router: native posting with fan-out to linked identities, replies (local + cross-protocol), likes, emoji reactions with lossy fallback, reposts, follows, deletion.
 - KNP v0.1: instance keys, discovery, HTTP + activity signatures, signed inbox, inbound activity application, outbound delivery to remote followers/instances, remote follow, update/delete propagation.
 - ActivityPub federation v0.3: WebFinger, per-account actors with RSA keys, signed inbox/outbox/followers/following/objects endpoints, inbound activities, outbound Create/Delete/Accept to remote ActivityPub followers.
-- Authentication & authorization: PBKDF2-HMAC-SHA256 passwords, sessions (HttpOnly cookie or Bearer), API tokens, first account = admin, account-ownership checks on write endpoints.
+- Authentication & authorization: PBKDF2-HMAC-SHA256 passwords, WebAuthn passkeys (registration/login/list/delete; credentials persisted per account; RP ID/origins from `KNOTIA_RPID` / `KNOTIA_RP_ORIGINS`), sessions (HttpOnly cookie or Bearer), API tokens, first account = admin, account-ownership checks on write endpoints.
 - Persistence: atomic JSON state snapshot (`KNOTIA_STATE_FILE`, default `var/state.json`) saved periodically and on shutdown (contains password/token hashes). When `KNOTIA_DATABASE_URL` is set, the same snapshot is stored in PostgreSQL (`knotia_state` table) instead.
 - Real-time updates: Server-Sent Events at `GET /api/v1/stream` (refresh events after mutations).
 - Hardening: login/registration rate limiting (sliding window, 429 + `Retry-After`), KNP delivery retry queue (1m/5m/30m backoff, `attempts`, `next_attempt_at`, `dead_letter`) with `GET /api/v1/deliveries?dead_letter=1` for operators.
@@ -254,4 +254,4 @@ Implemented:
 - Adapter contract and registry; adapters for ActivityPub (native federation + reads), AT Protocol (AppView reads, DID/handle proofs, PDS sessions and repository writes), Nostr (relay pool reads, NIP-05, ownership proofs, client-signed event broadcasting).
 - Demo seed flag (`-demo`) simulating a unified timeline.
 
-Not yet implemented (see roadmap): passkeys (WebAuthn), normalized PostgreSQL schema / full-text search, KNP key rotation grace period, AT Protocol OAuth/DPoP, media upload, advanced abuse protection.
+Not yet implemented (see roadmap): normalized PostgreSQL schema / full-text search, KNP key rotation grace period, AT Protocol OAuth/DPoP, media upload, advanced abuse protection.

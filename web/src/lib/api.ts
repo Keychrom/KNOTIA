@@ -95,6 +95,13 @@ export interface AuthResponse {
 	token: string;
 }
 
+export interface PasskeyInfo {
+	id: string;
+	name?: string;
+	created_at: string;
+	last_used_at?: string;
+}
+
 export interface APITokenInfo {
 	id: string;
 	account_id: string;
@@ -252,6 +259,30 @@ export const api = {
 		}),
 	revokeToken: (id: string) =>
 		request<void>(`/api/v1/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	listPasskeys: () =>
+		request<{ passkeys: PasskeyInfo[]; count: number; enabled: boolean }>('/api/v1/auth/passkeys'),
+	passkeyRegisterBegin: () =>
+		request<{ state: string; options: Record<string, unknown> }>('/api/v1/auth/passkeys/register/begin', {
+			method: 'POST',
+			body: JSON.stringify({})
+		}),
+	passkeyRegisterFinish: (state: string, name: string, credential: Record<string, unknown>) =>
+		request<PasskeyInfo>('/api/v1/auth/passkeys/register/finish', {
+			method: 'POST',
+			body: JSON.stringify({ state, name, credential })
+		}),
+	passkeyLoginBegin: (username: string) =>
+		request<{ state: string; options: Record<string, unknown> }>('/api/v1/auth/passkeys/login/begin', {
+			method: 'POST',
+			body: JSON.stringify({ username })
+		}),
+	passkeyLoginFinish: (state: string, credential: Record<string, unknown>) =>
+		request<AuthResponse>('/api/v1/auth/passkeys/login/finish', {
+			method: 'POST',
+			body: JSON.stringify({ state, credential })
+		}),
+	deletePasskey: (id: string) =>
+		request<void>(`/api/v1/auth/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
 	// ---- Accounts ----
 	accounts: () => request<{ accounts: Account[]; count: number; domain: string }>('/api/v1/accounts'),

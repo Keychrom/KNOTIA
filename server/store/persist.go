@@ -23,6 +23,7 @@ type snapshot struct {
 	Deliveries    []model.Delivery          `json:"deliveries,omitempty"`
 	Reports       []model.Report            `json:"reports,omitempty"`
 	Audit         []model.AuditEntry        `json:"audit,omitempty"`
+	Passkeys      []model.Passkey           `json:"passkeys,omitempty"`
 	Passwords     map[string]string         `json:"passwords,omitempty"`
 	Sessions      map[string]model.Session  `json:"sessions,omitempty"`
 	Tokens        map[string]model.APIToken `json:"tokens,omitempty"`
@@ -75,6 +76,13 @@ func (m *Memory) SaveToFile(path string) error {
 		}
 	}
 	snap.Audit = append(snap.Audit, m.audit...)
+	for _, list := range m.passkeys {
+		for _, p := range list {
+			if p != nil {
+				snap.Passkeys = append(snap.Passkeys, *p)
+			}
+		}
+	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
 	for k, v := range m.passwords {
 		snap.Passwords[k] = v
@@ -193,6 +201,13 @@ func (m *Memory) LoadFromFile(path string) error {
 		m.reportOrder = append(m.reportOrder, r.ID)
 	}
 	m.audit = append([]model.AuditEntry(nil), snap.Audit...)
+	m.passkeys = make(map[string][]*model.Passkey)
+	for i := range snap.Passkeys {
+		p := snap.Passkeys[i]
+		cp := p
+		cp.Credential = append([]byte(nil), p.Credential...)
+		m.passkeys[p.AccountID] = append(m.passkeys[p.AccountID], &cp)
+	}
 
 	m.passwords = make(map[string]string, len(snap.Passwords))
 	for k, v := range snap.Passwords {

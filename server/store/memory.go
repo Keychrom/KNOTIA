@@ -38,6 +38,7 @@ type Memory struct {
 	reports       map[string]*model.Report
 	reportOrder   []string
 	audit         []model.AuditEntry
+	passkeys      map[string][]*model.Passkey // accountID -> passkeys
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -64,6 +65,7 @@ func NewMemory() *Memory {
 		tokens:           make(map[string]*model.APIToken),
 		actorKeys:        make(map[string]model.ActorKey),
 		reports:          make(map[string]*model.Report),
+		passkeys:         make(map[string][]*model.Passkey),
 		federationMode:   FederationModeOpen,
 		blockedInstances: make(map[string]bool),
 		allowedInstances: make(map[string]bool),

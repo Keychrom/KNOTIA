@@ -70,7 +70,7 @@
 - **Identity:** `GET /api/v1/auth/me` returns the authenticated account.
 - **Authorization:** write endpoints (post, reply, delete, like, react, repost, follow, link identity, notifications, deliveries) require authentication; `account_id` defaults to the authenticated account and must match it (admins may act on deliveries/identities where noted). Public read endpoints (timeline, search, profiles, capabilities, KNP discovery/objects) remain unauthenticated.
 - **Rate limiting:** login attempts and registration are limited per client IP (and username for login) with a sliding window; exceeding the limit returns `429 rate_limited` with `Retry-After`. Behind Cloudflare Tunnel / reverse proxies, `CF-Connecting-IP` / `X-Forwarded-For` is used for the client address.
-- Passkeys (WebAuthn) are planned for a later phase.
+- **Passkeys (WebAuthn):** authenticated users can register passkeys (`POST /api/v1/auth/passkeys/register/begin|finish`), list them, and delete them. Login uses `POST /api/v1/auth/passkeys/login/begin|finish` with the username and issues the same session cookie/token as password login. Credentials (public key, sign counter, flags) are stored per account; RP ID and allowed origins are configured with `KNOTIA_RPID` / `KNOTIA_RP_ORIGINS`.
 
 ## 5. Account Migration (future)
 

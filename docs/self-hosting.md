@@ -150,6 +150,8 @@ API のポートを変えた場合は `web/vite.config.ts` の `API_TARGET` を�
 | `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 インスタンス鍵ファイル。初回起動時に 0600 で生成 |
 | `KNOTIA_STATE_FILE` | `var/state.json` | 永続化スナップショットのパス。空文字で無効化（Docker では `/data/state.json`） |
 | `KNOTIA_NOSTR_RELAYS` | 既定の公開リレー | Nostr のリレー URL（カンマ区切り）。読み取りと署名済みイベント配信に使用 |
+| `KNOTIA_RPID` | `KNOTIA_DOMAIN` | パスキー（WebAuthn）の RP ID。公開ドメインに合わせる |
+| `KNOTIA_RP_ORIGINS` | `KNOTIA_INSTANCE_URL` | 許可する WebAuthn Origin（カンマ区切り、例: `https://knotia.example.com`） |
 | `KNOTIA_DATABASE_URL` | 未設定 | 任意の PostgreSQL URL。設定時は `knotia_state` テーブルに状態スナップショットを保存（JSON ファイルより優先） |
 | `KNOTIA_DEMO` | 未設定 | `1` でデモデータを投入（Docker では `.env` に記載） |
 | `KNOTIA_PORT` | `8787` | docker compose のホスト公開ポート（Compose 専用） |
@@ -199,7 +201,7 @@ Docker で同じホストに 2 インスタンス目を立てる場合、コン�
 - **鍵の管理:** `knp-key.json` はインスタンスの署名鍵です。バックアップし、公開しないでください。再生成すると、他のインスタンスから見た署名検証が一時的に失敗します。
 - **`KNOTIA_INSTANCE_URL` と `KNOTIA_DOMAIN`:** 公開 URL と一致させてください。ずれていると、相手インスタンスからの署名検証や返信の配送先解決に失敗します。
 - **タイム同期:** KNP は HTTP Signature の `Date` を 5 分以内に制限します。サーバーの時計を NTP で同期してください。
-- **認証について（v0.2）:** ユーザー名＋パスワード認証、セッション（HttpOnly cookie / Bearer）、API トークン、最初のアカウントの admin 化を実装しました。書き込み API は認証とアカウント所有権が必須です。読み取り系 API（タイムライン・検索・プロフィール・KNP Discovery など）は公開のままです。パスキー（WebAuthn）・ログイン試行のレート制限は今後追加予定です。HTTPS 終端（Cloudflare Tunnel 等）では `X-Forwarded-Proto: https` が届くため、セッション cookie に `Secure` が付きます。
+- **認証について（v0.2）:** ユーザー名＋パスワード認証、セッション（HttpOnly cookie / Bearer）、API トークン、最初のアカウントの admin 化を実装しました。書き込み API は認証とアカウント所有権が必須です。読み取り系 API（タイムライン・検索・プロフィール・KNP Discovery など）は公開のままです。パスキー（WebAuthn）とログイン試行のレート制限を実装済みです。パスキーは `KNOTIA_RPID`（既定 `KNOTIA_DOMAIN`）と `KNOTIA_RP_ORIGINS`（既定 `KNOTIA_INSTANCE_URL`）で設定します。HTTPS 終端（Cloudflare Tunnel 等）では `X-Forwarded-Proto: https` が届くため、セッション cookie に `Secure` が付きます。
 - **デモデータ:** `KNOTIA_DEMO=1` で起動すると、デモアカウント `suiren` / パスワード `knotia-demo` が作成されます（`state.json` に既にアカウントがある場合は追加されません）。本番では設定しないでください。
 - **ファイアウォール:** 公開するのは前段の HTTPS（443）のみにし、`127.0.0.1:8787` を直接インターネットに晒さないでください。
 

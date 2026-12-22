@@ -2956,19 +2956,22 @@
 						{/if}
 					</section>
 			{:else if view === 'admin'}
-				<section class="list-page settings-page">
-					<div class="tabs">
-						<button class="tab {adminTab === 'overview' ? 'active' : ''}" onclick={() => (adminTab = 'overview')}>概要</button>
-						<button class="tab {adminTab === 'users' ? 'active' : ''}" onclick={() => (adminTab = 'users')}>ユーザー</button>
-						<button class="tab {adminTab === 'federation' ? 'active' : ''}" onclick={() => (adminTab = 'federation')}>連合ポリシー</button>
-						<button class="tab {adminTab === 'relays' ? 'active' : ''}" onclick={() => (adminTab = 'relays')}>リレー</button>
-						<button class="tab {adminTab === 'deliveries' ? 'active' : ''}" onclick={() => (adminTab = 'deliveries')}>配信ログ</button>
-						<button class="tab {adminTab === 'reports' ? 'active' : ''}" onclick={() => (adminTab = 'reports')}>通報</button>
-						<button class="tab {adminTab === 'audit' ? 'active' : ''}" onclick={() => (adminTab = 'audit')}>監査ログ</button>
-						<span class="spacer"></span>
-						<button class="ghost sm" onclick={() => loadAdmin()} disabled={adminBusy}>更新</button>
-					</div>
-					{#if adminNotice}<div class="banner info" style="margin: 0">{adminNotice}</div>{/if}
+				<section class="list-page settings-page admin-page">
+					<div class="admin-layout">
+						<nav class="admin-side" aria-label="管理メニュー">
+							<div class="admin-side-title">管理コンソール</div>
+							<button class="admin-tab {adminTab === 'overview' ? 'active' : ''}" aria-current={adminTab === 'overview' ? 'page' : undefined} onclick={() => (adminTab = 'overview')}>概要</button>
+							<button class="admin-tab {adminTab === 'users' ? 'active' : ''}" aria-current={adminTab === 'users' ? 'page' : undefined} onclick={() => (adminTab = 'users')}>ユーザー</button>
+							<button class="admin-tab {adminTab === 'federation' ? 'active' : ''}" aria-current={adminTab === 'federation' ? 'page' : undefined} onclick={() => (adminTab = 'federation')}>連合ポリシー</button>
+							<button class="admin-tab {adminTab === 'relays' ? 'active' : ''}" aria-current={adminTab === 'relays' ? 'page' : undefined} onclick={() => (adminTab = 'relays')}>リレー</button>
+							<button class="admin-tab {adminTab === 'deliveries' ? 'active' : ''}" aria-current={adminTab === 'deliveries' ? 'page' : undefined} onclick={() => (adminTab = 'deliveries')}>配信ログ</button>
+							<button class="admin-tab {adminTab === 'reports' ? 'active' : ''}" aria-current={adminTab === 'reports' ? 'page' : undefined} onclick={() => (adminTab = 'reports')}>通報</button>
+							<button class="admin-tab {adminTab === 'audit' ? 'active' : ''}" aria-current={adminTab === 'audit' ? 'page' : undefined} onclick={() => (adminTab = 'audit')}>監査ログ</button>
+							<div class="admin-side-divider"></div>
+							<button class="ghost sm admin-refresh" onclick={() => loadAdmin()} disabled={adminBusy}>更新</button>
+						</nav>
+						<div class="admin-main">
+							{#if adminNotice}<div class="banner info" style="margin: 0">{adminNotice}</div>{/if}
 
 					{#if adminTab === 'overview'}
 						{#if adminOverview}
@@ -3201,6 +3204,8 @@
 							</div>
 						</div>
 					{/if}
+						</div>
+					</div>
 				</section>
 			{/if}
 			</main>

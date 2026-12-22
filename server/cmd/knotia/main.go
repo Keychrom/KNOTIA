@@ -267,6 +267,7 @@ func main() {
 	atprotoSync.SetDefaultEndpoint(cfg("atproto_jetstream"))
 	concrntSync := concrntsync.NewService(st, concrntAdapter, mapper, clock, logger)
 	matrixSync := matrixsync.NewService(st, matrixAdapter, mapper, clock, logger)
+	apiServer.SetMatrixService(matrixSync)
 	relayHooks := api.RelayHooks{
 		Nostr: func(relays []model.Relay) {
 			if len(relays) == 0 {

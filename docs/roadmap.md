@@ -344,7 +344,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: store redirect/dedupe/moved state, migration service local handover + alias + conflict, API move endpoint/password/moved guard/account view
 - [x] Spec (`core/account-migration.md`), READMEs and release notes `server/release/releases/0.8.18.json`
 
-## v0.8.19 — Major update: Matrix protocol (read-only public rooms, profiles & ingestion) (current)
+## v0.8.19 — Major update: Matrix protocol (read-only public rooms, profiles & ingestion)
 
 - [x] Matrix adapter (`adapters/matrix`): Client-Server API profile (`/_matrix/client/v3/profile`), public room directory (`/_matrix/client/v3/publicRooms`), room messages (`/_matrix/client/v3/rooms/{roomId}/messages`); `mxc://` avatar/media URL conversion via media download endpoint
 - [x] Message mapping: `m.text` / `m.notice` / `m.emote` / `m.image` / `m.file` / `m.video` / `m.audio`, replies (`m.in_reply_to`), mentions (`m.mentions`), media attachments with mimetype/filename; capabilities are read-only (writes unsupported)
@@ -354,9 +354,19 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: mock Matrix server ingestion (text + mxc image, profile, dedupe), relay validation; existing invalid-protocol tests updated for Matrix support
 - [x] Spec (`interoperability/matrix.md`, `interoperability/relays.md` §3.5), settings catalogue, READMEs and release notes `server/release/releases/0.8.19.json`
 
+## v0.8.20 — Major update: Matrix client (rooms, join, posting, replies & media) (current)
+
+- [x] Public Matrix API: `GET /api/v1/matrix/rooms` (configured-homeserver public directory with `server` validation and room `server` tags) and `GET /api/v1/matrix/rooms/{roomID}/messages` (mapped KNOTIA posts, token/guest message reads, limits, unknown-server rejection)
+- [x] Browser Matrix Client-Server API library (`web/src/lib/matrix.ts`): client-held homeserver + access token in localStorage (never sent to KNOTIA), `whoami` validation, direct CORS requests to the homeserver, public/joined room discovery, room state metadata, recent messages, join/leave, text send, replies (`m.in_reply_to`), media upload + send with image dimensions, authenticated media download as blob URLs, mini profile cache and friendly Matrix error messages
+- [x] Matrix page (`MatrixView.svelte` / `MatrixMedia.svelte`): 参加済みルーム / 公開ルーム tabs with search and homeserver selector, read-only preview without a token via the KNOTIA Matrix API, join/leave, timeline with sender names, reply context, encrypted-message placeholder, image/video/audio/file rendering, composer with reply target and file attachment
+- [x] Settings → 連携・Identity → Matrix card: homeserver URL + access token (localStorage only), connection test via `whoami`, save/delete, link to the Matrix page
+- [x] Web UI navigation and view routing include Matrix; capability notes clarify server-side read-only adapter vs browser-side writes
+- [x] Tests: Matrix API public rooms/messages/validation, existing ingestion/profile tests; Svelte typecheck/build
+- [x] Spec (`interoperability/matrix.md`), relays/settings docs, READMEs and release notes `server/release/releases/0.8.20.json`
+
 ## Later
 
 - [ ] Additional migration polish (remote ActivityPub alsoKnownAs setup guidance, moving media/DMs)
-- [ ] Matrix writes / room joining / E2EE decryption and full sync
+- [ ] Matrix E2EE decryption and full incremental sync (browser room joining and writes shipped in v0.8.20)
 - [ ] Custom protocol support via external adapter plugins
 - [ ] Third-party clients using the SDK and public API

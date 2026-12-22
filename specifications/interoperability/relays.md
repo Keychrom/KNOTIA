@@ -147,6 +147,10 @@ Every change is recorded in the audit log with action `relay.add`,
 - The background Matrix ingestion service reads world-readable / guest-joinable
   public rooms, ingests recent room messages into the timeline (protocol
   `matrix`), dedupes and prunes to the newest 500 cached Matrix posts.
+- Read-only room discovery and message preview are exposed at
+  `GET /api/v1/matrix/rooms` and `GET /api/v1/matrix/rooms/{roomID}/messages`
+  (see `interoperability/matrix.md`). Interactive joining and posting happen
+  in the browser with a client-held Matrix access token.
 
 Implementation: `server/api/relays.go`, `server/model/relay.go`,
 `server/store/relays.go`, `server/store/retention.go`, `server/apub/relays.go`,

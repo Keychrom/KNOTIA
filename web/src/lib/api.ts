@@ -569,6 +569,33 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	return (await res.json()) as T;
 }
 
+export interface MatrixRoomInfo {
+	room_id: string;
+	server?: string;
+	name?: string;
+	topic?: string;
+	avatar_url?: string;
+	canonical_alias?: string;
+	world_readable?: boolean;
+	guest_can_join?: boolean;
+	num_joined_members?: number;
+	room_type?: string;
+}
+
+export interface MatrixRoomsResponse {
+	rooms: MatrixRoomInfo[];
+	count: number;
+	servers?: string[];
+}
+
+export interface MatrixRoomMessagesResponse {
+	room_id: string;
+	server: string;
+	room?: MatrixRoomInfo;
+	posts: PostView[];
+	count: number;
+}
+
 export interface MediaInfo {
 	id: string;
 	account_id: string;
@@ -1105,6 +1132,19 @@ export const api = {
 		}),
 	capabilities: () =>
 		request<{ capabilities: CapabilitySet[]; version?: string }>('/api/v1/capabilities'),
+	matrixRooms: (server?: string) =>
+		request<MatrixRoomsResponse>(
+			server ? `/api/v1/matrix/rooms?server=${encodeURIComponent(server)}` : '/api/v1/matrix/rooms'
+		),
+	matrixRoomMessages: (roomId: string, server?: string, limit = 40) => {
+		const params = new URLSearchParams();
+		if (server) params.set('server', server);
+		if (limit) params.set('limit', String(limit));
+		const query = params.toString();
+		return request<MatrixRoomMessagesResponse>(
+			`/api/v1/matrix/rooms/${encodeURIComponent(roomId)}/messages${query ? `?${query}` : ''}`
+		);
+	},
 	updates: () => request<UpdatesResponse>('/api/v1/updates'),
 	update: (version: string) =>
 		request<UpdateInfo>(`/api/v1/updates/${encodeURIComponent(version)}`),

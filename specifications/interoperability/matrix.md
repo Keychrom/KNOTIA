@@ -2,7 +2,7 @@
 
 - Spec: `interoperability/matrix`
 - Protocol: Matrix Client-Server API v3 (https://spec.matrix.org/)
-- Version: 0.1 (read-only)
+- Version: 0.2 (read-only server adapter + browser Matrix client)
 
 ## 1. Purpose
 
@@ -50,7 +50,54 @@ token where the homeserver permits guest registration) is used for reads.
   accounts mentioned in `m.mentions.user_ids`.
 - `m.mentions.user_ids` are mapped to mentions.
 
-## 5. Ingestion service
+## 5. HTTP API
+
+- `GET /api/v1/matrix/rooms[?server=<configured homeserver>]` — public room
+  directory for the configured Matrix homeservers; each room includes
+  `server`. A `server` value that is not in the configured homeserver list is
+  rejected with `400 invalid_input`. Response: `{ rooms, count, servers }`.
+- `GET /api/v1/matrix/rooms/{roomID}/messages[?server=...&limit=N]` — recent
+  room messages mapped to KNOTIA posts (oldest-first), with room metadata;
+  `limit` defaults to 30 and must be between 1 and 50. Reads use the adapter's
+  configured access token or guest token. Response:
+  `{ room_id, server, room, posts, count }`.
+- Both endpoints return `503 matrix_not_configured` when no Matrix service is
+  wired (for example in minimal test servers).
+
+## 6. Browser Matrix client
+
+The Web UI implements a direct Matrix client (`web/src/lib/matrix.ts`) that
+keeps the Matrix homeserver URL and access token in browser `localStorage`
+only. The token is never sent to KNOTIA; all requests go directly from the
+browser to the Matrix homeserver (CORS is required by the Matrix specification).
+
+- Settings → 連携・Identity → Matrix validates the token with
+  `GET /_matrix/client/v3/account/whoami`, then stores homeserver, token and
+  user ID locally.
+- Matrix page:
+  - 参加済みルーム: `GET /_matrix/client/v3/joined_rooms` plus room state
+    (`m.room.name`, `m.room.canonical_alias`, `m.room.topic`).
+  - 公開ルーム: KNOTIA `/api/v1/matrix/rooms` (falls back to direct
+    `/_matrix/client/v3/publicRooms`).
+  - Room timeline: `GET /_matrix/client/v3/rooms/{roomId}/messages` with a
+    `m.room.message` / `m.room.encrypted` filter; encrypted events render a
+    placeholder because E2EE decryption is not supported.
+  - Join/leave: `POST /_matrix/client/v3/join/{roomIdOrAlias}` and
+    `POST /_matrix/client/v3/rooms/{roomId}/leave`.
+  - Sending: `PUT /_matrix/client/v3/rooms/{roomId}/send/m.room.message/{txnId}`
+    with `m.text` and optional `m.relates_to.m.in_reply_to`.
+  - Media: upload via `POST /_matrix/media/v3/upload`, send with
+    `msgtype` chosen from MIME type (`m.image` / `m.video` / `m.audio` /
+    `m.file`) and image dimensions; downloads use authenticated
+    `/_matrix/client/v1/media/download/...` with fallback to
+    `/_matrix/media/v3/download/...`, rendered as Blob URLs.
+- Without a saved token, the Matrix page can still preview public rooms via
+  the read-only KNOTIA API when the homeserver permits guest/world-readable
+  reads.
+- Limitations: no E2EE decryption, no full `/sync` incremental sync and no
+  server-side Matrix writes; the ingestion adapter remains read-only.
+
+## 7. Ingestion service
 
 - Runs on startup and every 90 seconds (`server/matrix`).
 - For each configured homeserver: lists public rooms (bounded to 20 rooms per
@@ -63,5 +110,7 @@ token where the homeserver permits guest registration) is used for reads.
   `media_upload`) unsupported. There is no Matrix write/join/E2EE support.
 
 Implementation: `adapters/matrix/matrix.go`, `server/matrix/service.go`,
-`server/api/relays.go`, `server/api/settings.go`, `server/model/relay.go`,
-`server/model/timeline_view.go`, `web/src/routes/+page.svelte`.
+`server/api/matrix.go`, `server/api/relays.go`, `server/api/settings.go`,
+`server/model/relay.go`, `server/model/timeline_view.go`,
+`web/src/lib/matrix.ts`, `web/src/lib/MatrixView.svelte`,
+`web/src/lib/MatrixMedia.svelte`, `web/src/routes/+page.svelte`.

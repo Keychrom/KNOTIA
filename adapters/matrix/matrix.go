@@ -32,6 +32,7 @@ const (
 // Room is a Matrix public room directory entry.
 type Room struct {
 	ID             string `json:"room_id"`
+	Server         string `json:"server,omitempty"`
 	Name           string `json:"name"`
 	Topic          string `json:"topic"`
 	AvatarURL      string `json:"avatar_url"`
@@ -155,7 +156,7 @@ func (a *Adapter) Capabilities(ctx context.Context) (adapter.CapabilitySet, erro
 		Notes: map[adapter.Capability]string{
 			adapter.CapFetchProfile: "Reads Matrix public profiles and converts mxc:// avatars to media URLs.",
 			adapter.CapFetchPost:    "Reads public room messages with a homeserver access token or guest token; supports text, notice, emote, image, file, video, audio and replies.",
-			adapter.CapPublish:      "Matrix writes (join/send) are not implemented; this adapter is read-only.",
+			adapter.CapPublish:      "The server-side adapter is read-only; join/send/reply/media writes are performed by the browser Matrix client with a client-held access token.",
 		},
 	}, nil
 }
@@ -293,6 +294,7 @@ func (a *Adapter) ListPublicRooms(ctx context.Context, baseURL string) ([]Room, 
 		return nil, fmt.Errorf("matrix: publicRooms status %d: %s", status, strings.TrimSpace(string(data)))
 	}
 	for i := range page.Chunk {
+		page.Chunk[i].Server = baseURL
 		page.Chunk[i].AvatarURL = a.mediaURL(baseURL, page.Chunk[i].AvatarURL)
 	}
 	return page.Chunk, nil

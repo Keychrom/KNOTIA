@@ -5,6 +5,16 @@
 	import { BunkerSigner, parseBunkerInput } from 'nostr-tools/nip46';
 	import { SimplePool } from 'nostr-tools/pool';
 	import Icon from '$lib/Icon.svelte';
+	import MatrixView from '$lib/MatrixView.svelte';
+	import {
+		MatrixClient,
+		clearMatrixSession,
+		loadMatrixSession,
+		matrixErrorText,
+		normalizeMatrixHomeserver,
+		saveMatrixSession,
+		type MatrixSession
+	} from '$lib/matrix';
 	import {
 		isValidConcrntCredential,
 		newConcrntCDID,
@@ -143,6 +153,7 @@
 		| 'drafts'
 		| 'feedback'
 		| 'concrnt'
+		| 'matrix'
 		| 'thread'
 		| 'user'
 		| 'profile'
@@ -198,6 +209,7 @@
 		| 'search'
 		| 'feeds'
 		| 'concrnt'
+		| 'matrix'
 		| 'bookmarks'
 		| 'lists'
 		| 'drafts'
@@ -233,6 +245,7 @@
 		| 'search'
 		| 'feeds'
 		| 'concrnt'
+		| 'matrix'
 		| 'bookmarks'
 		| 'lists'
 		| 'drafts'
@@ -281,6 +294,7 @@
 		| 'search'
 		| 'feeds'
 		| 'concrnt'
+		| 'matrix'
 		| 'bookmarks'
 		| 'lists'
 		| 'drafts'
@@ -325,6 +339,11 @@
 	let concrntNotice = $state('');
 	let concrntTargetURI = $state('');
 	let concrntCrosspostEnabled = $state(true);
+	let matrixSession = $state<MatrixSession | null>(null);
+	let matrixHomeserverInput = $state('https://matrix.org');
+	let matrixTokenInput = $state('');
+	let matrixNotice = $state('');
+	let matrixBusy = $state(false);
 	let concrntReady = $derived(isValidConcrntCredential(concrntIdentityKey));
 	let concrntTargetCommunity = $derived<CommunityInfo | null>(
 		concrntTargetURI
@@ -517,6 +536,8 @@
 								? 'フィード'
 								: view === 'concrnt'
 									? 'Concrnt'
+									: view === 'matrix'
+									? 'Matrix'
 									: view === 'bookmarks'
 								? 'ブックマーク'
 								: view === 'lists'
@@ -561,6 +582,7 @@
 		clockTimer = setInterval(updateClock, 20000);
 		window.addEventListener('popstate', handlePopState);
 		loadConcrntIdentity();
+		loadMatrixIdentity();
 		void initNostrKey();
 		void init();
 	});
@@ -2183,6 +2205,42 @@
 		localStorage.removeItem('knotia-concrnt-key');
 	}
 
+	function loadMatrixIdentity() {
+		const session = loadMatrixSession();
+		matrixSession = session;
+		if (session) matrixHomeserverInput = session.homeserver;
+	}
+
+	async function saveMatrixIdentity() {
+		matrixBusy = true;
+		matrixNotice = '';
+		error = '';
+		try {
+			const homeserver = normalizeMatrixHomeserver(matrixHomeserverInput);
+			const token = matrixTokenInput.trim();
+			if (!token) throw new Error('Matrix アクセストークンを入力してください');
+			const probe = new MatrixClient({ homeserver, accessToken: token, userId: '' });
+			const userId = await probe.whoami();
+			const session: MatrixSession = { homeserver, accessToken: token, userId };
+			saveMatrixSession(session);
+			matrixSession = session;
+			matrixHomeserverInput = homeserver;
+			matrixTokenInput = '';
+			matrixNotice = `Matrix に接続しました: ${userId} @ ${homeserver}（トークンはこのブラウザー内のみ保存）`;
+		} catch (e) {
+			error = matrixErrorText(e);
+		} finally {
+			matrixBusy = false;
+		}
+	}
+
+	function clearMatrixIdentity() {
+		clearMatrixSession();
+		matrixSession = null;
+		matrixTokenInput = '';
+		matrixNotice = 'Matrix 接続情報を削除しました（ブラウザー内）';
+	}
+
 	async function loadConcrntCommunities() {
 		if (concrntLoading) return;
 		concrntLoading = true;
@@ -2440,6 +2498,8 @@
 			| 'search'
 			| 'feeds'
 			| 'concrnt'
+			| 'matrix'
+		| 'matrix'
 			| 'bookmarks'
 		| 'lists'
 		| 'drafts'
@@ -2480,6 +2540,8 @@
 				concrntPosts = [];
 				concrntNotice = '';
 				await loadConcrntCommunities();
+			} else if (target === 'matrix') {
+				loadMatrixIdentity();
 			} else if (target === 'bookmarks') {
 				await loadBookmarks();
 			} else if (target === 'lists') {
@@ -2632,6 +2694,7 @@
 		adminNotice = '';
 		mediaLibraryNotice = '';
 		loadConcrntIdentity();
+		loadMatrixIdentity();
 		if (concrntReady) void loadConcrntCommunities();
 		try {
 			await Promise.all([loadTokens(), loadPasskeys(), loadSafety(), loadMediaLibrary()]);
@@ -4877,6 +4940,9 @@
 				<button class="nav-item {view === 'concrnt' ? 'active' : ''}" onclick={() => switchView('concrnt')}>
 					<Icon name="hash" /><span>Concrnt</span>
 				</button>
+				<button class="nav-item {view === 'matrix' ? 'active' : ''}" onclick={() => void switchView('matrix')}>
+					<Icon name="grid" /><span>Matrix</span>
+				</button>
 				<button class="nav-item {view === 'updates' ? 'active' : ''}" onclick={() => openUpdates()}>
 					<Icon name="history" /><span>更新履歴</span>
 				</button>
@@ -6090,6 +6156,13 @@
 						{/if}
 					{/if}
 				</section>
+			{:else if view === 'matrix'}
+				<MatrixView
+					session={matrixSession}
+					onOpenSettings={() => void openSettings('links')}
+					onSessionChange={(session) => {
+						matrixSession = session;
+					}} />
 			{:else if view === 'feeds'}
 				<section class="list-page">
 					<div class="settings-card">
@@ -6758,6 +6831,46 @@
 									<p class="muted small">
 										コミュニティを選ぶと、ホームの投稿欄から公開投稿をそのコミュニティにも投稿できます。
 									</p>
+								</div>
+								<div class="settings-card">
+									<h2><Icon name="grid" size={16} /> Matrix（クライアント保持）</h2>
+									<p class="muted small">
+										Matrix のホームサーバー URL とアクセストークンをこのブラウザー（localStorage）にのみ保存します。
+										KNOTIA サーバーには送信されず、ブラウザーから Matrix ホームサーバーへ直接接続します（CORS 必須）。
+										公開ルーム・参加済みルームの閲覧、ルーム参加、テキスト／返信／メディア送信に対応します。
+										E2EE ルームの復号とフル同期は未対応です。
+									</p>
+									{#if matrixSession}
+										<p class="small">
+											<span class="vis-tag">接続済み</span>
+											<code>{matrixSession.userId || '(whoami 未取得)'}</code> @ {matrixSession.homeserver}
+											<button class="link-btn" onclick={clearMatrixIdentity}>接続を削除</button>
+										</p>
+									{:else}
+										<label class="field">
+											Matrix ホームサーバー URL
+											<input bind:value={matrixHomeserverInput} placeholder="https://matrix.org" autocomplete="off" />
+										</label>
+										<label class="field">
+											Matrix アクセストークン
+											<input
+												type="password"
+												bind:value={matrixTokenInput}
+												placeholder="syt_… / access token"
+												autocomplete="off" />
+										</label>
+										<button class="primary sm" onclick={() => void saveMatrixIdentity()} disabled={matrixBusy}>
+											{matrixBusy ? '確認中…' : '接続して保存'}
+										</button>
+									{/if}
+									{#if matrixNotice}
+										<div class="banner info" style="margin-top: 8px">{matrixNotice}</div>
+									{/if}
+									<div class="composer-row" style="margin-top: 12px; flex-wrap: wrap">
+										<span class="muted small">アクセストークンは Matrix クライアントのログイン情報から取得できます。</span>
+										<span class="spacer"></span>
+										<button class="ghost sm" onclick={() => void switchView('matrix')}>Matrix ページを開く</button>
+									</div>
 								</div>
 						</div>
 					{:else if settingsSection === 'security'}

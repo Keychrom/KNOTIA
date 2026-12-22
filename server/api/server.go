@@ -20,6 +20,7 @@ import (
 	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
+	matrixsync "github.com/knotia-project/knotia/server/matrix"
 	mediapkg "github.com/knotia-project/knotia/server/media"
 	"github.com/knotia-project/knotia/server/model"
 	"github.com/knotia-project/knotia/server/release"
@@ -113,6 +114,7 @@ type Server struct {
 	settingsDefaults map[string]string
 	settingsApply    func(values map[string]string) error
 	accountMover     AccountMover
+	matrixService    *matrixsync.Service
 }
 
 // SetCORSOrigin changes the allowed browser origin at runtime.
@@ -140,6 +142,11 @@ func (s *Server) SetRelayHooks(hooks RelayHooks) {
 // commit endpoints.
 func (s *Server) SetConcrntService(service ConcrntService) {
 	s.concrntService = service
+}
+
+// SetMatrixService enables Matrix public room and room message read endpoints.
+func (s *Server) SetMatrixService(service *matrixsync.Service) {
+	s.matrixService = service
 }
 
 // SetKNPKeyRotator enables admin KNP key rotation.
@@ -334,6 +341,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/atproto/session", s.handleATProtoSession)
 	mux.HandleFunc("GET /api/v1/concrnt/communities", s.handleConcrntCommunities)
 	mux.HandleFunc("POST /api/v1/concrnt/commit", s.handleConcrntCommit)
+	mux.HandleFunc("GET /api/v1/matrix/rooms", s.handleMatrixRooms)
+	mux.HandleFunc("GET /api/v1/matrix/rooms/{roomID}/messages", s.handleMatrixRoomMessages)
 	mux.HandleFunc("GET /api/v1/notifications", s.handleNotifications)
 	mux.HandleFunc("POST /api/v1/notifications/read", s.handleNotificationsRead)
 	mux.HandleFunc("GET /api/v1/deliveries", s.handleDeliveries)

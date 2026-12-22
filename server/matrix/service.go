@@ -3,11 +3,15 @@ package matrix
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/knotia-project/knotia/server/adapter"
 
 	matrixadapter "github.com/knotia-project/knotia/adapters/matrix"
 	"github.com/knotia-project/knotia/server/interop"
@@ -57,6 +61,111 @@ func (s *Service) SetInterval(d time.Duration) {
 		s.interval = d
 		s.mu.Unlock()
 	}
+}
+
+// Servers returns the configured homeserver base URLs.
+func (s *Service) Servers() []string {
+	return s.adapter.BaseURLs()
+}
+
+// resolveServer validates a requested homeserver against the configured list.
+// An empty value selects the first configured homeserver.
+func (s *Service) resolveServer(raw string) (string, error) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	servers := s.adapter.BaseURLs()
+	if raw == "" {
+		if len(servers) == 0 {
+			return "", errors.New("matrix: no homeservers configured")
+		}
+		return strings.TrimRight(servers[0], "/"), nil
+	}
+	for _, server := range servers {
+		if strings.EqualFold(strings.TrimRight(server, "/"), raw) {
+			return strings.TrimRight(server, "/"), nil
+		}
+	}
+	return "", fmt.Errorf("%w: Matrix homeserver %s is not configured", adapter.ErrInvalidInput, raw)
+}
+
+// ListPublicRooms returns public rooms for one configured homeserver, or the
+// union across all configured homeservers when server is empty. The second
+// return value always lists the configured homeservers.
+func (s *Service) ListPublicRooms(ctx context.Context, server string) ([]matrixadapter.Room, []string, error) {
+	servers := s.adapter.BaseURLs()
+	if strings.TrimSpace(server) != "" {
+		srv, err := s.resolveServer(server)
+		if err != nil {
+			return nil, servers, err
+		}
+		rooms, err := s.adapter.ListPublicRooms(ctx, srv)
+		if err != nil {
+			return nil, servers, err
+		}
+		return rooms, servers, nil
+	}
+	var rooms []matrixadapter.Room
+	var lastErr error
+	ok := 0
+	for _, srv := range servers {
+		if ctx.Err() != nil {
+			return rooms, servers, ctx.Err()
+		}
+		batch, err := s.adapter.ListPublicRooms(ctx, srv)
+		if err != nil {
+			lastErr = err
+			s.logger.Debug("matrix: public room listing failed", "server", srv, "err", err)
+			continue
+		}
+		ok++
+		rooms = append(rooms, batch...)
+	}
+	if ok == 0 && lastErr != nil {
+		return nil, servers, lastErr
+	}
+	return rooms, servers, nil
+}
+
+// RoomTimeline reads recent messages from a room and maps them to KNOTIA
+// posts. It is exposed by the public Matrix API for read-only room previews.
+func (s *Service) RoomTimeline(ctx context.Context, server, roomID string, limit int) ([]model.Post, matrixadapter.Room, string, error) {
+	srv, err := s.resolveServer(server)
+	if err != nil {
+		return nil, matrixadapter.Room{}, "", err
+	}
+	roomID = strings.TrimSpace(roomID)
+	if roomID == "" {
+		return nil, matrixadapter.Room{}, srv, fmt.Errorf("%w: room_id is required", adapter.ErrInvalidInput)
+	}
+	if limit <= 0 {
+		limit = 30
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	room := matrixadapter.Room{ID: roomID, Server: srv}
+	if rooms, err := s.adapter.ListPublicRooms(ctx, srv); err == nil {
+		for _, candidate := range rooms {
+			if candidate.ID == roomID {
+				room = candidate
+				break
+			}
+		}
+	}
+	events, err := s.adapter.RoomMessages(ctx, srv, roomID, limit)
+	if err != nil {
+		return nil, room, srv, err
+	}
+	sort.SliceStable(events, func(i, j int) bool { return events[i].OriginServerTS < events[j].OriginServerTS })
+	posts := make([]model.Post, 0, len(events))
+	for _, ev := range events {
+		rp, err := s.adapter.MapRoomEvent(ctx, srv, room, ev)
+		if err != nil {
+			continue
+		}
+		post := s.mapper.PostFromRemote(rp)
+		posts = append(posts, post)
+	}
+	return posts, room, srv, nil
 }
 
 // Run syncs immediately and then on a ticker until ctx is cancelled.

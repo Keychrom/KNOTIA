@@ -2211,7 +2211,7 @@
 {:else if !me}
 	<div class="auth-screen">
 		<div class="auth-brand">
-			<div class="logo big">K</div>
+			<div class="logo big"><img src="/logo.png" alt="KNOTIA" /></div>
 			<h1>KNOTIA</h1>
 			<p>Beyond Protocol Boundaries. · One Platform. Every Protocol.</p>
 		</div>
@@ -2277,7 +2277,7 @@
 	<div class="shell">
 		<aside class="nav">
 			<div class="nav-brand">
-				<div class="logo">K</div>
+				<div class="logo"><img src="/logo.png" alt="" /></div>
 				<span>KNOTIA</span>
 			</div>
 			<nav class="nav-list">

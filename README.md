@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="web/static/logo.png" alt="KNOTIA logo" width="140" />
+</p>
+
 # KNOTIA
 
 **Beyond Protocol Boundaries.**  

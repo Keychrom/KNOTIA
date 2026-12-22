@@ -85,6 +85,35 @@ export interface PostView extends Post {
 	viewer_poll?: ViewerPoll;
 }
 
+export interface PostRevision {
+	id: string;
+	post_id: string;
+	content: string;
+	content_warning?: string;
+	attachments?: Attachment[];
+	poll?: Poll;
+	editor_account_id?: string;
+	created_at: string;
+}
+
+export interface AccountImportSummary {
+	profile: boolean;
+	posts: number;
+	posts_skipped: number;
+	feeds: number;
+	feeds_skipped: number;
+	timeline_views: number;
+	timeline_views_skipped: number;
+	following: number;
+	following_skipped: number;
+}
+
+export interface AccountImportResult {
+	account: Account;
+	imported: AccountImportSummary;
+	errors: string[];
+}
+
 export interface LinkedIdentity {
 	id: string;
 	account_id: string;
@@ -510,8 +539,54 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ name, protocols })
 		}),
+	updateTimelineView: (
+		id: string,
+		body: { name?: string; protocols?: string[] }
+	) =>
+		request<{ view: TimelineViewInfo }>(`/api/v1/timeline/views/${encodeURIComponent(id)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		}),
+	reorderTimelineViews: (ids: string[]) =>
+		request<{ views: TimelineViewInfo[]; count: number }>('/api/v1/timeline/views/reorder', {
+			method: 'POST',
+			body: JSON.stringify({ ids })
+		}),
 	deleteTimelineView: (id: string) =>
 		request<void>(`/api/v1/timeline/views/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	postRevisions: (postId: string) =>
+		request<{ revisions: PostRevision[]; count: number }>(
+			`/api/v1/posts/${encodeURIComponent(postId)}/revisions`
+		),
+	exportAccount: () => request<Record<string, unknown>>('/api/v1/accounts/me/export'),
+	importAccount: (archive: unknown) =>
+		request<AccountImportResult>('/api/v1/accounts/me/import', {
+			method: 'POST',
+			body: JSON.stringify(archive)
+		}),
+	exportOPML: async (): Promise<string> => {
+		const res = await fetch(`${API_BASE}/api/v1/feeds/opml`, { credentials: 'include' });
+		if (!res.ok) {
+			let message = `HTTP ${res.status}`;
+			let code = 'error';
+			try {
+				const body = await res.json();
+				if (body?.error) {
+					message = body.error.message ?? message;
+					code = body.error.code ?? code;
+				}
+			} catch {
+				// ignore non-JSON error bodies
+			}
+			throw new ApiError(message, code, res.status);
+		}
+		return await res.text();
+	},
+	importOPML: (opml: string) =>
+		request<{ imported: number; skipped: number; errors: string[] }>('/api/v1/feeds/opml', {
+			method: 'POST',
+			body: JSON.stringify({ opml })
+		}),
 	capabilities: () =>
 		request<{ capabilities: CapabilitySet[]; version?: string }>('/api/v1/capabilities'),
 	updates: () => request<UpdatesResponse>('/api/v1/updates'),

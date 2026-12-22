@@ -68,6 +68,14 @@ emitted as RSS `<enclosure>` elements with absolute URLs.
 - `POST /api/v1/feeds/{id}/refresh` — refresh now (owner or admin); returns
   `{ "feed": …, "new_posts": n }`.
 - `GET /api/v1/feeds/items?limit=50` — newest ingested RSS/Atom posts (public).
+- `GET /api/v1/feeds/opml` — export the caller's subscriptions as OPML 2.0
+  (`Content-Type: text/x-opml`, `Content-Disposition: attachment`;
+  `xmlUrl` / `htmlUrl` per feed; auth).
+- `POST /api/v1/feeds/opml` — import a raw OPML XML body or JSON
+  `{ "opml": "<opml …>" }` (auth; body ≤ 512 KiB, ≤ 200 outlines). Every
+  `xmlUrl` outline (including nested folders) is subscribed through the normal
+  feed fetch; already-subscribed URLs are skipped and per-feed failures are
+  returned in `errors`. Response: `{ "imported", "skipped", "errors" }`.
 
 ## 4. Status
 

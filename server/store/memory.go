@@ -28,6 +28,7 @@ type Memory struct {
 	identityOrder     []string
 	posts             map[string]*model.Post
 	postOrder         []string
+	postRevisions     map[string][]*model.PostRevision // key: post ID, oldest first
 	reactions         map[string]*model.Reaction
 	reactionOrder     []string
 	follows           map[string]*model.Follow
@@ -67,6 +68,7 @@ func NewMemory() *Memory {
 		accounts:         make(map[string]*model.Account),
 		identities:       make(map[string]*model.LinkedIdentity),
 		posts:            make(map[string]*model.Post),
+		postRevisions:    make(map[string][]*model.PostRevision),
 		reactions:        make(map[string]*model.Reaction),
 		follows:          make(map[string]*model.Follow),
 		notifications:    make(map[string]*model.Notification),

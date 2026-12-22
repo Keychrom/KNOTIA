@@ -302,6 +302,21 @@ func (r *Router) EditPost(ctx context.Context, accountID, postID string, in Edit
 		return nil, fmt.Errorf("%w: post content is empty", ErrInvalidInput)
 	}
 	now := r.clock()
+	if existing.Content != content || existing.ContentWarning != contentWarning || !sameAttachments(existing.Attachments, attachments) {
+		rev := &model.PostRevision{
+			ID:             model.NewID("rev"),
+			PostID:         existing.ID,
+			Content:        existing.Content,
+			ContentWarning: existing.ContentWarning,
+			Attachments:    append([]model.Attachment(nil), existing.Attachments...),
+			Poll:           existing.Poll,
+			EditorID:       account.ID,
+			CreatedAt:      now,
+		}
+		if err := r.store.AddPostRevision(rev); err != nil {
+			return nil, mapStoreErr(err)
+		}
+	}
 	updated := *existing
 	updated.Content = content
 	updated.ContentWarning = contentWarning
@@ -1045,6 +1060,18 @@ func applyDeliveryResult(d *model.Delivery, res *adapter.DeliveryResult) {
 			d.Reason = "adapter reported delivery failure"
 		}
 	}
+}
+
+func sameAttachments(a, b []model.Attachment) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func mapStoreErr(err error) error {

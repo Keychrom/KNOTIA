@@ -92,6 +92,33 @@ Native KNOTIA posts are KNOTIA objects; remote posts are stored with provenance.
   ActivityPub Note objects carry `quote`; AT Protocol records use
   `embed.record` when the quoted post comes from AT Protocol.
 
+### 1.4 Edit history (v0.8.2)
+
+Every edit of a native post that changes `content`, `content_warning` or
+`attachments` first appends a snapshot of the previous version:
+
+```json
+{
+  "id": "urn:knotia:rev:…",
+  "post_id": "urn:knotia:post:…",
+  "content": "previous text",
+  "content_warning": "…",
+  "attachments": [],
+  "poll": null,
+  "editor_account_id": "urn:knotia:user:…",
+  "created_at": "2026-12-23T12:05:00Z"
+}
+```
+
+- `GET /api/v1/posts/{id}/revisions` returns
+  `{ "revisions": [ … ], "count": n }`, newest revision first.
+- Public posts are readable without authentication. For `unlisted`,
+  `followers`, `mentioned` and `private` posts only the owning account (or an
+  admin) may read the history (`401` unauthenticated, `403` other accounts).
+- Revisions are persisted in the state snapshot (`post_revisions`) and are not
+  federated.
+- The Web UI exposes the history from the "編集済み" label on edited posts.
+
 ## 2. Provenance
 
 Every object carries `source`:

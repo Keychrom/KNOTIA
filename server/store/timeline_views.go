@@ -41,6 +41,61 @@ func (m *Memory) ListTimelineViews(accountID string) []model.TimelineView {
 	return out
 }
 
+// UpdateTimelineView replaces the name and protocols of a saved view owned by
+// accountID, rejecting duplicate names (case-insensitive) for that account.
+func (m *Memory) UpdateTimelineView(accountID, id, name string, protocols []model.Protocol) (*model.TimelineView, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v, ok := m.timelineViews[id]
+	if !ok || v.AccountID != accountID {
+		return nil, ErrNotFound
+	}
+	for _, existing := range m.timelineViews {
+		if existing.ID != id && existing.AccountID == accountID &&
+			strings.EqualFold(strings.TrimSpace(existing.Name), strings.TrimSpace(name)) {
+			return nil, ErrConflict
+		}
+	}
+	v.Name = name
+	v.Protocols = append([]model.Protocol(nil), protocols...)
+	cp := *v
+	cp.Protocols = append([]model.Protocol(nil), v.Protocols...)
+	return &cp, nil
+}
+
+// ReorderTimelineViews replaces the ordering of an account's saved views.
+// ids must be a permutation of the account's existing view IDs.
+func (m *Memory) ReorderTimelineViews(accountID string, ids []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	owned := make(map[string]bool)
+	for _, id := range m.timelineViewOrder {
+		if v := m.timelineViews[id]; v != nil && v.AccountID == accountID {
+			owned[id] = true
+		}
+	}
+	if len(ids) != len(owned) {
+		return ErrNotFound
+	}
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if !owned[id] || seen[id] {
+			return ErrNotFound
+		}
+		seen[id] = true
+	}
+	positions := make([]int, 0, len(ids))
+	for i, id := range m.timelineViewOrder {
+		if owned[id] {
+			positions = append(positions, i)
+		}
+	}
+	for i, pos := range positions {
+		m.timelineViewOrder[pos] = ids[i]
+	}
+	return nil
+}
+
 // DeleteTimelineView removes a saved view owned by accountID.
 func (m *Memory) DeleteTimelineView(accountID, id string) error {
 	m.mu.Lock()

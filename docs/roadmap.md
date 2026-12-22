@@ -120,7 +120,8 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Post editing: `PATCH /api/v1/posts/{id}` for own native posts (content, CW, attachments, `edited` / `updated_at`) with Update delivery over KNP and ActivityPub
 - [x] Web UI: profile editing form with avatar upload/image previews in the composer, inline post editing with "編集済み" marker
 - [ ] Media storage backends (S3-compatible), video/audio uploads, image dimension probing
-- [ ] Post edit history and edit-window policy
+- [x] Post edit history: previous-version snapshots saved on edit, `GET /api/v1/posts/{id}/revisions`, Web UI history panel (v0.8.2)
+- [ ] Edit-window policy
 
 ## v0.8 — RSS / Atom feeds
 
@@ -131,7 +132,8 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Outbound feeds: `/feed.xml`, `/atom.xml`, `/users/{username}/feed.xml`, `/users/{username}/atom.xml` (public local posts only)
 - [x] Capability matrix entries for RSS and Atom (read-only feed sources)
 - [x] Web UI: Feeds view (subscribe, refresh, delete, status, ingested posts), RSS/Atom timeline filters and footer links
-- [ ] OPML import/export, WebSub/PubSubHubbub push, per-feed filtering and mute rules
+- [x] OPML import/export (`GET/POST /api/v1/feeds/opml`, Feeds view buttons) (v0.8.2)
+- [ ] WebSub/PubSubHubbub push, per-feed filtering and mute rules
 - [ ] Podcast enclosures / audio and video players
 
 ## v0.9 — Polls, quote posts & video
@@ -173,9 +175,9 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Multi-protocol timeline filtering: `GET /api/v1/timeline?protocols=knotia,activitypub,nostr,atproto,rss,atom` (comma-separated, deduplicated, validated; works with `home`, `local` and `global` scopes; single `protocol=` remains supported)
 - [x] Saved custom views per account: `GET /api/v1/timeline/views`, `POST /api/v1/timeline/views` (`{ "name", "protocols": [...] }`), `DELETE /api/v1/timeline/views/{id}`; names 1–40 characters, protocols restricted to KNOTIA / ActivityPub / Nostr / AT Protocol / RSS / Atom, max 20 views per account, duplicate names rejected (`409`), persisted in the state snapshot
 - [x] Web UI: "+" button beside the refresh button in the home header opens a dialog to name the tab and choose protocols; saved tabs appear in the scope tab bar next to ホーム / ローカル / 連合; clicking a tab loads the filtered federation timeline; "×" deletes a tab
-- [ ] Reordering custom tabs and editing existing tabs in place
+- [x] Reordering custom tabs and editing existing tabs in place (`PATCH /api/v1/timeline/views/{id}`, `POST /api/v1/timeline/views/reorder`, Web UI tab manager) (v0.8.2)
 
-## v0.8.1 — Update history & release versioning (current)
+## v0.8.1 — Update history & release versioning
 
 - [x] Release notes package (`server/release/`): one embedded JSON file per release (`releases/<version>.json`), semver ordering, validation, `CurrentVersion = "0.8.1"`
 - [x] Public API: `GET /api/v1/updates` (current version, latest release, full list newest first) and `GET /api/v1/updates/{version}` (single release, 404 `not_found` for unknown versions); `/healthz` and `/api/v1/capabilities` advertise the running version
@@ -183,9 +185,17 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Version shown in the right footer (`KNOTIA v0.8.1`) and used for all future patch releases (0.8.2, …)
 - [x] Spec (`specifications/core/updates.md`) and README/roadmap documentation
 
+## v0.8.2 — Major update: edit history, tab manager, OPML, account archive (current)
+
+- [x] Post edit history: every edit that changes content, CW or attachments appends a persisted previous-version snapshot (`post_revisions`); `GET /api/v1/posts/{id}/revisions` (newest first; public posts readable, other visibilities owner/admin only); Web UI "編集済み" opens the history panel
+- [x] Custom federation tab editing and reordering: `PATCH /api/v1/timeline/views/{id}` (name and/or protocols, conflict checks), `POST /api/v1/timeline/views/reorder` (exact permutation of the account's views); home header gear button opens a manager with up/down, edit and delete
+- [x] Feed OPML import/export: `GET /api/v1/feeds/opml` (OPML 2.0 attachment of the caller's feeds), `POST /api/v1/feeds/opml` (raw XML or JSON-wrapped; nested outlines, max 512 KiB / 200 outlines, duplicate skip, per-feed errors); Feeds view buttons
+- [x] Account export/import archive (`format: knotia-account-export`, v1): `GET /api/v1/accounts/me/export` and `POST /api/v1/accounts/me/import`; restores profile, native posts (original timestamps, visibility, tags, attachments, polls with votes reset; no federation delivery), feeds, timeline views and following; skips duplicates; never includes or overwrites credentials, tokens, passkeys or identity proofs; Settings → データ・移行 UI
+- [x] Specs (`core/objects.md` §1.4, `core/timeline-views.md`, `core/account-export.md`, `interoperability/rss-atom.md`) and release notes `server/release/releases/0.8.2.json`
+
 ## Later
 
-- [ ] Account migration
+- [ ] Account migration (v0.8.2 adds portable export/import archives; automated server-to-server follower migration remains open)
 - [ ] Matrix integration (public rooms / communities / events)
 - [ ] Custom protocol support via external adapter plugins
 - [ ] Third-party clients using the SDK and public API

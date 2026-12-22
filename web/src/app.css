@@ -2279,3 +2279,109 @@ img.avatar {
 		padding: 14px 14px 24px;
 	}
 }
+
+/* ---------- v0.8.2: edit history & custom tab manager ---------- */
+
+.link-btn.edited-tag {
+	padding: 0;
+	border: none;
+	background: transparent;
+	font-size: 10.5px;
+	color: var(--muted);
+	text-decoration: underline dotted;
+}
+
+.link-btn.edited-tag:hover {
+	color: var(--accent);
+}
+
+.revision-box {
+	margin: 8px 0 4px;
+	padding: 10px 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--bg-elev);
+}
+
+.revision-title {
+	font-size: 12px;
+	font-weight: 700;
+	color: var(--muted);
+}
+
+.revision-item {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.revision-item + .revision-item {
+	padding-top: 8px;
+	border-top: 1px dashed var(--border);
+}
+
+.revision-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 12px;
+}
+
+.revision-content {
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.6;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.revision-attachments {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 12px;
+	color: var(--accent);
+}
+
+.revision-error {
+	margin: 0;
+	color: var(--err);
+}
+
+.view-manager {
+	max-width: 520px;
+}
+
+.view-manager-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.view-manager-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 7px 0;
+	border-bottom: 1px solid var(--border);
+}
+
+.view-manager-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.view-manager-main strong {
+	font-size: 13px;
+}
+
+.view-manager-row .icon-btn {
+	font-size: 14px;
+}

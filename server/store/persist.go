@@ -17,6 +17,7 @@ type snapshot struct {
 	Accounts      []model.Account           `json:"accounts"`
 	Identities    []model.LinkedIdentity    `json:"identities,omitempty"`
 	Posts         []model.Post              `json:"posts,omitempty"`
+	PostRevisions []model.PostRevision      `json:"post_revisions,omitempty"`
 	Reactions     []model.Reaction          `json:"reactions,omitempty"`
 	Follows       []model.Follow            `json:"follows,omitempty"`
 	Notifications []model.Notification      `json:"notifications,omitempty"`
@@ -59,6 +60,11 @@ func (m *Memory) SaveToFile(path string) error {
 	for _, id := range m.postOrder {
 		if p := m.posts[id]; p != nil {
 			snap.Posts = append(snap.Posts, *p)
+		}
+		for _, rev := range m.postRevisions[id] {
+			if rev != nil {
+				snap.PostRevisions = append(snap.PostRevisions, model.ClonePostRevision(rev))
+			}
 		}
 	}
 	for _, id := range m.reactionOrder {
@@ -212,6 +218,11 @@ func (m *Memory) LoadFromFile(path string) error {
 		p := clonePost(&snap.Posts[i])
 		m.posts[p.ID] = p
 		m.postOrder = append(m.postOrder, p.ID)
+	}
+	m.postRevisions = make(map[string][]*model.PostRevision)
+	for i := range snap.PostRevisions {
+		rev := model.ClonePostRevision(&snap.PostRevisions[i])
+		m.postRevisions[rev.PostID] = append(m.postRevisions[rev.PostID], &rev)
 	}
 	m.reactions = make(map[string]*model.Reaction, len(snap.Reactions))
 	m.reactionOrder = m.reactionOrder[:0]

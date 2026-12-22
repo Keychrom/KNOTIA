@@ -20,6 +20,7 @@
 		type FeedInfo,
 		type NotificationItem,
 		type PasskeyInfo,
+		type PostRevision,
 		type PostView,
 		type RelayInfo,
 		type ReportItem,
@@ -117,11 +118,13 @@
 	);
 	let settingsOpen = $state(false);
 	let adminOpen = $state(false);
-	let settingsSection = $state<'profile' | 'links' | 'security' | 'protocols'>('profile');
+	let settingsSection = $state<'profile' | 'links' | 'security' | 'protocols' | 'data'>('profile');
 	let scope = $state<'home' | 'local' | 'global'>('home');
 	let timelineViews = $state<TimelineViewInfo[]>([]);
 	let activeViewId = $state<string | null>(null);
 	let viewFormOpen = $state(false);
+	let viewManagerOpen = $state(false);
+	let editingViewId = $state<string | null>(null);
 	let viewName = $state('');
 	let viewProtocolSelection = $state<string[]>([]);
 	let viewBusy = $state(false);
@@ -145,6 +148,9 @@
 	let feedPosts = $state<PostView[]>([]);
 	let feedUrl = $state('');
 	let feedBusy = $state(false);
+	let opmlBusy = $state(false);
+	let exportBusy = $state(false);
+	let importBusy = $state(false);
 
 	// Nostr signing material stays in the browser (localStorage) or in a
 	// NIP-07 extension; it is never sent to the KNOTIA server.
@@ -208,6 +214,10 @@
 	let editText = $state('');
 	let editCw = $state('');
 	let editBusy = $state(false);
+	let revisionPostId = $state<string | null>(null);
+	let postRevisions = $state<PostRevision[]>([]);
+	let revisionsLoading = $state(false);
+	let revisionsError = $state('');
 
 	let replyingTo = $state<string | null>(null);
 	let replyText = $state('');
@@ -999,6 +1009,25 @@
 		}
 	}
 
+	async function toggleRevisions(post: PostView) {
+		if (revisionPostId === post.id) {
+			revisionPostId = null;
+			return;
+		}
+		revisionPostId = post.id;
+		postRevisions = [];
+		revisionsError = '';
+		revisionsLoading = true;
+		try {
+			const res = await api.postRevisions(post.id);
+			postRevisions = res.revisions ?? [];
+		} catch (e) {
+			revisionsError = describeError(e);
+		} finally {
+			revisionsLoading = false;
+		}
+	}
+
 	async function submitAuth() {
 		if (authBusy) return;
 		error = '';
@@ -1132,10 +1161,39 @@
 	}
 
 	function openViewForm() {
+		editingViewId = null;
 		viewName = '';
 		viewProtocolSelection = [];
+		viewManagerOpen = false;
 		viewFormOpen = true;
 		error = '';
+	}
+
+	function openViewEdit(v: TimelineViewInfo) {
+		editingViewId = v.id;
+		viewName = v.name;
+		viewProtocolSelection = v.protocols.map((p) => String(p));
+		viewManagerOpen = false;
+		viewFormOpen = true;
+		error = '';
+	}
+
+	function closeViewForm() {
+		if (viewBusy) return;
+		viewFormOpen = false;
+		editingViewId = null;
+		viewName = '';
+		viewProtocolSelection = [];
+	}
+
+	function openViewManager() {
+		viewManagerOpen = true;
+		error = '';
+	}
+
+	function closeViewManager() {
+		if (viewBusy) return;
+		viewManagerOpen = false;
 	}
 
 	function toggleViewProtocol(protocol: string) {
@@ -1159,17 +1217,58 @@
 		error = '';
 		notice = '';
 		try {
-			const res = await api.createTimelineView(name, viewProtocolSelection);
-			timelineViews = [...timelineViews, res.view];
-			activeViewId = res.view.id;
-			scope = 'global';
-			filterProtocol = '';
-			viewFormOpen = false;
-			viewName = '';
-			viewProtocolSelection = [];
-			view = 'home';
-			await loadTimeline();
-			notice = `カスタムタブ「${res.view.name}」を保存しました`;
+			if (editingViewId) {
+				const res = await api.updateTimelineView(editingViewId, {
+					name,
+					protocols: viewProtocolSelection
+				});
+				timelineViews = timelineViews.map((v) => (v.id === res.view.id ? res.view : v));
+				const wasActive = activeViewId === res.view.id;
+				viewFormOpen = false;
+				editingViewId = null;
+				viewName = '';
+				viewProtocolSelection = [];
+				if (wasActive) {
+					scope = 'global';
+					filterProtocol = '';
+					view = 'home';
+					await loadTimeline();
+				}
+				notice = `カスタムタブ「${res.view.name}」を更新しました`;
+			} else {
+				const res = await api.createTimelineView(name, viewProtocolSelection);
+				timelineViews = [...timelineViews, res.view];
+				activeViewId = res.view.id;
+				scope = 'global';
+				filterProtocol = '';
+				viewFormOpen = false;
+				viewName = '';
+				viewProtocolSelection = [];
+				view = 'home';
+				await loadTimeline();
+				notice = `カスタムタブ「${res.view.name}」を保存しました`;
+			}
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			viewBusy = false;
+		}
+	}
+
+	async function moveTimelineView(v: TimelineViewInfo, delta: number) {
+		if (viewBusy) return;
+		const index = timelineViews.findIndex((item) => item.id === v.id);
+		const next = index + delta;
+		if (index < 0 || next < 0 || next >= timelineViews.length) return;
+		const reordered = [...timelineViews];
+		[reordered[index], reordered[next]] = [reordered[next], reordered[index]];
+		viewBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.reorderTimelineViews(reordered.map((item) => item.id));
+			timelineViews = res.views ?? reordered;
+			notice = 'タブの並び順を更新しました';
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -1296,6 +1395,117 @@
 			error = describeError(e);
 		} finally {
 			feedBusy = false;
+		}
+	}
+
+	async function exportFeedsOPML() {
+		if (opmlBusy) return;
+		opmlBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const xml = await api.exportOPML();
+			const blob = new Blob([xml], { type: 'text/x-opml;charset=utf-8' });
+			const url = URL.createObjectURL(blob);
+			const link = document.createElement('a');
+			link.href = url;
+			link.download = 'knotia-feeds.opml';
+			link.click();
+			URL.revokeObjectURL(url);
+			notice = 'OPML をエクスポートしました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			opmlBusy = false;
+		}
+	}
+
+	async function onImportOPML(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file || opmlBusy) return;
+		opmlBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const text = await file.text();
+			const res = await api.importOPML(text);
+			await loadFeeds();
+			await loadTimeline();
+			await loadTrends();
+			notice = `OPML から ${res.imported} 件のフィードを追加しました${res.skipped ? `（${res.skipped} 件は購読済み）` : ''}`;
+			if (res.errors?.length) {
+				error = `一部のフィードを追加できませんでした: ${res.errors.slice(0, 3).join(' / ')}`;
+			}
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			opmlBusy = false;
+		}
+	}
+
+	async function exportAccountData() {
+		if (!me || exportBusy) return;
+		exportBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const doc = await api.exportAccount();
+			const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+			const url = URL.createObjectURL(blob);
+			const link = document.createElement('a');
+			const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+			link.href = url;
+			link.download = `knotia-export-${me.username}-${date}.json`;
+			link.click();
+			URL.revokeObjectURL(url);
+			notice = 'アカウントデータをエクスポートしました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			exportBusy = false;
+		}
+	}
+
+	async function onImportArchive(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file || importBusy) return;
+		if (file.size > 8 * 1024 * 1024) {
+			error = 'アーカイブが大きすぎます（最大 8 MiB）。';
+			return;
+		}
+		if (
+			!window.confirm(
+				'アーカイブの内容（プロフィール・投稿・フィード・カスタムタブ・フォロー）を現在のアカウントにインポートします。よろしいですか？'
+			)
+		) {
+			return;
+		}
+		importBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const archive = JSON.parse(await file.text());
+			const res = await api.importAccount(archive);
+			me = res.account;
+			syncProfileForm();
+			await Promise.all([loadTimelineViews(), loadFeeds(), loadTimeline(), loadNotifications(), loadTrends()]);
+			const imp = res.imported;
+			notice = `インポート完了: 投稿 ${imp.posts} 件 / フィード ${imp.feeds} 件 / カスタムタブ ${imp.timeline_views} 件 / フォロー ${imp.following} 件${imp.profile ? ' / プロフィール更新' : ''}`;
+			if (res.errors?.length) {
+				error = `一部スキップされました: ${res.errors.slice(0, 3).join(' / ')}`;
+			}
+		} catch (e) {
+			if (e instanceof SyntaxError) {
+				error = 'アーカイブの JSON を読み込めませんでした。';
+			} else {
+				error = describeError(e);
+			}
+		} finally {
+			importBusy = false;
 		}
 	}
 
@@ -1465,7 +1675,7 @@
 		return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 	}
 
-	async function openSettings(section?: 'profile' | 'links' | 'security' | 'protocols') {
+	async function openSettings(section?: 'profile' | 'links' | 'security' | 'protocols' | 'data') {
 		if (section) settingsSection = section;
 		settingsOpen = true;
 		adminOpen = false;
@@ -1506,7 +1716,9 @@
 	function handleWindowKeydown(e: KeyboardEvent) {
 		if (e.key !== 'Escape') return;
 		if (viewFormOpen) {
-			viewFormOpen = false;
+			closeViewForm();
+		} else if (viewManagerOpen) {
+			closeViewManager();
 		} else if (adminOpen) {
 			closeAdmin();
 		} else if (settingsOpen) {
@@ -2277,9 +2489,42 @@
 					<span>via {post.source.source_instance}</span>
 				{/if}
 				{#if post.edited}
-					<span class="edited-tag">編集済み</span>
+					<button
+						class="link-btn edited-tag"
+						onclick={() => toggleRevisions(post)}
+						title="編集履歴を表示">編集済み</button>
 				{/if}
 			</div>
+			{#if revisionPostId === post.id}
+				<div class="revision-box">
+					{#if revisionsLoading}
+						<p class="muted small">編集履歴を読み込み中…</p>
+					{:else if revisionsError}
+						<p class="small revision-error">{revisionsError}</p>
+					{:else if postRevisions.length === 0}
+						<p class="muted small">編集履歴はありません。</p>
+					{:else}
+						<div class="revision-title">編集履歴（{postRevisions.length} 件）</div>
+						{#each postRevisions as rev, index (rev.id)}
+							<div class="revision-item">
+								<div class="revision-head">
+									<strong>以前のバージョン {postRevisions.length - index}</strong>
+									<span class="muted small">{new Date(rev.created_at).toLocaleString('ja-JP')}</span>
+								</div>
+								{#if rev.content_warning}<div class="cw">CW: {rev.content_warning}</div>{/if}
+								{#if rev.content}<p class="revision-content">{rev.content}</p>{/if}
+								{#if rev.attachments && rev.attachments.length > 0}
+									<div class="revision-attachments">
+										{#each rev.attachments as att (att.url)}
+											<a href={att.url} target="_blank" rel="noopener">添付: {att.description || att.url}</a>
+										{/each}
+									</div>
+								{/if}
+							</div>
+						{/each}
+					{/if}
+				</div>
+			{/if}
 			<div class="post-actions">
 				<button class="icon-btn" onclick={() => toggleReply(post)} title="返信" aria-label="返信">
 					<Icon name="reply" size={18} />
@@ -2501,6 +2746,13 @@
 								aria-label="カスタム連合タブを追加">
 								<Icon name="plus" size={18} />
 							</button>
+							<button
+								class="icon-btn"
+								onclick={openViewManager}
+								title="カスタムタブを管理"
+								aria-label="カスタムタブを管理">
+								<Icon name="settings" size={18} />
+							</button>
 							<button class="icon-btn" onclick={() => refreshData()} title="更新" aria-label="更新">
 								<Icon name="refresh" size={18} />
 							</button>
@@ -2546,10 +2798,14 @@
 					class="modal-backdrop"
 					role="presentation"
 					onclick={(e) => {
-						if (e.target === e.currentTarget) viewFormOpen = false;
+						if (e.target === e.currentTarget) closeViewForm();
 					}}>
-					<div class="modal-card" role="dialog" aria-modal="true" aria-label="カスタム連合タブを追加">
-						<h2>カスタム連合タブを追加</h2>
+					<div
+						class="modal-card"
+						role="dialog"
+						aria-modal="true"
+						aria-label={editingViewId ? 'カスタム連合タブを編集' : 'カスタム連合タブを追加'}>
+						<h2>{editingViewId ? 'カスタム連合タブを編集' : 'カスタム連合タブを追加'}</h2>
 						<p class="muted small">
 							連合タイムラインで表示するプロトコルを選択し、タブの名前を付けて保存します。
 						</p>
@@ -2570,15 +2826,79 @@
 						</div>
 						<div class="composer-row">
 							<div class="spacer"></div>
-							<button class="ghost sm" onclick={() => (viewFormOpen = false)} disabled={viewBusy}>
+							<button class="ghost sm" onclick={closeViewForm} disabled={viewBusy}>
 								キャンセル
 							</button>
 							<button
 								class="primary sm"
 								onclick={saveTimelineView}
 								disabled={viewBusy || !viewName.trim() || viewProtocolSelection.length === 0}>
-								{viewBusy ? '保存中…' : '保存'}
+								{viewBusy ? '保存中…' : editingViewId ? '更新' : '保存'}
 							</button>
+						</div>
+					</div>
+				</div>
+			{/if}
+
+			{#if viewManagerOpen}
+				<div
+					class="modal-backdrop"
+					role="presentation"
+					onclick={(e) => {
+						if (e.target === e.currentTarget) closeViewManager();
+					}}>
+					<div class="modal-card view-manager" role="dialog" aria-modal="true" aria-label="カスタムタブを管理">
+						<h2>カスタムタブを管理</h2>
+						{#if timelineViews.length === 0}
+							<p class="muted small">保存されたカスタムタブはありません。</p>
+						{:else}
+							<div class="view-manager-list">
+								{#each timelineViews as v, index (v.id)}
+									<div class="view-manager-row">
+										<div class="view-manager-main">
+											<strong>{v.name}</strong>
+											<span class="muted small">{v.protocols.map(protocolLabel).join(' / ')}</span>
+										</div>
+										<button
+											class="icon-btn"
+											onclick={() => moveTimelineView(v, -1)}
+											disabled={viewBusy || index === 0}
+											title="上へ移動"
+											aria-label="{v.name} を上へ移動">
+											↑
+										</button>
+										<button
+											class="icon-btn"
+											onclick={() => moveTimelineView(v, 1)}
+											disabled={viewBusy || index === timelineViews.length - 1}
+											title="下へ移動"
+											aria-label="{v.name} を下へ移動">
+											↓
+										</button>
+										<button
+											class="icon-btn"
+											onclick={() => openViewEdit(v)}
+											disabled={viewBusy}
+											title="編集"
+											aria-label="{v.name} を編集">
+											<Icon name="pen" size={16} />
+										</button>
+										<button
+											class="icon-btn danger"
+											onclick={() => removeTimelineView(v)}
+											disabled={viewBusy}
+											title="削除"
+											aria-label="{v.name} を削除">
+											<Icon name="trash" size={16} />
+										</button>
+									</div>
+								{/each}
+							</div>
+						{/if}
+						<div class="composer-row">
+							<button class="ghost sm" onclick={openViewForm} disabled={viewBusy}>+ 新しいタブ</button>
+							<div class="spacer"></div>
+							<button class="ghost sm" onclick={closeViewManager} disabled={viewBusy}>閉じる</button>
 						</div>
 					</div>
 				</div>
@@ -2826,6 +3146,18 @@
 							サイトの URL またはフィード URL を入力すると購読できます（RSS 2.0 / Atom 1.0、自動検出対応）。
 							取得した投稿はタイムラインに取り込まれます。
 						</p>
+						<div class="composer-row" style="margin-bottom: 10px; flex-wrap: wrap">
+							<button class="ghost sm" onclick={exportFeedsOPML} disabled={opmlBusy}>OPML エクスポート</button>
+							<label class="ghost sm media-add">
+								<input
+									type="file"
+									accept=".opml,.xml,text/x-opml,application/xml,text/xml"
+									onchange={onImportOPML}
+									disabled={opmlBusy} />
+								{opmlBusy ? '処理中…' : 'OPML インポート'}
+							</label>
+							<span class="muted small">他の RSS リーダーと購読リストをやり取りできます</span>
+						</div>
 						<form
 							class="token-form"
 							onsubmit={(e) => {
@@ -3109,6 +3441,10 @@
 					<button class="window-tab {settingsSection === 'protocols' ? 'active' : ''}" onclick={() => (settingsSection = 'protocols')}>
 						<Icon name="globe" size={16} /><span>プロトコル・配信</span>
 					</button>
+					<div class="window-side-label">データ</div>
+					<button class="window-tab {settingsSection === 'data' ? 'active' : ''}" onclick={() => (settingsSection = 'data')}>
+						<Icon name="download" size={16} /><span>データ・移行</span>
+					</button>
 				</nav>
 				<div class="window-content">
 					{#if error}<div class="banner error" role="alert">{error}</div>{/if}
@@ -3385,15 +3721,46 @@
 										</div>
 									</div>
 									{/if}
+							</div>
+					{:else if settingsSection === 'data'}
+						<div class="window-section">
+							<div class="settings-card">
+								<h2><Icon name="download" size={16} /> アカウントデータのエクスポート</h2>
+								<p class="muted small">
+									プロフィール、ネイティブ投稿、購読フィード、カスタムタブ、フォロー中のアカウントを JSON
+									アーカイブとしてダウンロードします。パスワード・セッション・API
+									トークン・パスキー・リンク済み Identity の証明は含まれません。
+								</p>
+								<button class="primary sm" onclick={exportAccountData} disabled={exportBusy}>
+									{exportBusy ? '準備中…' : 'エクスポートをダウンロード'}
+								</button>
+							</div>
+							<div class="settings-card">
+								<h2><Icon name="upload" size={16} /> アーカイブのインポート（移行・復元）</h2>
+								<p class="muted small">
+									別の KNOTIA インスタンス、または以前のエクスポートを現在のアカウントに復元します。
+									ユーザー名・パスワードは変更されません。インポートした投稿は新しいネイティブ投稿として保存され、連合配信は行われません。
+									重複する投稿・フィード・タブ・フォローはスキップされます。
+								</p>
+								<label class="ghost sm media-add">
+									<input
+										type="file"
+										accept="application/json,.json"
+										onchange={onImportArchive}
+										disabled={importBusy} />
+									<Icon name="upload" size={15} />
+									{importBusy ? 'インポート中…' : 'JSON アーカイブを選択'}
+								</label>
+							</div>
 						</div>
 					{/if}
+					</div>
 				</div>
 			</div>
 		</div>
-	</div>
-	{/if}
+		{/if}
 
-	{#if adminOpen && me.role === 'admin'}
+		{#if adminOpen && me.role === 'admin'}
 		<div
 			class="window-backdrop"
 			role="presentation"

@@ -178,8 +178,8 @@ Adapters live under `adapters/` and implement `server/adapter.Adapter`.
 ### AT Protocol (phase 2)
 
 - Target: Bluesky and other PDS/AppView services.
-- v0.1: profile and post fetch via public AppView endpoints.
-- Planned: DID/handle verification, repository record writes, Lexicon-aware mapping.
+- Adapter (`adapters/atproto`, v0.5): profile and post fetch via public AppView; `atproto-did` ownership proofs (handle ↔ DID document bidirectional check via PLC directory / `did:web`); PDS sessions from app passwords (`POST /api/v1/atproto/session`, tokens kept in memory and never returned, automatic refresh); repository writes for posts (facets for hashtags, root/parent reply refs, `embed.record` quotes, 300-character limit), likes, reposts, follows and deletes; Lexicon-aware inbound mapping of facets and quote embeds.
+- Planned: full OAuth (DPoP/PKCE) flow, Web UI for linking and session setup, record replacement/editing.
 
 ### Matrix / RSS / Atom (future)
 
@@ -247,7 +247,7 @@ Implemented:
 - Real-time updates: Server-Sent Events at `GET /api/v1/stream` (refresh events after mutations).
 - Hardening: login/registration rate limiting (sliding window, 429 + `Retry-After`), KNP delivery retry queue (1m/5m/30m backoff, `attempts`, `next_attempt_at`, `dead_letter`) with `GET /api/v1/deliveries?dead_letter=1` for operators.
 - HTTP API (REST) + CORS + JSON error codes.
-- Adapter contract and registry; adapters for ActivityPub (native federation + reads), AT Protocol (read), Nostr (relay pool reads, NIP-05, ownership proofs, client-signed event broadcasting).
+- Adapter contract and registry; adapters for ActivityPub (native federation + reads), AT Protocol (AppView reads, DID/handle proofs, PDS sessions and repository writes), Nostr (relay pool reads, NIP-05, ownership proofs, client-signed event broadcasting).
 - Demo seed flag (`-demo`) simulating a unified timeline.
 
-Not yet implemented (see roadmap): passkeys (WebAuthn), normalized PostgreSQL schema, KNP key rotation grace period, AT Protocol writes, media upload, admin console, moderation.
+Not yet implemented (see roadmap): passkeys (WebAuthn), normalized PostgreSQL schema, KNP key rotation grace period, AT Protocol OAuth/DPoP + Web UI setup, media upload, admin console, moderation.

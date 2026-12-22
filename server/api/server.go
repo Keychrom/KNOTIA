@@ -39,6 +39,13 @@ type NostrPublisher interface {
 	IdentityPubKeyHex(ctx context.Context, identifier string) (string, error)
 }
 
+// ATProtoSessionManager creates in-memory PDS sessions for linked AT Protocol
+// identities (implemented by adapters/atproto).
+type ATProtoSessionManager interface {
+	CreateSession(ctx context.Context, accountID, identifier, appPassword string) (did, handle, pds string, err error)
+	DeleteSession(accountID string)
+}
+
 // Server wires the HTTP API to the store and interoperability layer.
 type Server struct {
 	store           *store.Memory
@@ -53,6 +60,7 @@ type Server struct {
 	webDir          string
 	hub             *eventHub
 	nostrPub        NostrPublisher
+	atprotoSessions ATProtoSessionManager
 	loginLimiter    *rateLimiter
 	registerLimiter *rateLimiter
 }
@@ -61,6 +69,12 @@ type Server struct {
 // POST /api/v1/nostr/events.
 func (s *Server) SetNostrPublisher(p NostrPublisher) {
 	s.nostrPub = p
+}
+
+// SetATProtoSessionManager enables PDS session creation via
+// POST /api/v1/atproto/session.
+func (s *Server) SetATProtoSessionManager(m ATProtoSessionManager) {
+	s.atprotoSessions = m
 }
 
 // SetKNP registers the KNP HTTP endpoints (discovery, keys, inbox, users,
@@ -149,6 +163,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/search", s.handleSearch)
 	mux.HandleFunc("GET /api/v1/trends", s.handleTrends)
 	mux.HandleFunc("POST /api/v1/nostr/events", s.handleNostrEvent)
+	mux.HandleFunc("POST /api/v1/atproto/session", s.handleATProtoSession)
 	mux.HandleFunc("GET /api/v1/notifications", s.handleNotifications)
 	mux.HandleFunc("POST /api/v1/notifications/read", s.handleNotificationsRead)
 	mux.HandleFunc("GET /api/v1/deliveries", s.handleDeliveries)

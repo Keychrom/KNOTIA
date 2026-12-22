@@ -79,10 +79,11 @@ func main() {
 		}
 	}
 	nostrAdapter := nostr.NewWithOptions(splitRelays(envOr("KNOTIA_NOSTR_RELAYS", "")), nil, clock)
+	atprotoAdapter := atproto.New()
 	registry := adapter.NewRegistry(
 		activitypub.New(),
 		nostrAdapter,
-		atproto.New(),
+		atprotoAdapter,
 	)
 	caps := interop.NewCapabilityManager(registry)
 	resolver := interop.NewIdentityResolver(registry, domain)
@@ -115,6 +116,7 @@ func main() {
 	apiServer.SetKNP(knpService)
 	apiServer.AddRoutes(apubService)
 	apiServer.SetNostrPublisher(nostrAdapter)
+	apiServer.SetATProtoSessionManager(atprotoAdapter)
 	if webDir != "" {
 		apiServer.SetWebDir(webDir)
 	}

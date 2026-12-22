@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/knotia-project/knotia/server/adapter"
@@ -26,22 +27,26 @@ const (
 	maxResponseBytes = 2 << 20
 )
 
+const defaultDirectoryURL = "https://plc.directory"
+
 // Adapter implements adapter.Adapter for AT Protocol.
 type Adapter struct {
-	client    *http.Client
-	baseURL   string
-	userAgent string
+	client       *http.Client
+	baseURL      string
+	directoryURL string
+	userAgent    string
+	now          func() time.Time
+
+	mu       sync.RWMutex
+	sessions map[string]*pdsSession // local accountID -> PDS session
 }
 
 var _ adapter.Adapter = (*Adapter)(nil)
+var _ adapter.ProofVerifier = (*Adapter)(nil)
 
 // New returns an AT Protocol adapter pointed at the public AppView.
 func New() *Adapter {
-	return &Adapter{
-		client:    &http.Client{Timeout: defaultTimeout},
-		baseURL:   defaultBaseURL,
-		userAgent: defaultUserAgent,
-	}
+	return NewWithOptions(nil, defaultBaseURL)
 }
 
 // NewWithOptions returns an adapter with a custom client and AppView base URL
@@ -54,9 +59,20 @@ func NewWithOptions(client *http.Client, baseURL string) *Adapter {
 		baseURL = defaultBaseURL
 	}
 	return &Adapter{
-		client:    client,
-		baseURL:   strings.TrimRight(baseURL, "/"),
-		userAgent: defaultUserAgent,
+		client:       client,
+		baseURL:      strings.TrimRight(baseURL, "/"),
+		directoryURL: defaultDirectoryURL,
+		userAgent:    defaultUserAgent,
+		now:          time.Now,
+		sessions:     make(map[string]*pdsSession),
+	}
+}
+
+// SetDirectoryURL overrides the DID directory base URL (PLC directory) for
+// tests or self-hosted resolvers.
+func (a *Adapter) SetDirectoryURL(u string) {
+	if u != "" {
+		a.directoryURL = strings.TrimRight(u, "/")
 	}
 }
 
@@ -88,12 +104,12 @@ func (a *Adapter) Capabilities(ctx context.Context) (adapter.CapabilitySet, erro
 			adapter.CapEmojiReaction: "AT Protocol has no native emoji reactions.",
 			adapter.CapQuote:         "Quote posts are represented with embed records; client support varies.",
 			adapter.CapEdit:          "Records can be replaced, but there is no edit history.",
-			adapter.CapPublish:       "Repository writes require OAuth/PDS session; not yet implemented in this build (v0.5).",
-			adapter.CapReply:         "Repository writes require OAuth/PDS session; not yet implemented in this build (v0.5).",
-			adapter.CapFollow:        "Repository writes require OAuth/PDS session; not yet implemented in this build (v0.5).",
-			adapter.CapLike:          "Repository writes require OAuth/PDS session; not yet implemented in this build (v0.5).",
-			adapter.CapRepost:        "Repository writes require OAuth/PDS session; not yet implemented in this build (v0.5).",
-			adapter.CapDelete:        "Repository writes require OAuth/PDS session; not yet implemented in this build (v0.5).",
+			adapter.CapPublish:       "Repository writes use a PDS session created with an app password (POST /api/v1/atproto/session).",
+			adapter.CapReply:         "Replies are app.bsky.feed.post records with reply root/parent refs.",
+			adapter.CapFollow:        "Follows are app.bsky.graph.follow records.",
+			adapter.CapLike:          "Likes are app.bsky.feed.like records.",
+			adapter.CapRepost:        "Reposts are app.bsky.feed.repost records.",
+			adapter.CapDelete:        "Deletes call com.atproto.repo.deleteRecord.",
 			adapter.CapFetchProfile:  "Reads use the public AppView.",
 			adapter.CapFetchPost:     "Reads use the public AppView.",
 		},
@@ -162,6 +178,18 @@ func (a *Adapter) FetchPost(ctx context.Context, objectID string) (*adapter.Remo
 						URI string `json:"uri"`
 					} `json:"parent"`
 				} `json:"reply"`
+				Facets []struct {
+					Features []struct {
+						Type string `json:"$type"`
+						Tag  string `json:"tag"`
+						DID  string `json:"did"`
+					} `json:"features"`
+				} `json:"facets"`
+				Embed *struct {
+					Record struct {
+						URI string `json:"uri"`
+					} `json:"record"`
+				} `json:"embed"`
 			} `json:"record"`
 		} `json:"posts"`
 	}
@@ -182,6 +210,26 @@ func (a *Adapter) FetchPost(ctx context.Context, objectID string) (*adapter.Remo
 	if p.Record.Reply != nil {
 		inReplyTo = p.Record.Reply.Parent.URI
 	}
+	var tags []model.Tag
+	var mentions []string
+	for _, facet := range p.Record.Facets {
+		for _, feat := range facet.Features {
+			switch feat.Type {
+			case "app.bsky.richtext.facet#tag":
+				if feat.Tag != "" {
+					tags = append(tags, model.Tag{Type: "hashtag", Name: "#" + feat.Tag})
+				}
+			case "app.bsky.richtext.facet#mention":
+				if feat.DID != "" {
+					mentions = append(mentions, feat.DID)
+				}
+			}
+		}
+	}
+	quoted := ""
+	if p.Record.Embed != nil {
+		quoted = p.Record.Embed.Record.URI
+	}
 	return &adapter.RemotePost{
 		Protocol:           model.ProtocolATProto,
 		ObjectID:           p.URI,
@@ -189,6 +237,9 @@ func (a *Adapter) FetchPost(ctx context.Context, objectID string) (*adapter.Remo
 		Visibility:         model.VisibilityPublic,
 		CreatedAt:          createdAt,
 		InReplyTo:          inReplyTo,
+		QuotedPostID:       quoted,
+		Tags:               tags,
+		Mentions:           mentions,
 		SignatureReference: p.CID,
 		Author: adapter.RemoteProfile{
 			Protocol:    model.ProtocolATProto,
@@ -200,38 +251,6 @@ func (a *Adapter) FetchPost(ctx context.Context, objectID string) (*adapter.Remo
 		},
 		Raw: raw,
 	}, nil
-}
-
-// --- Outbound operations (planned for v0.5) ---
-
-// Publish is not implemented in v0.1.
-func (a *Adapter) Publish(ctx context.Context, req adapter.PublishRequest) (*adapter.DeliveryResult, error) {
-	return nil, fmt.Errorf("%w: AT Protocol repository writes require OAuth/PDS session (planned for v0.5)", adapter.ErrNotImplemented)
-}
-
-// Follow is not implemented in v0.1.
-func (a *Adapter) Follow(ctx context.Context, req adapter.FollowRequest) (*adapter.DeliveryResult, error) {
-	return nil, fmt.Errorf("%w: AT Protocol repository writes require OAuth/PDS session (planned for v0.5)", adapter.ErrNotImplemented)
-}
-
-// Like is not implemented in v0.1.
-func (a *Adapter) Like(ctx context.Context, req adapter.LikeRequest) (*adapter.DeliveryResult, error) {
-	return nil, fmt.Errorf("%w: AT Protocol repository writes require OAuth/PDS session (planned for v0.5)", adapter.ErrNotImplemented)
-}
-
-// React is not implemented in v0.1.
-func (a *Adapter) React(ctx context.Context, req adapter.ReactRequest) (*adapter.DeliveryResult, error) {
-	return nil, fmt.Errorf("%w: AT Protocol has no native emoji reactions (planned for v0.5)", adapter.ErrNotImplemented)
-}
-
-// Repost is not implemented in v0.1.
-func (a *Adapter) Repost(ctx context.Context, req adapter.RepostRequest) (*adapter.DeliveryResult, error) {
-	return nil, fmt.Errorf("%w: AT Protocol repository writes require OAuth/PDS session (planned for v0.5)", adapter.ErrNotImplemented)
-}
-
-// Delete is not implemented in v0.1.
-func (a *Adapter) Delete(ctx context.Context, req adapter.DeleteRequest) (*adapter.DeliveryResult, error) {
-	return nil, fmt.Errorf("%w: AT Protocol repository writes require OAuth/PDS session (planned for v0.5)", adapter.ErrNotImplemented)
 }
 
 func (a *Adapter) get(ctx context.Context, endpoint string) ([]byte, error) {

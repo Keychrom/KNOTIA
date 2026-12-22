@@ -3,7 +3,7 @@
 - Spec: `interoperability/atproto`
 - Protocol: AT Protocol (Bluesky, PDS, Lexicon)
 - Priority: 2
-- Version: 0.1 (draft)
+- Version: 0.5 (reads, identity proofs, PDS sessions and repository writes implemented in v0.5)
 
 ## 1. Scope
 
@@ -58,6 +58,14 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
 - Authentication via OAuth / PDS session.
 - `com.atproto.repo.createRecord` / `deleteRecord` / `putRecord`.
 - Replies, likes, reposts and follows written as repository records.
+
+## 5.1 Implementation (v0.5)
+
+- **Identity proof (`atproto-did`):** an identifier (handle or DID) is linked only when the handle resolves to a DID via `com.atproto.identity.resolveHandle`, the DID document (PLC directory or `did:web`) lists the handle in `alsoKnownAs`, and the handle resolves back to the same DID.
+- **PDS sessions:** `POST /api/v1/atproto/session` (authenticated) accepts `{identifier, app_password}`, resolves the PDS from the DID document `#atproto_pds` service, calls `com.atproto.server.createSession`, keeps `accessJwt`/`refreshJwt` in memory only (never returned or persisted), and is accepted only if the resulting DID/handle matches a verified linked AT Protocol identity. A `401` triggers `com.atproto.server.refreshSession` and one retry.
+- **Repository writes:** posts → `app.bsky.feed.post` (`text`, `createdAt`, hashtag `facets`, `reply.root/parent`, `embed.record` quotes, 300-character limit); likes → `app.bsky.feed.like`; reposts → `app.bsky.feed.repost`; follows → `app.bsky.graph.follow`; deletes → `com.atproto.repo.deleteRecord`. Non-public visibilities and emoji reactions are refused.
+- **Inbound mapping:** posts via `app.bsky.feed.getPosts` including `facets` (hashtag/mention) and `embed.record` quote references.
+- **Not yet:** full OAuth (DPoP/PKCE), Web UI for linking/session setup, record replacement/editing.
 
 ## 6. Limitations
 

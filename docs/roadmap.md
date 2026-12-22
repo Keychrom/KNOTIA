@@ -70,7 +70,7 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] NIP-46 remote signer: `bunker://` URL / NIP-05 input in Settings using `nostr-tools` BunkerSigner (client key stored locally only) for pubkey, linking and signing
 - [ ] Manual verification against live relays and a real NIP-46 bunker
 
-## v0.4.1 — Foundation hardening (current)
+## v0.4.1 — Foundation hardening
 
 - [x] PostgreSQL persistence backend via `KNOTIA_DATABASE_URL` (`knotia_state` snapshot table); JSON file remains the default fallback
 - [x] Login / registration rate limiting (in-memory sliding window, 429 + `Retry-After`, client IP via `CF-Connecting-IP` / `X-Forwarded-For`)
@@ -80,13 +80,14 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [ ] Normalized PostgreSQL schema (accounts/posts/... tables instead of snapshot)
 - [ ] Real-world Mastodon/Misskey, live Nostr relay and NIP-46 bunker verification
 
-## v0.5 — AT Protocol
+## v0.5 — AT Protocol (current)
 
-- [ ] OAuth / PDS session handling
-- [ ] DID and handle verification for identity linking
-- [ ] Publish posts, replies, likes, reposts as repository records
-- [ ] Lexicon-aware adapter mapping and capability reporting
-- [ ] Quote posts and embeds where supported
+- [x] PDS session handling with an app password (`POST /api/v1/atproto/session`): in-memory tokens, automatic `refreshSession` retry on 401, accepted only for a matching verified linked identity
+- [x] DID and handle verification for identity linking (`atproto-did`: bidirectional `resolveHandle` ↔ DID document `alsoKnownAs` check, PLC directory / `did:web`)
+- [x] Publish posts, replies (root/parent refs), likes, reposts, follows and deletes as repository records (`com.atproto.repo.createRecord` / `deleteRecord`)
+- [x] Lexicon-aware mapping: `facets` (hashtag/mention) both ways, `embed.record` quotes inbound/outbound, 300-character limit, collections `app.bsky.feed.post|like|repost`, `app.bsky.graph.follow`
+- [x] Quote posts / embeds where supported (`embed.record`)
+- [ ] Full OAuth (DPoP/PKCE) flow and Web UI for AT Protocol linking / session setup
 
 ## v0.6 — Search, discovery, admin & trust/safety
 

@@ -60,6 +60,17 @@ type Service struct {
 	retryQueue   []*apRetryJob
 	retryBackoff []time.Duration
 	retryTick    time.Duration
+
+	relayMu   sync.Mutex
+	relaySubs map[string]*relaySubscription
+}
+
+type relaySubscription struct {
+	relayID   string
+	actorID   string
+	inbox     string
+	followID  string
+	accountID string
 }
 
 // NewService creates an ActivityPub federation service.
@@ -83,6 +94,7 @@ func NewService(st *store.Memory, instanceURL, domain string, clock func() time.
 		retryQueue:   loadAPRetryJobs(st),
 		retryBackoff: append([]time.Duration(nil), defaultAPRetryBackoff...),
 		retryTick:    15 * time.Second,
+		relaySubs:    make(map[string]*relaySubscription),
 	}
 }
 

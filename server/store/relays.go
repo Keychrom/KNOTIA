@@ -53,6 +53,20 @@ func (m *Memory) ListRelays(protocol model.Protocol) []model.Relay {
 	return out
 }
 
+// UpdateRelayURL replaces the URL of a relay configuration (used when an
+// ActivityPub inbox URL is resolved to the canonical relay actor URL).
+func (m *Memory) UpdateRelayURL(id, url string) (*model.Relay, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.relays[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	r.URL = url
+	cp := *r
+	return &cp, nil
+}
+
 // SetRelayEnabled updates the enabled flag of a relay configuration.
 func (m *Memory) SetRelayEnabled(id string, enabled bool) (*model.Relay, error) {
 	m.mu.Lock()

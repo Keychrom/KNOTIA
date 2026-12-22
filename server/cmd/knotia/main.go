@@ -179,11 +179,15 @@ func main() {
 			}
 			atprotoAdapter.SetBaseURLs(urls)
 		},
+		ActivityPub: func(relays []model.Relay) {
+			go apubService.SyncRelays(context.Background(), relays)
+		},
 	}
 	apiServer.SetRelayHooks(relayHooks)
 	// Apply persisted admin relay settings at startup.
 	relayHooks.Nostr(st.ListRelays(model.ProtocolNostr))
 	relayHooks.ATProto(st.ListRelays(model.ProtocolATProto))
+	go apubService.SyncRelays(context.Background(), st.ListRelays(model.ProtocolActivityPub))
 	rpID := envOr("KNOTIA_RPID", domain)
 	rpOrigins := splitRelays(envOr("KNOTIA_RP_ORIGINS", instanceURL))
 	if err := apiServer.EnablePasskeys(rpID, "KNOTIA", rpOrigins); err != nil {

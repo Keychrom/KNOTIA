@@ -194,9 +194,22 @@ func (s *Service) handleInbox(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_activity", "activity requires id, type and actor")
 		return
 	}
+	forwardedByRelay := false
+	relaySigned := false
 	if keyActor != "" && keyActor != act.Actor {
-		writeError(w, http.StatusUnauthorized, "invalid_signature", "signing key does not belong to activity actor")
-		return
+		if s.isEnabledRelayActor(r.Context(), keyActor) {
+			if host := HostFromURL(keyActor); host != "" && !s.store.IsInstanceAllowed(host) {
+				writeError(w, http.StatusForbidden, "forbidden", "relay instance is blocked by federation policy")
+				return
+			}
+			forwardedByRelay = true
+			relaySigned = true
+		} else {
+			writeError(w, http.StatusUnauthorized, "invalid_signature", "signing key does not belong to activity actor")
+			return
+		}
+	} else if keyActor != "" && s.isEnabledRelayActor(r.Context(), act.Actor) {
+		relaySigned = true
 	}
 	remote, err := s.fetchActor(r.Context(), act.Actor)
 	if err != nil {
@@ -209,6 +222,16 @@ func (s *Service) handleInbox(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.alreadyProcessed(act.ID) {
 		writeAPJSON(w, http.StatusAccepted, map[string]any{"status": "duplicate", "activity": act.ID})
+		return
+	}
+	// Relays using the LitePub/FEP-1b12 style wrap the original activity or
+	// note in a relay-authored Announce. Dereference and ingest those objects.
+	if act.Type == "Announce" && relaySigned {
+		if err := s.applyRelayedAnnounce(r.Context(), &act); err != nil {
+			s.logger.Warn("apub: relayed announce failed", "id", act.ID, "err", err)
+		}
+		s.markProcessed(act.ID)
+		writeAPJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "activity": act.ID, "forwarded": forwardedByRelay})
 		return
 	}
 	if err := s.apply(r.Context(), &act, remote); err != nil {

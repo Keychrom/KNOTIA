@@ -1,0 +1,26 @@
+{
+  "version": "0.8.9",
+  "released_at": "2026-12-26T18:00:00+09:00",
+  "title": "ActivityPub リレー連合の修正（購読ハンドシェイクと転送受信）",
+  "summary": "ActivityPub リレーを追加しても連合タイムラインに流れてこなかった問題を修正しました。リレー Actor の自動解決、Follow 購読、リレー署名付き転送アクティビティの受信、Announce ラッパーの展開に対応しています。",
+  "sections": [
+    {
+      "title": "修正",
+      "items": [
+        "リレー URL に /inbox を登録した場合でも、リレー Actor の URL（例: https://relay.fedibird.com/actor）を自動解決して保存し直すようにしました。",
+        "ActivityPub リレーの追加・有効化・サーバー起動時に、管理者 Actor からリレーへ Mastodon 互換の購読 Follow（object が ActivityStreams の Public コレクション）を送信する購読ハンドシェイクを自動化しました（relay_follow として配信ログに記録）。",
+        "リレーの無効化・削除時には Undo Follow を送信します（relay_unfollow）。",
+        "リレーが元の投稿の actor のまま、リレー自身の鍵で HTTP Signature 署名して転送してくる Create / Update / Delete / Announce などを受け入れるようにしました。署名者は有効な設定済みリレー Actor であることを検証し、元の投稿者はリモート Actor ドキュメントを取得して処理します。",
+        "LitePub / FEP-1b12 形式のリレー Announce ラッパーにも対応し、Announce された元の Note / Create を取得して投稿として取り込みます。",
+        "リレー以外の署名者が activity actor と異なる場合は従来どおり 401 invalid_signature で拒否します。"
+      ]
+    },
+    {
+      "title": "変更",
+      "items": [
+        "リレー購読の成功・失敗を配信ログ（capability: relay_follow / relay_unfollow）で確認できるようにしました。",
+        "バージョンを 0.8.9 に更新しました。"
+      ]
+    }
+  ]
+}

@@ -58,7 +58,17 @@ Every change is recorded in the audit log with action `relay.add`,
 
 - Each enabled relay entry is a relay **actor URL**. Before delivering, KNOTIA
   fetches the relay actor document to resolve its inbox (shared inbox is
-  preferred when advertised).
+  preferred when advertised). If an admin pastes an `/inbox` URL instead of
+  the actor URL (for example `https://relay.fedibird.com/inbox`), KNOTIA tries
+  derived actor URL variants (such as `/actor`), caches the resolved actor and
+  rewrites the stored relay URL to the canonical actor ID.
+- **Subscription handshake:** when an ActivityPub relay is added, enabled or
+  at server startup, KNOTIA sends a signed Mastodon-compatible relay `Follow`
+  from the instance's admin actor to the relay inbox with
+  `object = https://www.w3.org/ns/activitystreams#Public` and records a
+  `relay_follow` delivery. Disabled/removed relays receive a best-effort
+  `Undo` wrapping that Follow (`relay_unfollow`). Repeated syncs in one
+  process do not send duplicate Follows.
 - Public native posts are delivered to relay inboxes as `Create` activities;
   edits and deletes are delivered as `Update` and `Delete` when the post is
   public. Deliveries are recorded as normal ActivityPub deliveries and use the
@@ -66,10 +76,16 @@ Every change is recorded in the audit log with action `relay.add`,
   activity.
 - **Visibility rule:** unlisted, followers-only, mentioned and private posts
   are never delivered to relays.
-- ActivityPub relay follower/subscription handshake (`Follow`/`Accept` with an
-  instance actor) is not automated; the admin supplies the relay actor URL and
-  KNOTIA delivers public activities to its inbox. Inbound relayed activities
-  arrive through the regular ActivityPub inbox endpoint.
+- **Inbound relayed activities:** the ActivityPub inbox accepts activities
+  whose HTTP Signature belongs to an enabled configured relay actor even when
+  the activity's `actor` is the original remote author (the Mastodon relay
+  raw-forwarding model). KNOTIA verifies the relay's request signature, fetches
+  and uses the original author's actor document, and applies the activity
+  normally (`Create`/`Update`/`Delete`/`Announce` etc.). Relay-authored
+  `Announce` wrappers (LitePub/FEP-1b12 style) are dereferenced: KNOTIA
+  fetches the announced object from its origin and ingests the underlying
+  Note/Create as the original author. Signers that are not enabled relay actors
+  are rejected with `401 invalid_signature`.
 
 ### 3.3 AT Protocol
 

@@ -168,7 +168,8 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] **Nostr relays**: add/remove/toggle `ws://` / `wss://` relays; the adapter relay pool updates immediately for reads, client-signed event publishing and relay sync; when no relays are stored, `KNOTIA_NOSTR_RELAYS` or the built-in defaults apply; disabling every stored relay disables relay access
 - [x] **ActivityPub relays**: add/remove/toggle relay actor URLs; public posts are delivered to the relay's inbox (Create / Update / Delete) with delivery records and the persistent retry queue; unlisted/followers/private posts are never sent to relays (visibility is never widened)
 - [x] **AT Protocol relays/AppViews**: add/remove/toggle AppView/relay base URLs used for public reads (profiles, posts, handle resolution, post refs) with ordered fallback; empty list falls back to the public AppView (`https://public.api.bsky.app`)
-- [ ] ActivityPub relay Follow/Accept subscription handshake (relay actor URL is configured manually and receives public posts; inbound relayed activities are accepted through the normal inbox)
+- [x] ActivityPub relay subscription and inbound forwarding: `/inbox` → actor URL resolution, automatic Follow subscription from the admin actor, Undo on disable/remove, relay-signed forwarded activity acceptance and LitePub Announce dereferencing (v0.8.9)
+- [ ] ActivityPub relay Accept tracking and subscription expiry/renewal
 - [ ] AT Protocol firehose/Jetstream relay ingestion
 
 ## v0.12 — Custom federation timeline tabs
@@ -234,13 +235,21 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Instance announcements: admin CRUD (`GET/POST /api/v1/admin/announcements`, `PATCH/DELETE /api/v1/admin/announcements/{id}`) with title ≤ 80 chars, body ≤ 1000 chars, active flag and optional expiry; audit entries; active endpoint `GET /api/v1/announcements`; SSE refresh; admin console お知らせ tab; dismissible user banners persisted in `localStorage`
 - [x] Specs (`core/feedback.md`, `core/announcements.md`) and release notes `server/release/releases/0.8.7.json`
 
-## v0.8.8 — Major update: threads, user profiles & follow management (current)
+## v0.8.8 — Major update: threads, user profiles & follow management
 
 - [x] Thread view: `GET /api/v1/posts/{id}/thread` returns ancestors (oldest first, max 50 hops), focused post, and depth-tagged descendant replies (chronological siblings, max depth 20 / 300 replies); viewer mute/block rules applied, blocked target → `403 blocked`, missing/deleted → `404`; Web UI thread view with back navigation and auto-refresh after replies
 - [x] User profile pages: clicking post avatar/author opens a profile view; local accounts show bio/stats/posts with follow/unfollow and 「メッセージ」; remote actors use author snapshot + best-effort `GET /api/v1/remote/profile` + `GET /api/v1/actors/posts` and follow/unfollow
 - [x] Follow management: `GET /api/v1/accounts/me/following`, `GET /api/v1/accounts/me/followers`, `DELETE /api/v1/follows/{id}` (owner only, records removal in follow change log); account view exposes viewer-specific `is_following` / `follow_id`; own profile stats open following/followers modal with profile navigation and unfollow
 - [x] Actor posts API `GET /api/v1/actors/posts` (protocol/id/handle/local_account_id, mute/block filtering, follow state)
 - [x] Specs (`core/threads.md`, `core/follows.md`) and release notes `server/release/releases/0.8.8.json`
+
+## v0.8.9 — ActivityPub relay federation fix (current)
+
+- [x] Relay URL resolution: `/inbox` (or alias) relay URLs resolve to the canonical relay actor document (e.g. `https://relay.fedibird.com/inbox` → `/actor`) and the stored relay URL is rewritten
+- [x] Relay Follow subscription handshake from the admin actor on add/enable/startup (`relay_follow` delivery records, deduplicated per process) and Undo Follow on disable/delete (`relay_unfollow`)
+- [x] Inbound relay forwarding: requests signed by an enabled configured relay actor are accepted when the activity actor is the original remote author; original actor resolved and applied normally; LitePub/FEP-1b12 relay Announce wrappers dereferenced and ingested; non-relay signer/actor mismatches still rejected
+- [x] Tests: relay URL normalization + Follow/Undo sync, relay-signed forwarded Create ingestion
+- [x] Spec (`interoperability/relays.md` §3.2) and release notes `server/release/releases/0.8.9.json`
 
 ## Later
 

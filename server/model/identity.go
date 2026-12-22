@@ -14,6 +14,14 @@ type Account struct {
 	Role        string    `json:"role,omitempty"`
 	Disabled    bool      `json:"disabled,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
+	// Account migration (v0.8.18). MovedTo* are set on the old account after
+	// a Move; AlsoKnownAs on the successor account lists previous
+	// ActivityPub actor URLs (alsoKnownAs alias).
+	MovedToHandle    string     `json:"moved_to_handle,omitempty"`
+	MovedToAccountID string     `json:"moved_to_account_id,omitempty"`
+	MovedToActorURL  string     `json:"moved_to_actor_url,omitempty"`
+	MovedAt          *time.Time `json:"moved_at,omitempty"`
+	AlsoKnownAs      []string   `json:"also_known_as,omitempty"`
 }
 
 // LinkedIdentity is an independent external identity associated with a KNOTIA

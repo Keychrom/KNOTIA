@@ -14,6 +14,7 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [core/timeline-views.md](core/timeline-views.md) — multi-protocol timeline filters and saved custom federation tabs
 - [core/updates.md](core/updates.md) — release versioning, release notes files, `/api/v1/updates` and `/updates` pages
 - [core/account-export.md](core/account-export.md) — account export/import archive for backup and migration
+- [core/account-migration.md](core/account-migration.md) — account Move, follower handover and remote Move across KNOTIA/ActivityPub
 - [core/safety.md](core/safety.md) — bookmarks, account/keyword mutes and bidirectional blocks
 - [core/direct-messages.md](core/direct-messages.md) — local 1:1 and group direct messages, read state, attachments and notifications
 - [core/drafts.md](core/drafts.md) — drafts, scheduled posts, publishing and the background scheduler

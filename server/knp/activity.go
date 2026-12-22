@@ -15,7 +15,7 @@ const ProtocolVersion = "0.1"
 
 // Capabilities advertised by this build.
 var Capabilities = []string{
-	"create", "update", "delete", "follow", "like", "emoji_react", "announce", "vote",
+	"create", "update", "delete", "follow", "like", "emoji_react", "announce", "vote", "move",
 }
 
 // Activity types in KNP v0.1.
@@ -30,6 +30,7 @@ const (
 	ActivityEmojiReact = "EmojiReact"
 	ActivityAnnounce   = "Announce"
 	ActivityVote       = "Vote"
+	ActivityMove       = "Move"
 )
 
 // VoteObject is the object of a Vote activity (poll votes on a post).

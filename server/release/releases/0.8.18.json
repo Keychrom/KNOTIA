@@ -1,0 +1,29 @@
+{
+  "version": "0.8.18",
+  "released_at": "2026-12-24T03:00:00+09:00",
+  "title": "大幅アップデート: アカウント移行（Move）— ローカル・KNOTIA・ActivityPub フォロワー引き継ぎ",
+  "summary": "アカウントを別の KNOTIA アカウントまたは ActivityPub アカウントへ移行できる Move 機能を追加しました。ローカルフォロワーの付け替え、リモート KNOTIA への Move 配信、ActivityPub フォロワーへの Move 配信、旧アカウントの投稿禁止とプロフィール上の移行表示に対応しています。",
+  "sections": [
+    {
+      "title": "追加",
+      "items": [
+        "アカウント移行 API: POST /api/v1/accounts/me/move（{ target, password }）を追加しました。現在のパスワード確認後、移行先アカウントを解決して Move を実行します（監査ログ account.move を記録）。",
+        "移行先は同一インスタンスのアカウント（@user または @user@localdomain）、リモート KNOTIA アカウント（knotia:@user@domain）、ActivityPub アカウント（@user@domain）に対応しました。",
+        "ローカルフォロワーの引き継ぎ: 旧アカウントをフォローしていたフォローエッジを移行先アカウントへ付け替え、重複フォローは自動的に集約します。フォロワー変更ログにも記録します。",
+        "リモート KNOTIA フォロワーへの Move: 旧アカウントのリモートフォロワーがいるインスタンスへ、移行先アカウント情報を含む KNP Move アクティビティを配信します。受信側は Move を受けてローカルのフォロー先を移行先へ付け替えます。",
+        "ActivityPub フォロワーへの Move: 旧 Actor から移行先 Actor を指す ActivityStreams Move を各リモートフォロワーへ送信します。同一インスタンス内の移行では移行先アカウントの Actor に旧 Actor を alsoKnownAs として追加し、旧 Actor に movedTo を設定します。受信側では Move によるフォロー先の付け替えを処理します。",
+        "移行後の旧アカウント表示: プロフィールとアカウント API（moved_to_handle / moved_to_account_id / moved_to_actor_url / moved_at）に移行情報を表示します。旧アカウントからの新規投稿・返信・編集・削除は 403 account_moved で拒否します。",
+        "設定画面の「データ・移行」にアカウント移行フォーム（移行先・パスワード確認・確認ダイアログ）を追加しました。",
+        "ユニットテストを追加: フォロー付け替え・重複集約・移行状態の保存、ローカル移行と alsoKnownAs 設定、移行 API のパスワード確認・移行後投稿禁止・二重移行拒否。"
+      ]
+    },
+    {
+      "title": "仕様・制限",
+      "items": [
+        "ActivityPub の Move がリモート側で受け入れられるには、移行先 Actor が旧 Actor を alsoKnownAs に含めて公開している必要があります（同一インスタンス内の移行では KNOTIA が自動設定します）。",
+        "リモート側のフォロワー付け替えは受け取ったインスタンスが Move を処理した時点で反映されます。未対応サーバーでは旧アカウントのまま残る場合があります。",
+        "バージョンを 0.8.18 に更新しました。"
+      ]
+    }
+  ]
+}

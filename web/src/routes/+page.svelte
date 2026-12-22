@@ -218,6 +218,8 @@
 		is_following?: boolean;
 		follow_id?: string;
 		is_remote?: boolean;
+		moved_to_handle?: string;
+		moved_to_account_id?: string;
 	}
 	let userProfile = $state<UserProfileState | null>(null);
 	let userProfilePosts = $state<PostView[]>([]);
@@ -465,6 +467,9 @@
 	let profileSaving = $state(false);
 	let profileUploading = $state(false);
 	let profileNotice = $state('');
+	let moveTarget = $state('');
+	let movePassword = $state('');
+	let moveBusy = $state(false);
 	let ownMedia = $state<MediaListItem[]>([]);
 	let mediaStorage = $state('');
 	let mediaBusy = $state(false);
@@ -1073,6 +1078,31 @@
 			if (isValidConcrntCredential(concrntIdentityKey)) void loadConcrntCommunities();
 		} finally {
 			loading = false;
+		}
+	}
+
+	async function moveAccount() {
+		if (!me || moveBusy || !moveTarget.trim() || !movePassword) return;
+		if (
+			!window.confirm(
+				`アカウントを ${moveTarget.trim()} へ移行しますか？フォロワーの引き継ぎと Move の送信後、このアカウントからは投稿・編集・削除ができなくなります。`
+			)
+		)
+			return;
+		moveBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.moveAccount(moveTarget.trim(), movePassword);
+			me = res.account;
+			moveTarget = '';
+			movePassword = '';
+			notice = `アカウントを ${res.result.target_handle} へ移行しました（フォロワー ${res.result.followers_moved} 件を引き継ぎ）`;
+			await loadTimeline();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			moveBusy = false;
 		}
 	}
 
@@ -3830,6 +3860,8 @@
 					stats: acct.stats,
 					is_following: acct.is_following,
 					follow_id: acct.follow_id,
+					moved_to_handle: acct.moved_to_handle,
+					moved_to_account_id: acct.moved_to_account_id,
 					is_remote: false
 				};
 				userProfilePosts = postsRes.posts ?? [];
@@ -6198,6 +6230,11 @@
 									<h2>{userProfile.display_name || userProfile.handle || userProfile.id}</h2>
 									<span>{userProfile.handle || userProfile.id}</span>
 								</div>
+								{#if userProfile.moved_to_handle}
+									<div class="banner info" style="margin: 8px 0">
+										このアカウントは <strong>{userProfile.moved_to_handle}</strong> へ移行しました。
+									</div>
+								{/if}
 								<div class="profile-user-actions">
 									{#if userProfile.is_following}
 										<button class="ghost sm" onclick={toggleUserFollow} disabled={busy}>フォロー解除</button>
@@ -6249,7 +6286,13 @@
 							<h2>{me.display_name}</h2>
 							<span>{me.handle}</span>
 						</div>
-						<button class="ghost sm" onclick={() => openSettings('profile')}>プロフィールを編集</button>
+						{#if me.moved_to_handle}
+							<div class="banner info" style="margin: 8px 0">
+								このアカウントは <strong>{me.moved_to_handle}</strong> へ移行しました。新規投稿などは移行先アカウントで行ってください。
+							</div>
+						{:else}
+							<button class="ghost sm" onclick={() => openSettings('profile')}>プロフィールを編集</button>
+						{/if}
 						{#if me.bio}<p class="bio">{me.bio}</p>{/if}
 						<div class="profile-stats">
 							<div><strong>{me.stats?.posts ?? 0}</strong><span>投稿</span></div>
@@ -6942,6 +6985,42 @@
 						</div>
 					{:else if settingsSection === 'data'}
 						<div class="window-section">
+							<div class="settings-card">
+								<h2><Icon name="user" size={16} /> アカウント移行（Move）</h2>
+								{#if me.moved_to_handle}
+									<p class="muted small">
+										このアカウントは <strong>{me.moved_to_handle}</strong> へ移行済みです。
+										移行先アカウントで投稿・操作を続けてください。
+									</p>
+								{:else}
+									<p class="muted small">
+										別の KNOTIA アカウントまたは ActivityPub アカウントへアカウントを移行します。
+										このインスタンス内のフォロワーは移行先へ引き継がれ、リモートフォロワーには Move
+										アクティビティを送信します（ActivityPub は移行先 Actor の alsoKnownAs が必要）。
+										移行後、このアカウントからは新規投稿・返信・編集・削除ができなくなります。
+									</p>
+									<label class="field">
+										移行先（例: 同一インスタンスは <code>@new@example.com</code>、リモート KNOTIA は <code>knotia:@new@other.example</code>、ActivityPub は <code>@new@mastodon.example</code>）
+										<input
+											bind:value={moveTarget}
+											placeholder="@new@example.com"
+											autocomplete="off" />
+									</label>
+									<label class="field">
+										現在のパスワード（確認）
+										<input
+											type="password"
+											bind:value={movePassword}
+											autocomplete="current-password" />
+									</label>
+									<button
+										class="primary sm"
+										onclick={moveAccount}
+										disabled={moveBusy || !moveTarget.trim() || !movePassword}>
+										{moveBusy ? '移行中…' : 'このアカウントを移行する'}
+									</button>
+								{/if}
+							</div>
 							<div class="settings-card">
 								<h2><Icon name="download" size={16} /> アカウントデータのエクスポート</h2>
 								<p class="muted small">

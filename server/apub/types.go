@@ -42,6 +42,8 @@ type Actor struct {
 	Endpoints         *ActorEndpoints `json:"endpoints,omitempty"`
 	Icon              *Image          `json:"icon,omitempty"`
 	PublicKey         *PublicKey      `json:"publicKey,omitempty"`
+	MovedTo           string          `json:"movedTo,omitempty"`
+	AlsoKnownAs       []string        `json:"alsoKnownAs,omitempty"`
 }
 
 // MediaURL accepts an ActivityStreams URL that may be a string or an object

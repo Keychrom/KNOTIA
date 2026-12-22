@@ -31,6 +31,7 @@ import (
 	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
+	"github.com/knotia-project/knotia/server/migration"
 	"github.com/knotia-project/knotia/server/model"
 	nostrsync "github.com/knotia-project/knotia/server/nostr"
 	settingspkg "github.com/knotia-project/knotia/server/settings"
@@ -240,6 +241,7 @@ func main() {
 	apiServer.SetNostrPublisher(nostrAdapter)
 	apiServer.SetATProtoSessionManager(atprotoAdapter)
 	apiServer.SetConcrntService(concrntAdapter)
+	apiServer.SetAccountMover(migration.NewService(st, knpService, apubService, resolver, domain, clock, logger))
 	if mediaStorage != nil {
 		apiServer.SetMediaStorage(mediaStorage)
 	} else {

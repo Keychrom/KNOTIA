@@ -173,6 +173,8 @@ func (s *Service) ActorDocument(a *model.Account) (*Actor, error) {
 			Owner:        actorURL,
 			PublicKeyPEM: key.PublicPEM,
 		},
+		MovedTo:     a.MovedToActorURL,
+		AlsoKnownAs: append([]string(nil), a.AlsoKnownAs...),
 	}
 	if a.AvatarURL != "" {
 		doc.Icon = &Image{Type: "Image", URL: s.absoluteURL(a.AvatarURL)}
@@ -860,9 +862,19 @@ func (s *Service) apply(ctx context.Context, act *Activity, remote *Actor) error
 		return s.applyDelete(act, remote)
 	case "Like", "Announce", "EmojiReact":
 		return s.applyReaction(act, remote)
+	case "Move":
+		return s.applyMove(ctx, act, remote)
 	default:
 		return nil
 	}
+}
+
+// ActorURL returns the canonical ActivityPub actor URL for a local account.
+func (s *Service) ActorURL(a *model.Account) string {
+	if a == nil {
+		return ""
+	}
+	return s.actorURL(a)
 }
 
 func (s *Service) remoteAuthor(remote *Actor) model.Author {

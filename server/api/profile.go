@@ -105,6 +105,9 @@ func (s *Server) handleEditPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.rejectMovedAccount(w, current) {
+		return
+	}
 	var req struct {
 		Content        string              `json:"content"`
 		ContentWarning *string             `json:"content_warning"`

@@ -629,6 +629,8 @@ func (s *Service) apply(ctx context.Context, a *Activity, fromDomain string) err
 		return s.applyReaction(ctx, a, fromDomain)
 	case ActivityVote:
 		return s.applyVote(ctx, a, fromDomain)
+	case ActivityMove:
+		return s.applyMove(a)
 	default:
 		// Unknown activity types are ignored (KNP-0001 §7).
 		return nil

@@ -324,7 +324,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Concrnt page composer reuses the settings-managed key and links to Settings when unset
 - [x] Release notes `server/release/releases/0.8.16.json`, spec/README updates
 
-## v0.8.17 — Concrnt credential formats: subkeys, recovery phrase & master key (current)
+## v0.8.17 — Concrnt credential formats: subkeys, recovery phrase & master key
 
 - [x] Accept the Concrnt client session token `concrnt-subkey <hex> <ccid>@<domain> -`: parse CCID/domain, derive CKID (bech32 `cck`), sign with CIP-13 `concrnt-ecrecover-subkey` proof and `key: cckv://<ccid>/keys/<ckid>`
 - [x] Accept 12/24-word BIP39 recovery phrases (English / Japanese NFKD) via `@scure/bip39` + `@scure/bip32` Cosmos path `m/44'/118'/0'/0/0`; keep legacy 64-hex master key support; master credentials sign with `concrnt-ecrecover-direct`
@@ -333,9 +333,20 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: adapter accepts valid subkey proof and rejects foreign-owner key reference; Node verification of mnemonic derivation, subkey CKID, recovered signature
 - [x] Release notes `server/release/releases/0.8.17.json`, spec/README updates
 
+## v0.8.18 — Major update: account migration (Move) across local, KNOTIA & ActivityPub (current)
+
+- [x] Account model migration state: `moved_to_handle`, `moved_to_account_id`, `moved_to_actor_url`, `moved_at`, `also_known_as`; migration result DTO
+- [x] `POST /api/v1/accounts/me/move` (password-confirmed, audit `account.move`): target local KNOTIA, remote KNOTIA (`knotia:@user@domain`) or ActivityPub (`@user@domain`), rejecting self/already-moved targets
+- [x] Local follower handover (`RedirectFollowee`): moves follow edges from old account to successor, collapses duplicate edges, records follow change log; target local account receives old ActivityPub actor URL in `alsoKnownAs`
+- [x] KNP `Move` activity: outbound to remote KNOTIA follower instances (`DeliverMove`, persistent retry), inbound applies follower redirects; capability `move` advertised
+- [x] ActivityPub `Move`: outbound to remote AP followers with successor actor object; actor document exposes `movedTo`/`alsoKnownAs`; inbound Move redirects local follow edges to successor actor
+- [x] Moved-account protection: `403 account_moved` for create/reply/edit/delete; profile/account views show migration status; Web UI moved banner and Settings → データ・移行 move form (target, password, confirm dialog)
+- [x] Tests: store redirect/dedupe/moved state, migration service local handover + alias + conflict, API move endpoint/password/moved guard/account view
+- [x] Spec (`core/account-migration.md`), READMEs and release notes `server/release/releases/0.8.18.json`
+
 ## Later
 
-- [ ] Account migration (v0.8.2 adds portable export/import archives; automated server-to-server follower migration remains open)
+- [ ] Additional migration polish (remote ActivityPub alsoKnownAs setup guidance, moving media/DMs)
 - [ ] Matrix integration (public rooms / communities / events)
 - [ ] Custom protocol support via external adapter plugins
 - [ ] Third-party clients using the SDK and public API

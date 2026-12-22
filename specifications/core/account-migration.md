@@ -1,0 +1,77 @@
+# KNOTIA Core — Account Migration (Move)
+
+- Spec: `core/account-migration`
+- Version: 0.1 (draft)
+
+Account migration lets an account hand over its social graph to a successor
+account and mark the old account as moved. It covers local KNOTIA accounts,
+remote KNOTIA accounts (KNP) and ActivityPub accounts.
+
+## 1. API
+
+`POST /api/v1/accounts/me/move` (authenticated, session or API token)
+
+```json
+{ "target": "@new@example.com", "password": "current-password" }
+```
+
+- The current account password must verify; failure returns
+  `403 invalid_password`.
+- Targets:
+  - local KNOTIA: `@user`, `@user@<local-domain>`, or `urn:knotia:user:…`
+  - remote KNOTIA: `knotia:@user@<domain>`
+  - ActivityPub: `@user@<domain>` (resolved through the identity resolver)
+- Moving to the same account, moving an already moved account, or targeting an
+  already moved local account is rejected.
+- Response: `200 { "account": accountView, "result": MigrationResult }` where
+  `MigrationResult` includes `target_handle`, `target_account_id`,
+  `target_actor_url`, `followers_moved`, `deliveries`, `moved_at`.
+- Audit action: `account.move`.
+
+## 2. Account state
+
+The old account records:
+
+```json
+{
+  "moved_to_handle": "@new@example.com",
+  "moved_to_account_id": "urn:knotia:user:…",
+  "moved_to_actor_url": "https://old.example/users/old",
+  "moved_at": "2026-12-24T00:00:00Z"
+}
+```
+
+The successor account may carry `also_known_as` (ActivityPub `alsoKnownAs`
+alias list). Local targets automatically receive the old ActivityPub actor URL
+when the instance has ActivityPub configured.
+
+The ActivityPub actor document exposes `movedTo` from the old account and
+`alsoKnownAs` from the successor account. The old account can still sign in and
+export data, but creating posts, replying, editing posts and deleting posts is
+rejected with `403 account_moved`.
+
+## 3. Follower transfer
+
+- **Local follow edges:** every follow whose followee is the old account is
+  redirected to the successor author (local or remote). Duplicate edges where a
+  follower already follows the successor are collapsed to the existing edge.
+  Followers collection changes are appended for local followees.
+- **Remote KNOTIA (KNP):** before redirecting local edges, KNOTIA sends a signed
+  `Move` activity (`actor` = old account ID, `object` = successor author) to
+  each remote instance that hosts followers of the old account. Receiving KNP
+  instances handle `Move` by redirecting follow edges that point at the old
+  remote actor to the successor author.
+- **ActivityPub:** KNOTIA sends an ActivityStreams `Move` from the old actor to
+  each remote ActivityPub follower inbox (`object` = successor actor URL). For
+  remote servers to accept the Move, the successor actor must declare the old
+  actor in `alsoKnownAs`. Inbound `Move` activities from remote actors redirect
+  local follow edges targeting the old actor to the successor actor.
+
+## 4. Limits
+
+- Migration does not move posts, media, direct messages, or account credentials.
+- Remote servers that do not implement Move processing keep following the old
+  actor.
+- ActivityPub Move acceptance is decided by each remote server (typically
+  requires the same-domain `alsoKnownAs` relationship between old and new
+  actors).

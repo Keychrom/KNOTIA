@@ -111,6 +111,7 @@ type Server struct {
 	settingsStore    *settingspkg.Store
 	settingsDefaults map[string]string
 	settingsApply    func(values map[string]string) error
+	accountMover     AccountMover
 }
 
 // SetCORSOrigin changes the allowed browser origin at runtime.
@@ -300,6 +301,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/accounts/{id}/identities", s.handleListIdentities)
 	mux.HandleFunc("POST /api/v1/accounts/{id}/identities", s.handleLinkIdentity)
 	mux.HandleFunc("PATCH /api/v1/accounts/me", s.handleUpdateProfile)
+	mux.HandleFunc("POST /api/v1/accounts/me/move", s.handleMoveAccount)
 	mux.HandleFunc("GET /api/v1/accounts/me/export", s.handleExportAccount)
 	mux.HandleFunc("POST /api/v1/accounts/me/import", s.handleImportAccount)
 	mux.HandleFunc("GET /api/v1/media", s.handleListOwnMedia)
@@ -705,6 +707,9 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.rejectMovedAccount(w, current) {
+		return
+	}
 	var req struct {
 		AccountID      string             `json:"account_id"`
 		Content        string             `json:"content"`
@@ -780,6 +785,9 @@ func (s *Server) handleDeletePost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.rejectMovedAccount(w, current) {
+		return
+	}
 	var req struct {
 		AccountID string `json:"account_id"`
 	}
@@ -807,6 +815,9 @@ func (s *Server) handleDeletePost(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleReply(w http.ResponseWriter, r *http.Request) {
 	current, ok := s.requireAccount(w, r)
 	if !ok {
+		return
+	}
+	if s.rejectMovedAccount(w, current) {
 		return
 	}
 	var req struct {

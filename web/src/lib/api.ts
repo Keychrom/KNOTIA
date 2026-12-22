@@ -301,6 +301,11 @@ export interface Account {
 	role?: string;
 	disabled?: boolean;
 	created_at: string;
+	moved_to_handle?: string;
+	moved_to_account_id?: string;
+	moved_to_actor_url?: string;
+	moved_at?: string;
+	also_known_as?: string[];
 	linked_identities: LinkedIdentity[];
 	stats?: { posts: number; following: number; followers: number };
 	is_following?: boolean;
@@ -700,6 +705,20 @@ export const api = {
 		request<Account>('/api/v1/accounts/me', {
 			method: 'PATCH',
 			body: JSON.stringify(body)
+		}),
+	moveAccount: (target: string, password: string) =>
+		request<{
+			account: Account;
+			result: {
+				target_handle: string;
+				target_account_id?: string;
+				target_actor_url?: string;
+				followers_moved: number;
+				moved_at?: string;
+			};
+		}>('/api/v1/accounts/me/move', {
+			method: 'POST',
+			body: JSON.stringify({ target, password })
 		}),
 	concrntCommunities: () =>
 		request<{ communities: CommunityInfo[]; count: number }>('/api/v1/concrnt/communities'),

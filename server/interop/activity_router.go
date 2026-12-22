@@ -23,6 +23,7 @@ type Router struct {
 	mapper   *ObjectMapper
 	domain   string
 	clock    func() time.Time
+	native   NativeFederation
 }
 
 // NewRouter creates an activity router.
@@ -52,6 +53,24 @@ func NewRouter(
 // Adapter returns the adapter registered for protocol p.
 func (r *Router) Adapter(p model.Protocol) (adapter.Adapter, bool) {
 	return r.registry.Get(p)
+}
+
+// SetNativeFederation wires KNP delivery into the router.
+func (r *Router) SetNativeFederation(f NativeFederation) {
+	r.native = f
+}
+
+// isLocalPost reports whether p is hosted on this KNOTIA instance. Posts
+// imported from other KNOTIA instances use the native protocol too, but carry
+// the remote instance in Source.SourceInstance and have no LocalAccountID.
+func (r *Router) isLocalPost(p *model.Post) bool {
+	if p.Source.Protocol != model.ProtocolKnotia {
+		return false
+	}
+	if p.Author.LocalAccountID != "" {
+		return true
+	}
+	return p.Source.SourceInstance == "" || p.Source.SourceInstance == r.domain
 }
 
 // PublishInput describes a new native post.
@@ -136,6 +155,9 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 			deliveries = append(deliveries, *d)
 		}
 	}
+	if r.native != nil {
+		deliveries = append(deliveries, r.native.DeliverPost(ctx, account, post, nil)...)
+	}
 	return &PublishResult{Post: post, Deliveries: deliveries}, nil
 }
 
@@ -213,7 +235,7 @@ func (r *Router) Reply(ctx context.Context, accountID, targetPostID, content, vi
 	author := r.mapper.AuthorFromAccount(account)
 	id := model.NewID("post")
 
-	if target.Source.Protocol == model.ProtocolKnotia {
+	if r.isLocalPost(target) {
 		post := model.Post{
 			ID:         id,
 			Author:     author,
@@ -245,7 +267,37 @@ func (r *Router) Reply(ctx context.Context, accountID, targetPostID, content, vi
 				CreatedAt: now,
 			})
 		}
-		return &PublishResult{Post: post, Deliveries: []model.Delivery{}}, nil
+		deliveries := make([]model.Delivery, 0)
+		if r.native != nil {
+			deliveries = append(deliveries, r.native.DeliverPost(ctx, account, post, target)...)
+		}
+		return &PublishResult{Post: post, Deliveries: deliveries}, nil
+	}
+
+	// Reply to a post hosted on another KNOTIA instance: deliver over KNP.
+	if target.Source.Protocol == model.ProtocolKnotia && r.native != nil {
+		post := model.Post{
+			ID:         id,
+			Author:     author,
+			Content:    content,
+			Visibility: effectiveVis,
+			CreatedAt:  now,
+			InReplyTo:  target.ID,
+			Source: model.Source{
+				Protocol:          model.ProtocolKnotia,
+				CanonicalObjectID: id,
+				SourceObjectID:    id,
+				SourceAuthorID:    account.ID,
+				SourceInstance:    r.domain,
+				OriginalTimestamp: now,
+				ReceivedTimestamp: now,
+			},
+		}
+		if err := r.store.CreatePost(&post); err != nil {
+			return nil, mapStoreErr(err)
+		}
+		deliveries := r.native.DeliverPost(ctx, account, post, target)
+		return &PublishResult{Post: post, Deliveries: deliveries}, nil
 	}
 
 	protocol := target.Source.Protocol
@@ -350,8 +402,8 @@ func (r *Router) react(ctx context.Context, accountID, postID, kind, emoji strin
 	now := r.clock()
 	author := r.mapper.AuthorFromAccount(account)
 
-	// Native target: store locally.
-	if target.Source.Protocol == model.ProtocolKnotia {
+	// Native target on this instance: store locally.
+	if r.isLocalPost(target) {
 		rec := model.Reaction{
 			ID:           model.NewID("reaction"),
 			PostID:       target.ID,
@@ -367,6 +419,31 @@ func (r *Router) react(ctx context.Context, accountID, postID, kind, emoji strin
 			r.notifyInteraction(target, account.ID, author, kind, emoji, now)
 		}
 		return &InteractionResult{Reaction: stored}, nil
+	}
+
+	// Remote KNOTIA target (another KNP instance): deliver over KNP.
+	if target.Source.Protocol == model.ProtocolKnotia && r.native != nil {
+		d := r.native.DeliverReaction(ctx, account, *target, kind, emoji)
+		originalKind := kind
+		if emoji != "" {
+			originalKind = kind + ":" + emoji
+		}
+		rec := model.Reaction{
+			ID:           model.NewID("reaction"),
+			PostID:       target.ID,
+			Actor:        author,
+			Kind:         kind,
+			Emoji:        emoji,
+			OriginalKind: originalKind,
+			Protocol:     model.ProtocolKnotia,
+			Delegated:    true,
+			CreatedAt:    now,
+		}
+		if d != nil && d.Status == model.DeliveryDelivered {
+			rec.SourceObjectID = d.RemoteObjectID
+		}
+		stored, _ := r.store.AddReaction(&rec)
+		return &InteractionResult{Reaction: stored, Delivery: d}, nil
 	}
 
 	// Remote target: delegate to the target's protocol adapter.
@@ -515,6 +592,19 @@ func (r *Router) Follow(ctx context.Context, accountID, rawTarget string) (*Foll
 			target, err = r.store.GetAccountByHandle(h)
 		}
 		if err != nil {
+			// Not a local account: if the handle points at another KNOTIA
+			// instance, follow it over KNP.
+			if parsed.Instance != "" && parsed.Instance != r.domain && r.native != nil {
+				handle := parsed.Handle
+				if handle == "" {
+					handle = parsed.Identifier
+				}
+				follow, delivery, ferr := r.native.FollowRemote(ctx, account, handle, parsed.Instance)
+				if ferr != nil {
+					return nil, ferr
+				}
+				return &FollowResult{Follow: follow, Delivery: delivery}, nil
+			}
 			return nil, mapStoreErr(err)
 		}
 		if target.ID == account.ID {
@@ -606,13 +696,22 @@ func (r *Router) Follow(ctx context.Context, accountID, rawTarget string) (*Foll
 	return &FollowResult{Follow: stored, Delivery: &dCopy}, nil
 }
 
-// DeletePost soft-deletes a native post owned by accountID.
+// DeletePost soft-deletes a native post owned by accountID and propagates the
+// deletion to remote KNOTIA instances over KNP.
 func (r *Router) DeletePost(ctx context.Context, accountID, postID string) error {
-	if _, err := r.account(accountID); err != nil {
+	account, err := r.account(accountID)
+	if err != nil {
 		return err
+	}
+	post, err := r.store.GetPost(postID)
+	if err != nil {
+		return mapStoreErr(err)
 	}
 	if err := r.store.DeletePost(postID, accountID, r.clock()); err != nil {
 		return mapStoreErr(err)
+	}
+	if r.native != nil {
+		_ = r.native.DeliverDelete(ctx, account, *post)
 	}
 	return nil
 }

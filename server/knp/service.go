@@ -1,0 +1,641 @@
+package knp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/knotia-project/knotia/server/model"
+	"github.com/knotia-project/knotia/server/store"
+)
+
+// Service errors.
+var (
+	ErrInvalidActivity = errors.New("knp: invalid activity")
+	ErrNotFound        = errors.New("knp: not found")
+	ErrForbidden       = errors.New("knp: forbidden")
+)
+
+const maxProcessedActivities = 4096
+
+// Service implements KNP: local instance identity, inbound activity
+// application and outbound delivery. It satisfies interop.NativeFederation.
+type Service struct {
+	store       *store.Memory
+	key         *Key
+	domain      string
+	instanceURL string
+	clock       func() time.Time
+	logger      *slog.Logger
+	client      *Client
+
+	mu             sync.Mutex
+	processed      map[string]time.Time
+	processedOrder []string
+}
+
+// NewService creates a KNP service for this instance.
+func NewService(st *store.Memory, key *Key, domain, instanceURL string, clock func() time.Time, logger *slog.Logger) *Service {
+	if clock == nil {
+		clock = time.Now
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Service{
+		store:       st,
+		key:         key,
+		domain:      strings.ToLower(strings.TrimSpace(domain)),
+		instanceURL: strings.TrimRight(strings.TrimSpace(instanceURL), "/"),
+		clock:       clock,
+		logger:      logger,
+		client:      NewClient(key, clock),
+		processed:   make(map[string]time.Time),
+	}
+}
+
+// SetResolver overrides domain → base URL resolution on the outbound client.
+func (s *Service) SetResolver(fn func(domain string) (string, error)) {
+	s.client.SetResolver(fn)
+}
+
+// Client returns the outbound KNP client.
+func (s *Service) Client() *Client { return s.client }
+
+// Discovery returns this instance's discovery document.
+func (s *Service) Discovery() Discovery {
+	return Discovery{
+		Knotia:       ProtocolVersion,
+		Instance:     s.instanceURL,
+		Domain:       s.domain,
+		KeyID:        s.key.KeyID,
+		PublicKey:    s.key.PublicKey,
+		Inbox:        s.inboxURL(),
+		Capabilities: Capabilities,
+	}
+}
+
+func (s *Service) inboxURL() string {
+	return s.instanceURL + "/knp/v1/inbox"
+}
+
+// ---- Outbound (interop.NativeFederation) ----
+
+// DeliverPost sends a Create activity to the remote followers of account and,
+// when post is a reply to a remote KNOTIA post, to that post's instance.
+func (s *Service) DeliverPost(ctx context.Context, account *model.Account, post model.Post, replyTo *model.Post) []model.Delivery {
+	now := s.clock()
+	targets := make(map[string]map[string]struct{})
+	add := func(domain, actorID string) {
+		if domain == "" || domain == s.domain || actorID == "" {
+			return
+		}
+		if targets[domain] == nil {
+			targets[domain] = make(map[string]struct{})
+		}
+		targets[domain][actorID] = struct{}{}
+	}
+	for _, f := range s.store.ListFollowers(account.ID) {
+		if f.Follower.Protocol == model.ProtocolKnotia && f.Follower.LocalAccountID == "" && f.Follower.Instance != "" {
+			add(f.Follower.Instance, f.Follower.ID)
+		}
+	}
+	if replyTo != nil && replyTo.Source.Protocol == model.ProtocolKnotia &&
+		replyTo.Source.SourceInstance != "" && replyTo.Source.SourceInstance != s.domain {
+		add(replyTo.Source.SourceInstance, replyTo.Author.ID)
+	}
+
+	deliveries := make([]model.Delivery, 0, len(targets))
+	for domain, set := range targets {
+		to := make([]string, 0, len(set))
+		for id := range set {
+			to = append(to, id)
+		}
+		sort.Strings(to)
+		d := model.Delivery{
+			ID:         model.NewID("delivery"),
+			AccountID:  account.ID,
+			Protocol:   model.ProtocolKnotia,
+			Capability: "create",
+			Target:     domain,
+			CreatedAt:  now,
+		}
+		act, err := NewActivity(ActivityCreate, account.ID, post, to, now)
+		if err != nil {
+			d.Status = model.DeliveryFailed
+			d.Reason = err.Error()
+		} else if err := s.client.SendActivity(ctx, domain, act); err != nil {
+			d.Status = model.DeliveryFailed
+			d.Reason = err.Error()
+		} else {
+			d.Status = model.DeliveryDelivered
+			d.RemoteObjectID = act.ID
+		}
+		s.store.AddDelivery(d)
+		deliveries = append(deliveries, d)
+	}
+	return deliveries
+}
+
+// DeliverDelete sends a Delete activity for a native post to remote followers
+// of its author.
+func (s *Service) DeliverDelete(ctx context.Context, account *model.Account, post model.Post) []model.Delivery {
+	now := s.clock()
+	targets := make(map[string][]string)
+	for _, f := range s.store.ListFollowers(account.ID) {
+		if f.Follower.Protocol == model.ProtocolKnotia && f.Follower.LocalAccountID == "" && f.Follower.Instance != "" {
+			targets[f.Follower.Instance] = append(targets[f.Follower.Instance], f.Follower.ID)
+		}
+	}
+	deliveries := make([]model.Delivery, 0, len(targets))
+	for domain, to := range targets {
+		sort.Strings(to)
+		d := model.Delivery{
+			ID:         model.NewID("delivery"),
+			AccountID:  account.ID,
+			Protocol:   model.ProtocolKnotia,
+			Capability: "delete",
+			Target:     domain,
+			CreatedAt:  now,
+		}
+		act, err := NewActivity(ActivityDelete, account.ID, ObjectRef{ID: post.ID}, to, now)
+		if err != nil {
+			d.Status = model.DeliveryFailed
+			d.Reason = err.Error()
+		} else if err := s.client.SendActivity(ctx, domain, act); err != nil {
+			d.Status = model.DeliveryFailed
+			d.Reason = err.Error()
+		} else {
+			d.Status = model.DeliveryDelivered
+			d.RemoteObjectID = act.ID
+		}
+		s.store.AddDelivery(d)
+		deliveries = append(deliveries, d)
+	}
+	return deliveries
+}
+
+// DeliverReaction sends Like / EmojiReact / Announce for a remote KNOTIA post.
+func (s *Service) DeliverReaction(ctx context.Context, account *model.Account, target model.Post, kind, emoji string) *model.Delivery {
+	now := s.clock()
+	objectID := target.Source.SourceObjectID
+	if objectID == "" {
+		objectID = target.ID
+	}
+	d := &model.Delivery{
+		ID:         model.NewID("delivery"),
+		AccountID:  account.ID,
+		Protocol:   model.ProtocolKnotia,
+		Capability: reactionCapability(kind),
+		Target:     objectID,
+		CreatedAt:  now,
+	}
+	domain := target.Source.SourceInstance
+	if domain == "" || domain == s.domain {
+		d.Status = model.DeliveryFailed
+		d.Reason = "target is not a remote KNOTIA post"
+		s.store.AddDelivery(*d)
+		return d
+	}
+
+	var activityType string
+	switch kind {
+	case model.ReactionKindLike:
+		activityType = ActivityLike
+	case model.ReactionKindEmoji:
+		activityType = ActivityEmojiReact
+	case model.ReactionKindRepost:
+		activityType = ActivityAnnounce
+	default:
+		d.Status = model.DeliveryFailed
+		d.Reason = fmt.Sprintf("unknown reaction kind %q", kind)
+		s.store.AddDelivery(*d)
+		return d
+	}
+	act, err := NewActivity(activityType, account.ID, ObjectRef{ID: objectID}, []string{target.Author.ID}, now)
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		s.store.AddDelivery(*d)
+		return d
+	}
+	act.Emoji = emoji
+	if err := s.client.SendActivity(ctx, domain, act); err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+	} else {
+		d.Status = model.DeliveryDelivered
+		d.RemoteObjectID = act.ID
+	}
+	s.store.AddDelivery(*d)
+	return d
+}
+
+// FollowRemote resolves a remote KNOTIA handle and sends a Follow activity to
+// its instance.
+func (s *Service) FollowRemote(ctx context.Context, account *model.Account, handle, domain string) (*model.Follow, *model.Delivery, error) {
+	now := s.clock()
+	doc, err := s.client.FetchUser(ctx, domain, handle)
+	if err != nil {
+		return nil, nil, err
+	}
+	followee := model.Author{
+		Protocol:    model.ProtocolKnotia,
+		ID:          doc.ID,
+		Handle:      doc.Handle,
+		DisplayName: doc.DisplayName,
+		AvatarURL:   doc.AvatarURL,
+		Instance:    domain,
+	}
+	if followee.Handle == "" {
+		followee.Handle = handle
+	}
+	d := &model.Delivery{
+		ID:         model.NewID("delivery"),
+		AccountID:  account.ID,
+		Protocol:   model.ProtocolKnotia,
+		Capability: "follow",
+		Target:     doc.ID,
+		CreatedAt:  now,
+	}
+	act, err := NewActivity(ActivityFollow, account.ID, ObjectRef{ID: doc.ID}, []string{doc.ID}, now)
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		s.store.AddDelivery(*d)
+		return nil, d, err
+	}
+	if err := s.client.SendActivity(ctx, domain, act); err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		s.store.AddDelivery(*d)
+		return nil, d, err
+	}
+	d.Status = model.DeliveryDelivered
+	d.RemoteObjectID = act.ID
+	s.store.AddDelivery(*d)
+
+	rec := model.Follow{
+		ID:        model.NewID("follow"),
+		Follower:  model.AuthorFromAccount(account),
+		Followee:  followee,
+		Protocol:  model.ProtocolKnotia,
+		CreatedAt: now,
+	}
+	stored, _ := s.store.AddFollow(&rec)
+	return stored, d, nil
+}
+
+// ---- Inbound activity application ----
+
+func (s *Service) apply(ctx context.Context, a *Activity, fromDomain string) error {
+	switch a.Type {
+	case ActivityCreate:
+		return s.applyCreate(ctx, a, fromDomain)
+	case ActivityUpdate:
+		return s.applyUpdate(ctx, a, fromDomain)
+	case ActivityDelete:
+		return s.applyDelete(ctx, a, fromDomain)
+	case ActivityFollow:
+		return s.applyFollow(ctx, a, fromDomain)
+	case ActivityAccept, ActivityReject:
+		// Acknowledgement of an outbound Follow; the follow is already stored
+		// optimistically when sent.
+		return nil
+	case ActivityLike, ActivityEmojiReact, ActivityAnnounce:
+		return s.applyReaction(ctx, a, fromDomain)
+	default:
+		// Unknown activity types are ignored (KNP-0001 §7).
+		return nil
+	}
+}
+
+func (s *Service) applyCreate(ctx context.Context, a *Activity, fromDomain string) error {
+	var post model.Post
+	if err := json.Unmarshal(a.Object, &post); err != nil {
+		return fmt.Errorf("%w: create object: %v", ErrInvalidActivity, err)
+	}
+	if post.ID == "" || !strings.HasPrefix(post.ID, "urn:knotia:") {
+		return fmt.Errorf("%w: create object needs a urn:knotia identifier", ErrInvalidActivity)
+	}
+	if post.Author.ID == "" {
+		post.Author.ID = a.Actor
+	}
+	if post.Author.ID != a.Actor {
+		return fmt.Errorf("%w: object author does not match activity actor", ErrInvalidActivity)
+	}
+
+	now := s.clock()
+	createdAt := post.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = a.Published
+	}
+	if createdAt.IsZero() {
+		createdAt = now
+	}
+	visibility := post.Visibility
+	if !visibility.Valid() {
+		visibility = model.VisibilityPublic
+	}
+	post.Author.Protocol = model.ProtocolKnotia
+	post.Author.Instance = fromDomain
+	post.Author.LocalAccountID = ""
+	if post.Author.Handle == "" {
+		post.Author.Handle = post.Author.ID
+	}
+	post.Visibility = visibility
+	post.CreatedAt = createdAt
+	post.Deleted = false
+	post.DeletedAt = nil
+	post.UpdatedAt = nil
+	post.Edited = false
+	post.Source = model.Source{
+		Protocol:           model.ProtocolKnotia,
+		CanonicalObjectID:  post.ID,
+		SourceObjectID:     post.ID,
+		SourceAuthorID:     post.Author.ID,
+		SourceInstance:     fromDomain,
+		OriginalTimestamp:  createdAt,
+		ReceivedTimestamp:  now,
+		SignatureReference: a.ID,
+	}
+
+	if existing, err := s.store.GetPost(post.ID); err == nil {
+		// Idempotent redelivery: keep the first copy unless it was deleted.
+		if existing.Deleted {
+			return nil
+		}
+		return nil
+	}
+	if err := s.store.CreatePost(&post); err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			return nil
+		}
+		return err
+	}
+
+	if post.InReplyTo != "" {
+		if parent, err := s.store.GetPost(post.InReplyTo); err == nil {
+			if recipient := parent.Author.LocalAccountID; recipient != "" {
+				s.store.AddNotification(&model.Notification{
+					ID:        model.NewID("notif"),
+					AccountID: recipient,
+					Type:      model.NotificationReply,
+					PostID:    post.ID,
+					Actor:     post.Author,
+					Summary:   "replied to your post",
+					CreatedAt: now,
+				})
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Service) applyUpdate(ctx context.Context, a *Activity, fromDomain string) error {
+	existing, err := s.store.GetPost(a.ObjectID())
+	if err != nil {
+		return nil
+	}
+	if err := s.authorizeObjectMutation(existing, a, fromDomain); err != nil {
+		return err
+	}
+	var update model.Post
+	if err := json.Unmarshal(a.Object, &update); err != nil {
+		return fmt.Errorf("%w: update object: %v", ErrInvalidActivity, err)
+	}
+	if strings.TrimSpace(update.Content) == "" && len(update.Attachments) == 0 {
+		return fmt.Errorf("%w: update has empty content", ErrInvalidActivity)
+	}
+	now := s.clock()
+	existing.Content = update.Content
+	existing.ContentWarning = update.ContentWarning
+	existing.Attachments = update.Attachments
+	existing.Tags = update.Tags
+	existing.Mentions = update.Mentions
+	if update.Visibility.Valid() {
+		existing.Visibility = update.Visibility
+	}
+	existing.UpdatedAt = &now
+	existing.Edited = true
+	return s.store.SavePost(existing)
+}
+
+func (s *Service) applyDelete(ctx context.Context, a *Activity, fromDomain string) error {
+	existing, err := s.store.GetPost(a.ObjectID())
+	if err != nil {
+		return nil
+	}
+	if err := s.authorizeObjectMutation(existing, a, fromDomain); err != nil {
+		return err
+	}
+	if existing.Deleted {
+		return nil
+	}
+	now := s.clock()
+	existing.Deleted = true
+	existing.DeletedAt = &now
+	return s.store.SavePost(existing)
+}
+
+func (s *Service) authorizeObjectMutation(post *model.Post, a *Activity, fromDomain string) error {
+	if post.Author.ID != a.Actor {
+		return fmt.Errorf("%w: actor does not own the object", ErrForbidden)
+	}
+	if fromDomain != "" && post.Source.SourceInstance != "" && post.Source.SourceInstance != fromDomain {
+		return fmt.Errorf("%w: object belongs to another instance", ErrForbidden)
+	}
+	return nil
+}
+
+func (s *Service) applyFollow(ctx context.Context, a *Activity, fromDomain string) error {
+	targetID := a.ObjectID()
+	if targetID == "" {
+		return fmt.Errorf("%w: follow object has no id", ErrInvalidActivity)
+	}
+	target, err := s.store.GetAccount(targetID)
+	if err != nil {
+		return ErrNotFound
+	}
+	now := s.clock()
+	follower := s.remoteAuthor(ctx, a.Actor, fromDomain)
+	rec := model.Follow{
+		ID:        model.NewID("follow"),
+		Follower:  follower,
+		Followee:  model.AuthorFromAccount(target),
+		Protocol:  model.ProtocolKnotia,
+		CreatedAt: now,
+	}
+	_, created := s.store.AddFollow(&rec)
+	if created {
+		s.store.AddNotification(&model.Notification{
+			ID:        model.NewID("notif"),
+			AccountID: target.ID,
+			Type:      model.NotificationFollow,
+			Actor:     follower,
+			Summary:   "followed you",
+			CreatedAt: now,
+		})
+	}
+
+	// Acknowledge the follow with an Accept activity (best effort).
+	act, err := NewActivity(ActivityAccept, target.ID, ObjectRef{ID: a.ID, Type: ActivityFollow, Actor: a.Actor}, []string{a.Actor}, now)
+	d := model.Delivery{
+		ID:         model.NewID("delivery"),
+		AccountID:  target.ID,
+		Protocol:   model.ProtocolKnotia,
+		Capability: "follow_accept",
+		Target:     fromDomain,
+		CreatedAt:  now,
+	}
+	if err == nil {
+		err = s.client.SendActivity(ctx, fromDomain, act)
+	}
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		s.logger.Warn("knp: follow accept delivery failed", "target", fromDomain, "err", err)
+	} else {
+		d.Status = model.DeliveryDelivered
+		d.RemoteObjectID = act.ID
+	}
+	s.store.AddDelivery(d)
+	return nil
+}
+
+func (s *Service) applyReaction(ctx context.Context, a *Activity, fromDomain string) error {
+	objectID := a.ObjectID()
+	if objectID == "" {
+		return fmt.Errorf("%w: reaction object has no id", ErrInvalidActivity)
+	}
+	post, err := s.store.GetPost(objectID)
+	if err != nil || post.Deleted {
+		// Out-of-order delivery or deleted target: ignore.
+		return nil
+	}
+	var kind, emoji string
+	switch a.Type {
+	case ActivityLike:
+		kind = model.ReactionKindLike
+	case ActivityEmojiReact:
+		kind = model.ReactionKindEmoji
+		emoji = strings.TrimSpace(a.Emoji)
+		if emoji == "" {
+			return fmt.Errorf("%w: EmojiReact requires an emoji", ErrInvalidActivity)
+		}
+	case ActivityAnnounce:
+		kind = model.ReactionKindRepost
+	}
+	now := s.clock()
+	actor := s.remoteAuthor(ctx, a.Actor, fromDomain)
+	originalKind := kind
+	if emoji != "" {
+		originalKind = kind + ":" + emoji
+	}
+	rec := model.Reaction{
+		ID:             model.NewID("reaction"),
+		PostID:         post.ID,
+		Actor:          actor,
+		Kind:           kind,
+		Emoji:          emoji,
+		OriginalKind:   originalKind,
+		Protocol:       model.ProtocolKnotia,
+		SourceObjectID: a.ID,
+		CreatedAt:      now,
+	}
+	_, created := s.store.AddReaction(&rec)
+	if created {
+		if recipient := post.Author.LocalAccountID; recipient != "" {
+			notifType := model.NotificationLike
+			summary := "liked your post"
+			switch kind {
+			case model.ReactionKindEmoji:
+				notifType = model.NotificationReaction
+				summary = "reacted " + emoji + " to your post"
+			case model.ReactionKindRepost:
+				notifType = model.NotificationRepost
+				summary = "reposted your post"
+			}
+			s.store.AddNotification(&model.Notification{
+				ID:        model.NewID("notif"),
+				AccountID: recipient,
+				Type:      notifType,
+				PostID:    post.ID,
+				Actor:     actor,
+				Summary:   summary,
+				CreatedAt: now,
+			})
+		}
+	}
+	return nil
+}
+
+// remoteAuthor builds the Author representation of a remote KNOTIA actor,
+// fetching its profile document when available.
+func (s *Service) remoteAuthor(ctx context.Context, actorID, fromDomain string) model.Author {
+	author := model.Author{
+		Protocol: model.ProtocolKnotia,
+		ID:       actorID,
+		Handle:   actorID,
+		Instance: fromDomain,
+	}
+	if fromDomain == "" {
+		return author
+	}
+	doc, err := s.client.FetchUser(ctx, fromDomain, actorID)
+	if err != nil || doc == nil {
+		return author
+	}
+	if doc.Handle != "" {
+		author.Handle = doc.Handle
+	}
+	author.DisplayName = doc.DisplayName
+	author.AvatarURL = doc.AvatarURL
+	if author.Instance == "" {
+		author.Instance = doc.Instance
+	}
+	return author
+}
+
+func reactionCapability(kind string) string {
+	switch kind {
+	case model.ReactionKindLike:
+		return "like"
+	case model.ReactionKindEmoji:
+		return "emoji_react"
+	case model.ReactionKindRepost:
+		return "announce"
+	default:
+		return kind
+	}
+}
+
+func (s *Service) alreadyProcessed(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.processed[id]
+	return ok
+}
+
+func (s *Service) markProcessed(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.processed[id]; exists {
+		return
+	}
+	s.processed[id] = s.clock()
+	s.processedOrder = append(s.processedOrder, id)
+	if len(s.processedOrder) > maxProcessedActivities {
+		drop := len(s.processedOrder) - maxProcessedActivities
+		for _, old := range s.processedOrder[:drop] {
+			delete(s.processed, old)
+		}
+		s.processedOrder = append([]string(nil), s.processedOrder[drop:]...)
+	}
+}

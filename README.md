@@ -7,7 +7,7 @@ KNOTIA is an independent, decentralized and interoperable social platform. It ru
 
 [日本語版 README はこちら](README.ja.md)
 
-> **Status:** Early foundation (v0.1). The core domain model, capability manager, HTTP API and adapter contract are implemented and tested. Adapters for ActivityPub and AT Protocol support read operations against public servers; write/delivery operations (HTTP Signatures, relay publishing, PDS writes) and KNP federation are on the roadmap. See [docs/roadmap.md](docs/roadmap.md).
+> **Status:** Early foundation (v0.1). The core domain model, capability manager, HTTP API, adapter contract and **KNOTIA Network Protocol (KNP) v0.1** are implemented and tested. KNP provides instance discovery, Ed25519 instance keys, HTTP Signatures, signed activity delivery between KNOTIA instances, remote follow, updates and deletes. Adapters for ActivityPub and AT Protocol support read operations against public servers; outbound adapter writes (HTTP Signatures to fediverse inboxes, relay publishing, PDS writes), a persistent delivery queue and PostgreSQL persistence are on the roadmap. See [docs/roadmap.md](docs/roadmap.md).
 
 ---
 
@@ -89,6 +89,10 @@ Useful endpoints:
 curl http://127.0.0.1:8080/healthz
 curl http://127.0.0.1:8080/api/v1/capabilities
 curl http://127.0.0.1:8080/api/v1/timeline
+
+# KNP (KNOTIA Network Protocol)
+curl http://127.0.0.1:8080/.well-known/knotia
+curl http://127.0.0.1:8080/knp/v1/keys/main
 ```
 
 ### Configuration
@@ -97,8 +101,27 @@ curl http://127.0.0.1:8080/api/v1/timeline
 | --- | --- | --- |
 | `KNOTIA_LISTEN_ADDR` | `127.0.0.1:8080` | HTTP listen address |
 | `KNOTIA_DOMAIN` | `social.example` | Domain used for local handles (`@user@domain`) |
+| `KNOTIA_INSTANCE_URL` | `http://<listen-addr>` | Public base URL advertised in KNP discovery (set to `https://<domain>` in production) |
+| `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 instance key file (created on first start; never commit it) |
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | Allowed browser origin (`*` to allow all) |
 | `KNOTIA_DEMO` | unset | Set to `1` to seed simulated demo data |
+
+### KNOTIA Network Protocol (KNP)
+
+KNP is KNOTIA's native federation protocol (see [specifications/federation/knp-0001.md](specifications/federation/knp-0001.md)):
+
+- `GET /.well-known/knotia` — discovery document (version, domain, key, inbox, capabilities)
+- `GET /knp/v1/keys/main` — instance public key
+- `POST /knp/v1/inbox` — signed inbox (HTTP Signature + embedded activity signature)
+- `GET /knp/v1/users/{idOrHandle}`, `/knp/v1/objects/{id}`, `/knp/v1/followers/{id}`
+
+To federate two local instances, run them on different ports and set `KNOTIA_DOMAIN`, `KNOTIA_LISTEN_ADDR` and `KNOTIA_INSTANCE_URL` for each. Follow a user on another instance with an explicit KNOTIA identifier:
+
+```bash
+curl -X POST http://127.0.0.1:8081/api/v1/follows \
+  -H 'Content-Type: application/json' \
+  -d '{"account_id":"<your account id>","target":"knotia:@alice@127.0.0.1:8080"}'
+```
 
 ## Documentation
 

@@ -23,6 +23,12 @@ const maxRequestBody = 1 << 20 // 1 MiB
 
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{1,29}$`)
 
+// RouteRegistrar is implemented by subsystems that mount their own HTTP routes
+// on the server mux (for example the KNP service).
+type RouteRegistrar interface {
+	Register(mux *http.ServeMux)
+}
+
 // Server wires the HTTP API to the store and interoperability layer.
 type Server struct {
 	store      *store.Memory
@@ -33,6 +39,13 @@ type Server struct {
 	corsOrigin string
 	logger     *slog.Logger
 	clock      func() time.Time
+	knp        RouteRegistrar
+}
+
+// SetKNP registers the KNP HTTP endpoints (discovery, keys, inbox, users,
+// objects, followers) alongside the REST API.
+func (s *Server) SetKNP(r RouteRegistrar) {
+	s.knp = r
 }
 
 // New creates an API server.
@@ -89,6 +102,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/notifications", s.handleNotifications)
 	mux.HandleFunc("POST /api/v1/notifications/read", s.handleNotificationsRead)
 	mux.HandleFunc("GET /api/v1/deliveries", s.handleDeliveries)
+
+	if s.knp != nil {
+		s.knp.Register(mux)
+	}
 
 	return s.middleware(mux)
 }

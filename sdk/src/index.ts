@@ -17,6 +17,7 @@ export interface Author {
 	handle?: string;
 	display_name?: string;
 	avatar_url?: string;
+	instance?: string;
 	local_account_id?: string;
 }
 

@@ -7,7 +7,7 @@ KNOTIA は、独立した分散型ソーシャルプラットフォームです�
 
 [English README](README.md)
 
-> **ステータス:** 初期基盤フェーズ（v0.1）。コアデータモデル、Capability Manager、HTTP API、Adapter インターフェースを実装・テスト済みです。ActivityPub / AT Protocol の Adapter は公開サーバーに対する読み取り操作に対応しています。書き込み・配信（HTTP Signatures、Relay への投稿、PDS への書き込み）と KNP フェデレーションはロードマップ上でこれから実装します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
+> **ステータス:** 初期基盤フェーズ（v0.1）。コアデータモデル、Capability Manager、HTTP API、Adapter インターフェース、および **KNOTIA Network Protocol（KNP）v0.1** を実装・テスト済みです。KNP はインスタンスディスカバリ、Ed25519 インスタンス鍵、HTTP Signatures、署名付き Activity 配信、リモートフォロー、更新・削除の伝播に対応しています。ActivityPub / AT Protocol の Adapter は公開サーバーに対する読み取り操作に対応しています。外部プロトコルへの書き込み配信（HTTP Signatures、Relay への投稿、PDS への書き込み）、永続的な配信キュー、PostgreSQL 永続化はロードマップ上でこれから実装します。[docs/roadmap.md](docs/roadmap.md) を参照してください。
 
 ---
 
@@ -87,6 +87,10 @@ npm run dev
 curl http://127.0.0.1:8080/healthz
 curl http://127.0.0.1:8080/api/v1/capabilities
 curl http://127.0.0.1:8080/api/v1/timeline
+
+# KNP（KNOTIA Network Protocol）
+curl http://127.0.0.1:8080/.well-known/knotia
+curl http://127.0.0.1:8080/knp/v1/keys/main
 ```
 
 ### 設定（環境変数）
@@ -95,8 +99,27 @@ curl http://127.0.0.1:8080/api/v1/timeline
 | --- | --- | --- |
 | `KNOTIA_LISTEN_ADDR` | `127.0.0.1:8080` | HTTP 待ち受けアドレス |
 | `KNOTIA_DOMAIN` | `social.example` | ローカルハンドルのドメイン（`@user@domain`） |
+| `KNOTIA_INSTANCE_URL` | `http://<listen-addr>` | KNP Discovery で広告する公開ベース URL（本番では `https://<domain>` を指定） |
+| `KNOTIA_KNP_KEY_FILE` | `var/knp-key.json` | Ed25519 インスタンス鍵ファイル（初回起動時に生成。コミットしないこと） |
 | `KNOTIA_CORS_ORIGIN` | `http://127.0.0.1:5173` | 許可するブラウザー Origin（`*` で全許可） |
 | `KNOTIA_DEMO` | 未設定 | `1` でデモデータを投入 |
+
+### KNOTIA Network Protocol（KNP）
+
+KNP は KNOTIA 独自のフェデレーションプロトコルです（[specifications/federation/knp-0001.md](specifications/federation/knp-0001.md)）:
+
+- `GET /.well-known/knotia` — Discovery ドキュメント（バージョン、ドメイン、鍵、Inbox、Capabilities）
+- `GET /knp/v1/keys/main` — インスタンス公開鍵
+- `POST /knp/v1/inbox` — 署名付き Inbox（HTTP Signature + Activity 埋め込み署名）
+- `GET /knp/v1/users/{idOrHandle}` / `/knp/v1/objects/{id}` / `/knp/v1/followers/{id}`
+
+2 つのローカルインスタンスを連携させるには、それぞれ別ポート・別 `KNOTIA_DOMAIN` で起動し、`KNOTIA_LISTEN_ADDR` と `KNOTIA_INSTANCE_URL` を設定します。別インスタンスのユーザーをフォローするには `knotia:` プレフィックス付きの識別子を使います:
+
+```bash
+curl -X POST http://127.0.0.1:8081/api/v1/follows \
+  -H 'Content-Type: application/json' \
+  -d '{"account_id":"<your account id>","target":"knotia:@alice@127.0.0.1:8080"}'
+```
 
 ## ドキュメント
 

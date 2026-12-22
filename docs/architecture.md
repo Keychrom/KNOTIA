@@ -59,6 +59,7 @@ knotia/
 │   ├── store/                   persistence (in-memory for v0.1)
 │   ├── adapter/                 adapter contract, registry, capability types
 │   ├── interop/                 compatibility + interop layer
+│   ├── knp/                     KNOTIA Network Protocol (KNP) v0.1
 │   ├── api/                     HTTP API
 │   └── demo/                    simulated demo data
 ├── adapters/                    protocol adapters (separate Go packages)
@@ -180,6 +181,20 @@ KNOTIA's own federation protocol. KNP handles:
 
 Transport: HTTPS. Payload: JSON. Signatures: standard public-key cryptography. KNP is specified in `specifications/federation/`. It is intentionally separate from external protocol adapters so changes to external protocols do not affect the core.
 
+### 7.1 KNP v0.1 (implemented)
+
+`server/knp` implements the first version of KNP:
+
+- **Instance identity**: Ed25519 instance key pair persisted at `var/knp-key.json` (configurable via `KNOTIA_KNP_KEY_FILE`), public key published at `/knp/v1/keys/main` and in discovery.
+- **Discovery**: `GET /.well-known/knotia` returns version, instance URL, domain, keyId, publicKey, inbox and capabilities.
+- **Authentication**: HTTP Signatures on inbox requests (`(request-target) host date digest content-type`, 5-minute clock skew, SHA-256 digest) plus an embedded activity signature over canonical activity JSON.
+- **Endpoints**: signed `/knp/v1/inbox`, `/knp/v1/users/{idOrHandle}`, `/knp/v1/objects/{id}` (public/unlisted local posts only), `/knp/v1/followers/{id}`.
+- **Activities**: `Create`, `Update`, `Delete`, `Follow`, `Accept`, `Reject`, `Like`, `EmojiReact`, `Announce`; unknown types are ignored.
+- **Inbound processing**: idempotent by activity ID; remote posts cached with provenance (`source.source_instance` = authenticated sender instance); replies, follows and reactions on local posts generate unified notifications.
+- **Outbound delivery**: posts fan out to remote followers (and to the origin instance when replying to a remote KNOTIA post); follows, reactions and deletes are delivered and recorded in the delivery log.
+- **Attribution**: the sender instance is derived from the HTTP Signature `keyId` origin via its discovery document; inbound activities may not claim a local account as actor.
+- **Not yet implemented** (v0.2): persistent delivery queue with retries, key rotation grace period, server-level capability registry, followers collection sync.
+
 ## 8. Identity & Data Integrity
 
 - Linking requires **proof of ownership**:
@@ -207,8 +222,9 @@ Implemented:
 - Identity Resolver identifier parsing and profile fetch via adapters.
 - Object Mapper with provenance preservation and deterministic canonical IDs for remote objects.
 - Activity Router: native posting with fan-out to linked identities, replies (local + cross-protocol), likes, emoji reactions with lossy fallback, reposts, follows, deletion.
+- KNP v0.1: instance keys, discovery, HTTP + activity signatures, signed inbox, inbound activity application, outbound delivery to remote followers/instances, remote follow, update/delete propagation.
 - HTTP API (REST) + CORS + JSON error codes.
 - Adapter contract and registry; adapters for ActivityPub (read), AT Protocol (read), Nostr (contract + helpers).
 - Demo seed flag (`-demo`) simulating a unified timeline.
 
-Not yet implemented (see roadmap): PostgreSQL persistence, authentication/sessions, WebSocket streaming, KNP federation, outbound adapter writes, delivery queue/retries, media upload, moderation.
+Not yet implemented (see roadmap): PostgreSQL persistence, authentication/sessions, WebSocket streaming, delivery queue/retries, key rotation grace period, outbound adapter writes, media upload, moderation.

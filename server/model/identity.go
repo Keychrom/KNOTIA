@@ -44,6 +44,7 @@ type Author struct {
 	Handle         string   `json:"handle,omitempty"`
 	DisplayName    string   `json:"display_name,omitempty"`
 	AvatarURL      string   `json:"avatar_url,omitempty"`
+	Instance       string   `json:"instance,omitempty"`
 	LocalAccountID string   `json:"local_account_id,omitempty"`
 }
 

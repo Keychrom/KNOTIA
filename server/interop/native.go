@@ -1,0 +1,28 @@
+package interop
+
+import (
+	"context"
+
+	"github.com/knotia-project/knotia/server/model"
+)
+
+// NativeFederation delivers activities to other KNOTIA instances over KNP
+// (the KNOTIA Network Protocol). Implementations live in server/knp; the
+// interface is defined here so the router does not depend on KNP directly.
+type NativeFederation interface {
+	// DeliverPost sends a Create activity for a native post to remote audiences
+	// (remote followers of the author, and the origin instance of replyTo when
+	// the post is a reply to a remote KNOTIA post).
+	DeliverPost(ctx context.Context, account *model.Account, post model.Post, replyTo *model.Post) []model.Delivery
+
+	// DeliverDelete sends a Delete activity for a native post to remote
+	// followers of its author.
+	DeliverDelete(ctx context.Context, account *model.Account, post model.Post) []model.Delivery
+
+	// DeliverReaction sends Like / EmojiReact / Announce for a remote KNOTIA post.
+	DeliverReaction(ctx context.Context, account *model.Account, target model.Post, kind, emoji string) *model.Delivery
+
+	// FollowRemote resolves a remote KNOTIA handle on domain and sends a Follow
+	// activity to that instance.
+	FollowRemote(ctx context.Context, account *model.Account, handle, domain string) (*model.Follow, *model.Delivery, error)
+}

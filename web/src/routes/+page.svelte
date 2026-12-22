@@ -204,13 +204,17 @@
 		busy = true;
 		error = '';
 		notice = '';
-		const target = post.author.handle || post.author.id;
+		const rawTarget = post.author.handle || post.author.id;
+		const target =
+			post.author.protocol === 'knotia' && !post.author.local_account_id && !rawTarget.startsWith('knotia:')
+				? 'knotia:' + rawTarget
+				: rawTarget;
 		try {
 			const res = await api.follow(accountId, target);
 			if (res.delivery) {
 				lastDeliveries = [res.delivery];
 			}
-			notice = `フォローしました: ${target}`;
+			notice = `フォローしました: ${rawTarget}`;
 		} catch (e) {
 			error = describeError(e);
 		} finally {

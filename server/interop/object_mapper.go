@@ -47,6 +47,7 @@ func (m *ObjectMapper) AuthorFromProfile(p *adapter.RemoteProfile) model.Author 
 		Handle:      p.Handle,
 		DisplayName: p.DisplayName,
 		AvatarURL:   p.AvatarURL,
+		Instance:    p.Instance,
 	}
 }
 

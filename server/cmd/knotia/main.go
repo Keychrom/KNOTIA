@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/knotia-project/knotia/server/api"
 	"github.com/knotia-project/knotia/server/demo"
 	"github.com/knotia-project/knotia/server/interop"
+	"github.com/knotia-project/knotia/server/knp"
 	"github.com/knotia-project/knotia/server/store"
 )
 
@@ -29,6 +32,7 @@ func main() {
 	addr := envOr("KNOTIA_LISTEN_ADDR", "127.0.0.1:8080")
 	domain := envOr("KNOTIA_DOMAIN", "social.example")
 	corsOrigin := envOr("KNOTIA_CORS_ORIGIN", "http://127.0.0.1:5173")
+	instanceURL := strings.TrimRight(envOr("KNOTIA_INSTANCE_URL", defaultInstanceURL(addr)), "/")
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	clock := time.Now
@@ -44,6 +48,16 @@ func main() {
 	mapper := interop.NewObjectMapper(clock)
 	router := interop.NewRouter(st, registry, caps, resolver, mapper, domain, clock)
 
+	// KNOTIA Network Protocol (KNP): instance key + federation service.
+	keyPath := envOr("KNOTIA_KNP_KEY_FILE", filepath.Join("var", "knp-key.json"))
+	key, err := knp.LoadOrCreateKey(keyPath, instanceURL+"/knp/v1/keys/main")
+	if err != nil {
+		logger.Error("failed to load KNP instance key", "path", keyPath, "err", err)
+		os.Exit(1)
+	}
+	knpService := knp.NewService(st, key, domain, instanceURL, clock, logger)
+	router.SetNativeFederation(knpService)
+
 	if *demoFlag {
 		if err := demo.Seed(st, mapper, domain, clock()); err != nil {
 			logger.Error("failed to seed demo data", "err", err)
@@ -53,6 +67,7 @@ func main() {
 	}
 
 	apiServer := api.New(st, router, caps, resolver, domain, corsOrigin, logger, clock)
+	apiServer.SetKNP(knpService)
 	httpServer := &http.Server{
 		Addr:              addr,
 		Handler:           apiServer.Handler(),
@@ -63,7 +78,14 @@ func main() {
 	defer stop()
 
 	go func() {
-		logger.Info("KNOTIA API listening", "addr", addr, "domain", domain, "demo", *demoFlag)
+		logger.Info("KNOTIA API listening",
+			"addr", addr,
+			"domain", domain,
+			"instance", instanceURL,
+			"knp", knp.ProtocolVersion,
+			"keyId", key.KeyID,
+			"demo", *demoFlag,
+		)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server error", "err", err)
 			stop()
@@ -84,4 +106,11 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func defaultInstanceURL(addr string) string {
+	if strings.HasPrefix(addr, ":") {
+		return "http://127.0.0.1" + addr
+	}
+	return "http://" + addr
 }

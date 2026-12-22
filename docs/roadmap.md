@@ -13,6 +13,9 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] Object Mapper with provenance preservation
 - [x] Activity Router (post, reply, like, react, repost, follow, delete)
 - [x] REST API v1 + CORS + error codes
+- [x] KNP v0.1: instance discovery, Ed25519 instance keys, HTTP Signatures, embedded activity signatures, signed inbox, users/objects/followers endpoints
+- [x] KNP v0.1 inbound activities: Create, Update, Delete, Follow, Accept, Reject, Like, EmojiReact, Announce (with deduplication)
+- [x] KNP v0.1 outbound delivery: posts to remote followers, replies to remote instances, remote follow, reactions, delete propagation
 - [x] Adapter read support: ActivityPub (WebFinger + actor/note), AT Protocol (public AppView)
 - [x] SvelteKit web client (unified timeline, composer, capabilities, linked identities)
 - [x] TypeScript SDK
@@ -22,8 +25,9 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 
 - [ ] PostgreSQL persistence (replace in-memory store)
 - [ ] Authentication (passkeys / passwords), sessions
-- [ ] KNP v0.1: instance discovery, server-to-server auth, post/reply/reaction delivery
-- [ ] Delivery queue with retries and dead-letter visibility
+- [ ] KNP v0.2: persistent delivery queue with retries and dead-letter visibility
+- [ ] KNP v0.2: key rotation with grace period, followers collection sync, server-level capability registry
+- [ ] KNP v0.2: remote profile refresh and remote search/fetch of objects on demand
 - [ ] WebSocket streaming for timeline and notifications
 - [ ] Account settings, profile editing, avatar upload (S3-compatible)
 - [ ] Identity key management with client-held keys (no mandatory server custody)

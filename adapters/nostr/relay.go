@@ -400,3 +400,158 @@ func (a *Adapter) PublishSignedEventInfo(ctx context.Context, raw []byte) (accep
 	}
 	return len(report.AcceptedRelays), len(report.AcceptedRelays) + len(report.RejectedRelays), err
 }
+
+// queryAll runs filter against each configured relay and returns deduplicated,
+// signature-verified events.
+func (a *Adapter) queryAll(ctx context.Context, filter gonostr.Filter) []*gonostr.RelayEvent {
+	seen := make(map[string]bool)
+	out := make([]*gonostr.RelayEvent, 0)
+	for _, relayURL := range a.relays {
+		relay, err := a.pool.EnsureRelay(relayURL)
+		if err != nil {
+			continue
+		}
+		events, err := relay.QuerySync(ctx, filter)
+		if err != nil {
+			continue
+		}
+		for _, ev := range events {
+			if ev == nil || seen[ev.ID] {
+				continue
+			}
+			if ok, err := ev.CheckSignature(); err != nil || !ok {
+				continue
+			}
+			seen[ev.ID] = true
+			out = append(out, &gonostr.RelayEvent{Event: ev, Relay: relay})
+		}
+	}
+	return out
+}
+
+// FetchContactList returns the pubkeys in the latest kind 3 contact list.
+func (a *Adapter) FetchContactList(ctx context.Context, identifier string) ([]string, error) {
+	pubkey, err := a.IdentityPubKeyHex(ctx, identifier)
+	if err != nil {
+		return nil, err
+	}
+	ev, err := a.querySingle(ctx, gonostr.Filter{
+		Kinds:   []int{3},
+		Authors: []string{pubkey},
+		Limit:   1,
+	})
+	if err != nil {
+		if errors.Is(err, adapter.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	seen := make(map[string]bool)
+	out := make([]string, 0)
+	for _, tag := range ev.Tags {
+		if len(tag) >= 2 && tag[0] == "p" && gonostr.IsValid32ByteHex(tag[1]) && !seen[tag[1]] {
+			seen[tag[1]] = true
+			out = append(out, tag[1])
+		}
+	}
+	return out, nil
+}
+
+// FetchNotesByAuthors fetches recent kind 1 notes authored by the given
+// pubkeys (since the given time, up to limit).
+func (a *Adapter) FetchNotesByAuthors(ctx context.Context, authors []string, since time.Time, limit int) ([]*adapter.RemotePost, error) {
+	if len(authors) == 0 {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	filter := gonostr.Filter{
+		Kinds:   []int{gonostr.KindTextNote},
+		Authors: authors,
+		Limit:   limit,
+	}
+	if !since.IsZero() {
+		ts := gonostr.Timestamp(since.Unix())
+		filter.Since = &ts
+	}
+	events := a.queryAll(ctx, filter)
+	profiles := make(map[string]*adapter.RemoteProfile)
+	out := make([]*adapter.RemotePost, 0, len(events))
+	for _, ie := range events {
+		ev := ie.Event
+		profile := profiles[ev.PubKey]
+		if profile == nil {
+			if p, err := a.FetchProfile(ctx, ev.PubKey); err == nil && p != nil {
+				profile = p
+			} else {
+				profile = &adapter.RemoteProfile{Protocol: model.ProtocolNostr, ID: ev.PubKey, Handle: encodeNpub(ev.PubKey)}
+			}
+			profiles[ev.PubKey] = profile
+		}
+		tags := make([]model.Tag, 0)
+		var mentions []string
+		for _, tag := range ev.Tags {
+			if len(tag) < 2 || tag[1] == "" {
+				continue
+			}
+			switch tag[0] {
+			case "t":
+				tags = append(tags, model.Tag{Type: "hashtag", Name: "#" + tag[1]})
+			case "p":
+				mentions = append(mentions, tag[1])
+			}
+		}
+		raw, _ := json.Marshal(ev)
+		out = append(out, &adapter.RemotePost{
+			Protocol:           model.ProtocolNostr,
+			ObjectID:           ev.ID,
+			Author:             *profile,
+			Content:            ev.Content,
+			Visibility:         model.VisibilityPublic,
+			CreatedAt:          time.Unix(int64(ev.CreatedAt), 0).UTC(),
+			InReplyTo:          replyTargetFromTags(ev.Tags),
+			Tags:               tags,
+			Mentions:           mentions,
+			SignatureReference: ev.Sig,
+			Raw:                raw,
+		})
+	}
+	return out, nil
+}
+
+// Engagement is a kind 6 repost or kind 7 reaction event targeting a note.
+type Engagement struct {
+	EventID   string
+	AuthorID  string
+	Content   string
+	CreatedAt time.Time
+}
+
+// FetchReactions returns kind 7 reaction events for a note.
+func (a *Adapter) FetchReactions(ctx context.Context, noteID string) ([]Engagement, error) {
+	return a.fetchEngagements(ctx, gonostr.KindReaction, noteID)
+}
+
+// FetchReposts returns kind 6 repost events for a note.
+func (a *Adapter) FetchReposts(ctx context.Context, noteID string) ([]Engagement, error) {
+	return a.fetchEngagements(ctx, gonostr.KindRepost, noteID)
+}
+
+func (a *Adapter) fetchEngagements(ctx context.Context, kind int, noteID string) ([]Engagement, error) {
+	events := a.queryAll(ctx, gonostr.Filter{
+		Kinds: []int{kind},
+		Tags:  gonostr.TagMap{"e": []string{noteID}},
+	})
+	out := make([]Engagement, 0, len(events))
+	for _, ie := range events {
+		ev := ie.Event
+		out = append(out, Engagement{
+			EventID:   ev.ID,
+			AuthorID:  ev.PubKey,
+			Content:   ev.Content,
+			CreatedAt: time.Unix(int64(ev.CreatedAt), 0).UTC(),
+		})
+	}
+	return out, nil
+}

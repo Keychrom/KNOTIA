@@ -65,9 +65,10 @@ This roadmap is a guide, not a promise. Each phase should leave KNOTIA runnable 
 - [x] NIP-05 identifier resolution (`user@domain` → pubkey) and NIP-05-based linking
 - [x] Tests against an in-process NIP-01 WebSocket relay (reads, publish, tamper rejection, proofs, NIP-05)
 - [x] Web UI: Nostr key panel in Settings (NIP-07 extension or browser-stored nsec, generate/import/remove key), signed-challenge Identity Linking, and automatic cross-posting of public posts/replies to relays
-- [ ] Relay subscriptions/streaming: kinds 3/6/7 and ingesting followed authors' notes into the timeline
-- [ ] Client-signed reactions/reposts on remote Nostr posts from the Web UI
-- [ ] NIP-46 remote signer (bunker) support
+- [x] Relay sync (`server/nostr`): contact list (kind 3) → followed authors' notes (kind 1) ingested into the timeline, plus reactions (kind 7) and reposts (kind 6) for cached Nostr notes; runs every 60 seconds for accounts with a verified Nostr identity
+- [x] Client-signed reactions (kind 7), reposts (kind 6) and replies (kind 1 with NIP-10 `e`/`p` tags) on remote Nostr posts from the Web UI
+- [x] NIP-46 remote signer: `bunker://` URL / NIP-05 input in Settings using `nostr-tools` BunkerSigner (client key stored locally only) for pubkey, linking and signing
+- [ ] Manual verification against live relays and a real NIP-46 bunker
 
 ## v0.5 — AT Protocol
 

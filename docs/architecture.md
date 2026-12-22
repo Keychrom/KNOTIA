@@ -170,7 +170,10 @@ Adapters live under `adapters/` and implement `server/adapter.Adapter`.
 - Client-signed publishing: `POST /api/v1/nostr/events` verifies event ID + Schnorr signature, requires the author pubkey to match a verified linked Nostr identity, and broadcasts to relays. The server never holds `nsec`; adapter methods that imply server-side signing return 501.
 - Ownership proofs (`nostr-signature`): signed event whose content is a 16+ character challenge and timestamp is within 10 minutes.
 - Web UI (v0.4): Settings Nostr key panel (NIP-07 extension or browser-stored nsec; generate/import/remove), signed-challenge identity linking, automatic kind 1 cross-posting of public posts and replies to links relays via `POST /api/v1/nostr/events`.
-- Planned: client-signed reactions/reposts on remote Nostr posts, relay subscriptions for kinds 3/6/7 and live ingestion, NIP-46 remote signer.
+- Client-signed interactions (v0.4): reactions (kind 7), reposts (kind 6) and replies (kind 1 with NIP-10 `e`/`p` tags) on remote Nostr posts from the Web UI.
+- Relay sync (`server/nostr`, every 60s): fetches the linked account's kind 3 contact list, ingests followed authors' kind 1 notes into the timeline, and refreshes kind 7 reactions / kind 6 reposts for cached Nostr notes.
+- NIP-46 remote signer (v0.4): Settings accepts a `bunker://` URL or NIP-05 identifier and uses `nostr-tools` BunkerSigner (client key kept in localStorage) for pubkey, identity linking and event signing.
+- Not yet: manual verification against live relays and a real NIP-46 bunker.
 
 ### AT Protocol (phase 2)
 

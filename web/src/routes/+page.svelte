@@ -2,6 +2,8 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
 	import { nip19 } from 'nostr-tools';
+	import { BunkerSigner, parseBunkerInput } from 'nostr-tools/nip46';
+	import { SimplePool } from 'nostr-tools/pool';
 	import Icon from '$lib/Icon.svelte';
 	import {
 		api,
@@ -54,6 +56,8 @@
 		signEvent?: (event: unknown) => Promise<NostrSignedEvent>;
 	}
 	const NOSTR_KEY_STORAGE = 'knotia-nostr-nsec';
+	const NOSTR_BUNKER_STORAGE = 'knotia-nostr-bunker';
+	const NOSTR_CLIENT_KEY_STORAGE = 'knotia-nostr-client-sk';
 
 	const CAP_ROWS: { key: string; label: string }[] = [
 		{ key: 'publish', label: '投稿' },
@@ -102,6 +106,10 @@
 	let nostrStatus = $state('');
 	let nip07Available = $state(false);
 	let nostrBusy = $state(false);
+	let nip46Connected = $state(false);
+	let nip46Busy = $state(false);
+	let bunkerInput = $state('');
+	let bunkerSigner: BunkerSigner | null = null;
 
 	let composerText = $state('');
 	let composerVisibility = $state('public');
@@ -122,7 +130,7 @@
 
 	let unreadCount = $derived(notifications.filter((n) => !n.read).length);
 	let linkedNostr = $derived(me?.linked_identities.find((li) => li.protocol === 'nostr') ?? null);
-	let nostrReady = $derived((nip07Available || nostrSecretHex !== '') && nostrPubkey !== '');
+	let nostrReady = $derived((nip07Available || nip46Connected || nostrSecretHex !== '') && nostrPubkey !== '');
 	let headerTitle = $derived(
 		view === 'home'
 			? 'ホーム'
@@ -249,6 +257,64 @@
 				}
 			}
 		}
+		const savedBunker = localStorage.getItem(NOSTR_BUNKER_STORAGE);
+		if (savedBunker) {
+			bunkerInput = savedBunker;
+			if (!nip07Available) await connectNip46(savedBunker, true);
+		}
+	}
+
+	async function connectNip46(input: string, silent = false) {
+		const raw = input.trim();
+		if (!raw) return;
+		nip46Busy = true;
+		if (!silent) {
+			error = '';
+			notice = '';
+		}
+		try {
+			let clientHex = localStorage.getItem(NOSTR_CLIENT_KEY_STORAGE);
+			if (!clientHex || !/^[0-9a-f]{64}$/.test(clientHex)) {
+				clientHex = bytesToHex(generateSecretKey());
+				localStorage.setItem(NOSTR_CLIENT_KEY_STORAGE, clientHex);
+			}
+			const bp = await parseBunkerInput(raw);
+			if (!bp) throw new Error('bunker:// URL（または NIP-05）を解釈できませんでした');
+			const pool = new SimplePool();
+			const signer = BunkerSigner.fromBunker(hexToBytes(clientHex), bp, {
+				pool,
+				onauth: (url: string) => {
+					nostrStatus = 'リモートサイナーの認証が必要です';
+					window.open(url, '_blank', 'noopener');
+				}
+			});
+			await signer.connect({ name: 'KNOTIA', url: window.location.origin });
+			const pk = await signer.getPublicKey();
+			bunkerSigner = signer;
+			nip46Connected = true;
+			nostrPubkey = pk;
+			nostrNsecInput = '';
+			localStorage.setItem(NOSTR_BUNKER_STORAGE, raw);
+			nostrStatus = 'NIP-46 リモートサイナーに接続しました';
+			if (!silent) notice = 'NIP-46 リモートサイナーに接続しました';
+		} catch (e) {
+			bunkerSigner = null;
+			nip46Connected = false;
+			if (!silent) error = describeError(e);
+		} finally {
+			nip46Busy = false;
+		}
+	}
+
+	function disconnectNip46() {
+		if (bunkerSigner) {
+			void bunkerSigner.close().catch(() => {});
+		}
+		bunkerSigner = null;
+		nip46Connected = false;
+		localStorage.removeItem(NOSTR_BUNKER_STORAGE);
+		if (!nip07Available && !nostrSecretHex) nostrPubkey = '';
+		nostrStatus = '';
 	}
 
 	function saveLocalNostrKey(input: string): boolean {
@@ -295,6 +361,9 @@
 			} catch {
 				throw new Error('NIP-07 での署名がキャンセルされました');
 			}
+		}
+		if (bunkerSigner && nip46Connected) {
+			return (await bunkerSigner.signEvent(unsigned)) as unknown as NostrSignedEvent;
 		}
 		if (nostrSecretHex) {
 			return finalizeEvent(unsigned, hexToBytes(nostrSecretHex)) as unknown as NostrSignedEvent;
@@ -641,6 +710,23 @@
 		error = '';
 		notice = '';
 		try {
+			if (post.source.protocol === 'nostr') {
+				if (replyVisibility !== 'public') throw new Error('Nostr は public の投稿のみ対応しています');
+				const targetEventID = post.source.source_object_id || '';
+				if (!targetEventID) throw new Error('Nostr イベント ID が不明です');
+				if (!nostrReady || !linkedNostr || npubToHex(linkedNostr.identifier) !== nostrPubkey.toLowerCase()) {
+					throw new Error('Nostr への返信には、設定でリンク済みの Nostr 署名鍵が必要です');
+				}
+				const tags: string[][] = [['e', targetEventID, '', 'reply'], ['p', post.author.id]];
+				for (const m of content.matchAll(/#([\p{L}\p{N}_]+)/gu)) tags.push(['t', m[1].toLowerCase()]);
+				const signed = await signNostrEvent(1, content, tags);
+				if (!signed) throw new Error('Nostr イベントに署名できませんでした');
+				const res = await api.publishNostrEvent(signed as unknown as Record<string, unknown>);
+				notice = `Nostr に返信を送信しました (${res.accepted_relays}/${res.total_relays} リレー)`;
+				replyingTo = null;
+				replyText = '';
+				return;
+			}
 			const res = await api.reply(post.id, {
 				content,
 				visibility: replyVisibility
@@ -651,14 +737,6 @@
 			await loadTimeline();
 			if (view === 'profile') await loadProfilePosts();
 			await refreshMe();
-			if (replyVisibility === 'public' && post.source.protocol === 'nostr' && nostrReady && linkedNostr) {
-				try {
-					const msg = await mirrorToNostr(content, post);
-					if (msg) notice = msg;
-				} catch (e) {
-					notice = `Nostr への配信に失敗しました: ${describeError(e)}`;
-				}
-			}
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -694,6 +772,37 @@
 		}
 	}
 
+	async function nostrInteract(kind: 'like' | 'react' | 'repost', post: PostView, emoji: string) {
+		const targetEventID = post.source.source_object_id || '';
+		if (!targetEventID) throw new Error('Nostr イベント ID が不明です');
+		if (!nostrReady || !linkedNostr || npubToHex(linkedNostr.identifier) !== nostrPubkey.toLowerCase()) {
+			throw new Error('Nostr 投稿への操作には、設定でリンク済みの Nostr 署名鍵が必要です');
+		}
+		const tags = [
+			['e', targetEventID],
+			['p', post.author.id]
+		];
+		const signed =
+			kind === 'like'
+				? await signNostrEvent(7, '+', tags)
+				: kind === 'react'
+					? await signNostrEvent(7, emoji, tags)
+					: await signNostrEvent(6, '', tags);
+		if (!signed) throw new Error('Nostr イベントに署名できませんでした');
+		const res = await api.publishNostrEvent(signed as unknown as Record<string, unknown>);
+		notice = `Nostr に配信しました (${res.accepted_relays}/${res.total_relays} リレー)`;
+		const summary = { ...post.reactions };
+		if (kind === 'repost') {
+			summary.reposts = (summary.reposts ?? 0) + 1;
+		} else if (kind === 'like') {
+			summary.likes = (summary.likes ?? 0) + 1;
+		} else {
+			summary.emojis = { ...(summary.emojis ?? {}) };
+			summary.emojis[emoji] = (summary.emojis[emoji] ?? 0) + 1;
+		}
+		applyReactionUpdate(post.id, { ...post, reactions: summary });
+	}
+
 	async function interact(kind: 'like' | 'react' | 'repost', post: PostView, emoji = '') {
 		if (!me || busy) return;
 		busy = true;
@@ -701,6 +810,10 @@
 		notice = '';
 		emojiPickerFor = null;
 		try {
+			if (post.source.protocol === 'nostr') {
+				await nostrInteract(kind, post, emoji);
+				return;
+			}
 			let res;
 			if (kind === 'like') {
 				res = await api.like(post.id);
@@ -1332,6 +1445,18 @@
 								Nostr Identity をリンク
 							</button>
 						</div>
+						<div class="token-form" style="margin-top: 10px">
+							<input bind:value={bunkerInput} placeholder="bunker://… または user@domain（NIP-46）" autocomplete="off" />
+							<button class="ghost sm" onclick={() => connectNip46(bunkerInput)} disabled={nip46Busy}>
+								{nip46Busy ? '接続中…' : '接続'}
+							</button>
+							{#if nip46Connected}
+								<button class="ghost sm" onclick={disconnectNip46} disabled={nip46Busy}>切断</button>
+							{/if}
+						</div>
+						{#if nip46Connected}
+							<p class="small"><span class="vis-tag">NIP-46</span> リモートサイナーに接続中: <code>{nip19.npubEncode(nostrPubkey)}</code></p>
+						{/if}
 						{#if nostrStatus}<p class="muted small">{nostrStatus}</p>{/if}
 						{#if linkedNostr}
 							<p class="small">

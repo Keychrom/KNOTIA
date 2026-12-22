@@ -23,6 +23,7 @@ import (
 	"github.com/knotia-project/knotia/server/demo"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
+	nostrsync "github.com/knotia-project/knotia/server/nostr"
 	"github.com/knotia-project/knotia/server/store"
 )
 
@@ -100,6 +101,11 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Periodic Nostr sync: contact lists (kind 3), followed authors' notes
+	// (kind 1), reactions (kind 7) and reposts (kind 6). No private keys.
+	nostrSync := nostrsync.NewService(st, nostrAdapter, mapper, clock, logger)
+	go nostrSync.Run(ctx)
 
 	if statePath != "" {
 		go func() {

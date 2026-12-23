@@ -399,7 +399,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Track persisted key (`knotia-concrnt-key`) separately from draft input; show preview + always-visible save button + unsaved warning until saved; auto-save valid key on blur; configured view only for a stored valid key
 - [x] Spec, READMEs and release notes `server/release/releases/0.8.24.json`; full tests/check/build verified
 
-## v0.8.25 — Account migration polish: media/DM handover & ActivityPub alsoKnownAs guidance (current)
+## v0.8.25 — Account migration polish: media/DM handover & ActivityPub alsoKnownAs guidance
 
 - [x] Local Move transfers uploaded media ownership to the successor (`TransferMediaOwnership`); URLs/posts stay valid and successor can manage the media library
 - [x] Local Move transfers local DMs (`TransferDMs`): direct conversations transferred or merged chronologically with existing successor↔peer conversations, group participant replacement/dedup, sender snapshots and read states moved, self-conversation old↔successor removed; stats returned (`media_moved`, `dm_conversations_moved`, `dm_messages_moved`)
@@ -408,9 +408,18 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: store media/DM transfer & merge, migration service local transfer, remote AP alsoKnownAs validation success/failure; full checks
 - [x] Spec (`core/account-migration.md` v0.2), READMEs and release notes `server/release/releases/0.8.25.json`
 
+## v0.8.26 — Account archive v2: media files & local DM export/import (current)
+
+- [x] Archive version 2 (v1 still importable): exports account media metadata + base64 file data and all local DM conversations/messages/attachments; secrets stay excluded
+- [x] Media import restores files into configured storage under deterministic per-account IDs (idempotent re-import), validates type/25 MiB limits, probes image dimensions, and remaps `/media/{id}` attachments in posts and DMs
+- [x] DM import maps exporting account to importing account, resolves local participants by ID/username/handle, merges direct conversations, matches groups by title+participants, dedupes messages, preserves timestamps and marks read; reports skipped items in errors
+- [x] Import summary/UI/SSE updates include media/DM counts; archive body limit raised to 96 MiB; UI explains plaintext DM/media archive contents and v1 compatibility
+- [x] Tests: archive v2 export/import with media data, media serving after import, post/DM attachment remap, DM idempotent re-import, existing v1-compatible export test updated to v2
+- [x] Spec (`core/account-export.md` v0.2), READMEs and release notes `server/release/releases/0.8.26.json`
+
 ## Later
 
-- [ ] Additional migration polish (import/export of DM/media archives, cross-instance handover tooling)
+- [ ] Cross-instance handover tooling (remote media import, DM peer mapping guidance)
 - [ ] Matrix E2EE decryption and full incremental sync (browser room joining and writes shipped in v0.8.20)
 - [ ] Blacksky/AppView-specific custom lexicons and private community posts
 - [ ] Custom protocol support via external adapter plugins

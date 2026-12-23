@@ -2663,13 +2663,13 @@
 		const file = input.files?.[0];
 		input.value = '';
 		if (!file || importBusy) return;
-		if (file.size > 8 * 1024 * 1024) {
-			error = 'アーカイブが大きすぎます（最大 8 MiB）。';
+		if (file.size > 96 * 1024 * 1024) {
+			error = 'アーカイブが大きすぎます（最大 96 MiB）。';
 			return;
 		}
 		if (
 			!window.confirm(
-				'アーカイブの内容（プロフィール・投稿・フィード・カスタムタブ・フォロー）を現在のアカウントにインポートします。よろしいですか？'
+				'アーカイブの内容（プロフィール・投稿・メディア・DM・フィード・カスタムタブ・フォロー）を現在のアカウントにインポートします。よろしいですか？'
 			)
 		) {
 			return;
@@ -2682,9 +2682,9 @@
 			const res = await api.importAccount(archive);
 			me = res.account;
 			syncProfileForm();
-			await Promise.all([loadTimelineViews(), loadFeeds(), loadTimeline(), loadNotifications(), loadTrends()]);
+			await Promise.all([loadTimelineViews(), loadFeeds(), loadTimeline(), loadNotifications(), loadTrends(), loadMediaLibrary(), loadDMConversations()]);
 			const imp = res.imported;
-			notice = `インポート完了: 投稿 ${imp.posts} 件 / フィード ${imp.feeds} 件 / カスタムタブ ${imp.timeline_views} 件 / フォロー ${imp.following} 件${imp.profile ? ' / プロフィール更新' : ''}`;
+			notice = `インポート完了: 投稿 ${imp.posts} 件 / メディア ${imp.media} 件 / DM ${imp.dm_conversations} 会話・${imp.dm_messages} メッセージ / フィード ${imp.feeds} 件 / カスタムタブ ${imp.timeline_views} 件 / フォロー ${imp.following} 件${imp.profile ? ' / プロフィール更新' : ''}`;
 			if (res.errors?.length) {
 				error = `一部スキップされました: ${res.errors.slice(0, 3).join(' / ')}`;
 			}
@@ -7613,9 +7613,10 @@
 							<div class="settings-card">
 								<h2><Icon name="download" size={16} /> アカウントデータのエクスポート</h2>
 								<p class="muted small">
-									プロフィール、ネイティブ投稿、購読フィード、カスタムタブ、フォロー中のアカウントを JSON
-									アーカイブとしてダウンロードします。パスワード・セッション・API
-									トークン・パスキー・リンク済み Identity の証明は含まれません。
+									プロフィール、ネイティブ投稿、アップロード済みメディア（ファイルデータを含む）、ローカル DM（会話・メッセージ・添付）、
+									購読フィード、カスタムタブ、フォロー中のアカウントを JSON アーカイブとしてダウンロードします。
+									パスワード・セッション・API トークン・パスキー・リンク済み Identity の証明は含まれません。
+									メディアを多く含む場合はアーカイブが大きくなります（インポート上限 96 MiB）。
 								</p>
 								<button class="primary sm" onclick={exportAccountData} disabled={exportBusy}>
 									{exportBusy ? '準備中…' : 'エクスポートをダウンロード'}
@@ -7626,7 +7627,9 @@
 								<p class="muted small">
 									別の KNOTIA インスタンス、または以前のエクスポートを現在のアカウントに復元します。
 									ユーザー名・パスワードは変更されません。インポートした投稿は新しいネイティブ投稿として保存され、連合配信は行われません。
-									重複する投稿・フィード・タブ・フォローはスキップされます。
+									メディアは新しい ID で復元され、投稿・DM の添付 URL も自動で付け替えられます。
+									DM は参加者が現在のインスタンスに存在する会話のみ復元されます（自分自身はインポート先アカウントへ対応付け）。
+									重複する投稿・メディア・DM メッセージ・フィード・タブ・フォローはスキップされます（v1 アーカイブもインポート可能）。
 								</p>
 								<label class="ghost sm media-add">
 									<input

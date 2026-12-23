@@ -92,7 +92,7 @@ func TestAccountExportImport(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &archive); err != nil {
 		t.Fatalf("decode export: %v", err)
 	}
-	if archive["format"] != "knotia-account-export" || archive["version"].(float64) != 1 {
+	if archive["format"] != "knotia-account-export" || archive["version"].(float64) != 2 {
 		t.Fatalf("archive header = %v / %v", archive["format"], archive["version"])
 	}
 	if len(archive["posts"].([]any)) != 2 {

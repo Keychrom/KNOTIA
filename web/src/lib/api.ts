@@ -273,6 +273,12 @@ export interface AccountImportSummary {
 	timeline_views_skipped: number;
 	following: number;
 	following_skipped: number;
+	media: number;
+	media_skipped: number;
+	dm_conversations: number;
+	dm_conversations_skipped: number;
+	dm_messages: number;
+	dm_messages_skipped: number;
 }
 
 export interface AccountImportResult {

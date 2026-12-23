@@ -13,25 +13,29 @@ import (
 )
 
 const (
-	accountExportFormat   = "knotia-account-export"
-	accountExportVersion  = 1
-	maxAccountImportBytes = 8 << 20
-	maxImportedPosts      = 5000
-	maxImportedFollowing  = 2000
+	accountExportFormat     = "knotia-account-export"
+	accountExportVersion    = 2
+	accountExportMinVersion = 1
+	maxAccountImportBytes   = 96 << 20
+	maxImportedPosts        = 5000
+	maxImportedFollowing    = 2000
 )
 
 type accountExportDocument struct {
-	Format        string               `json:"format"`
-	Version       int                  `json:"version"`
-	ExportedAt    time.Time            `json:"exported_at"`
-	Account       accountExportProfile `json:"account"`
-	Posts         []accountExportPost  `json:"posts"`
-	Feeds         []string             `json:"feeds"`
-	TimelineViews []accountExportView  `json:"timeline_views"`
-	Following     []string             `json:"following"`
+	Format          string                      `json:"format"`
+	Version         int                         `json:"version"`
+	ExportedAt      time.Time                   `json:"exported_at"`
+	Account         accountExportProfile        `json:"account"`
+	Posts           []accountExportPost         `json:"posts"`
+	Media           []accountExportMedia        `json:"media,omitempty"`
+	DMConversations []accountExportConversation `json:"dm_conversations,omitempty"`
+	Feeds           []string                    `json:"feeds"`
+	TimelineViews   []accountExportView         `json:"timeline_views"`
+	Following       []string                    `json:"following"`
 }
 
 type accountExportProfile struct {
+	ID          string `json:"id,omitempty"`
 	Username    string `json:"username"`
 	Handle      string `json:"handle,omitempty"`
 	DisplayName string `json:"display_name,omitempty"`
@@ -63,15 +67,21 @@ type accountExportView struct {
 }
 
 type accountImportSummary struct {
-	Profile              bool `json:"profile"`
-	Posts                int  `json:"posts"`
-	PostsSkipped         int  `json:"posts_skipped"`
-	Feeds                int  `json:"feeds"`
-	FeedsSkipped         int  `json:"feeds_skipped"`
-	TimelineViews        int  `json:"timeline_views"`
-	TimelineViewsSkipped int  `json:"timeline_views_skipped"`
-	Following            int  `json:"following"`
-	FollowingSkipped     int  `json:"following_skipped"`
+	Profile                bool `json:"profile"`
+	Posts                  int  `json:"posts"`
+	PostsSkipped           int  `json:"posts_skipped"`
+	Feeds                  int  `json:"feeds"`
+	FeedsSkipped           int  `json:"feeds_skipped"`
+	TimelineViews          int  `json:"timeline_views"`
+	TimelineViewsSkipped   int  `json:"timeline_views_skipped"`
+	Following              int  `json:"following"`
+	FollowingSkipped       int  `json:"following_skipped"`
+	Media                  int  `json:"media"`
+	MediaSkipped           int  `json:"media_skipped"`
+	DMConversations        int  `json:"dm_conversations"`
+	DMConversationsSkipped int  `json:"dm_conversations_skipped"`
+	DMMessages             int  `json:"dm_messages"`
+	DMMessagesSkipped      int  `json:"dm_messages_skipped"`
 }
 
 type accountImportResponse struct {
@@ -118,16 +128,19 @@ func (s *Server) handleExportAccount(w http.ResponseWriter, r *http.Request) {
 		Version:    accountExportVersion,
 		ExportedAt: now,
 		Account: accountExportProfile{
+			ID:          current.ID,
 			Username:    current.Username,
 			Handle:      current.Handle,
 			DisplayName: current.DisplayName,
 			Bio:         current.Bio,
 			AvatarURL:   current.AvatarURL,
 		},
-		Posts:         make([]accountExportPost, 0),
-		Feeds:         make([]string, 0),
-		TimelineViews: make([]accountExportView, 0),
-		Following:     make([]string, 0),
+		Posts:           make([]accountExportPost, 0),
+		Feeds:           make([]string, 0),
+		TimelineViews:   make([]accountExportView, 0),
+		Following:       make([]string, 0),
+		Media:           make([]accountExportMedia, 0),
+		DMConversations: make([]accountExportConversation, 0),
 	}
 	for _, post := range s.store.ListPostsByAuthor(current.ID, 0) {
 		if post.Deleted || !post.IsNative() || post.Author.LocalAccountID != current.ID {
@@ -175,6 +188,8 @@ func (s *Server) handleExportAccount(w http.ResponseWriter, r *http.Request) {
 			doc.Following = append(doc.Following, target)
 		}
 	}
+	doc.Media = s.exportAccountMedia(r.Context(), current.ID)
+	doc.DMConversations = s.exportAccountDMConversations(current.ID)
 
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -216,7 +231,7 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, newInvalidInput(fmt.Sprintf("unsupported archive format %q", doc.Format)))
 		return
 	}
-	if doc.Version != accountExportVersion {
+	if doc.Version < accountExportMinVersion || doc.Version > accountExportVersion {
 		s.writeError(w, newInvalidInput(fmt.Sprintf("unsupported archive version %d", doc.Version)))
 		return
 	}
@@ -226,6 +241,22 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(doc.Following) > maxImportedFollowing {
 		s.writeError(w, newInvalidInput(fmt.Sprintf("too many following entries in archive (max %d)", maxImportedFollowing)))
+		return
+	}
+	if len(doc.Media) > maxImportedMedia {
+		s.writeError(w, newInvalidInput(fmt.Sprintf("too many media entries in archive (max %d)", maxImportedMedia)))
+		return
+	}
+	if len(doc.DMConversations) > maxImportedDMConversations {
+		s.writeError(w, newInvalidInput(fmt.Sprintf("too many DM conversations in archive (max %d)", maxImportedDMConversations)))
+		return
+	}
+	dmMessageCount := 0
+	for _, ec := range doc.DMConversations {
+		dmMessageCount += len(ec.Messages)
+	}
+	if dmMessageCount > maxImportedDMMessages {
+		s.writeError(w, newInvalidInput(fmt.Sprintf("too many DM messages in archive (max %d)", maxImportedDMMessages)))
 		return
 	}
 
@@ -276,6 +307,11 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 		summary.Profile = true
 	}
 
+	// Media: restore media files first so post/DM attachments can be remapped.
+	mediaMap, mediaImported, mediaSkipped := s.importAccountMedia(r.Context(), current.ID, doc.Media, now, &errs)
+	summary.Media = mediaImported
+	summary.MediaSkipped = mediaSkipped
+
 	// Posts: dedupe against existing native posts by content + timestamp + visibility.
 	existingPosts := make(map[string]bool)
 	for _, post := range s.store.ListPostsByAuthor(current.ID, 0) {
@@ -302,19 +338,9 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 		}
 		attachments := make([]model.Attachment, 0, len(ep.Attachments))
 		for _, att := range ep.Attachments {
-			att.URL = strings.TrimSpace(att.URL)
-			if att.URL == "" {
-				continue
+			if remapped, ok := s.remapArchiveAttachment(att, mediaMap); ok {
+				attachments = append(attachments, remapped)
 			}
-			if strings.HasPrefix(att.URL, "/media/") {
-				id := strings.TrimPrefix(att.URL, "/media/")
-				if _, merr := s.store.GetMedia(id); merr != nil {
-					continue
-				}
-			} else if !strings.HasPrefix(att.URL, "https://") && !strings.HasPrefix(att.URL, "http://") {
-				continue
-			}
-			attachments = append(attachments, att)
 		}
 		var poll *model.Poll
 		if ep.Poll != nil {
@@ -390,6 +416,15 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 		existingPosts[key] = true
 		summary.Posts++
 	}
+
+	// Local DMs (v2 archives).
+	dmConvs, dmConvsSkipped, dmMsgs, dmMsgsSkipped := s.importAccountDMConversations(
+		current.ID, doc.Account.ID, doc.Account.Username, doc.DMConversations, mediaMap, now, &errs,
+	)
+	summary.DMConversations = dmConvs
+	summary.DMConversationsSkipped = dmConvsSkipped
+	summary.DMMessages = dmMsgs
+	summary.DMMessagesSkipped = dmMsgsSkipped
 
 	// Feeds.
 	existingFeeds := make(map[string]bool)
@@ -499,6 +534,12 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	if summary.Profile {
 		s.hub.publish("refresh", map[string]any{"topic": "accounts", "account_id": current.ID})
+	}
+	if summary.Media > 0 {
+		s.hub.publish("refresh", map[string]any{"topic": "media", "account_id": current.ID})
+	}
+	if summary.DMMessages > 0 || summary.DMConversations > 0 {
+		s.hub.publish("refresh", map[string]any{"topic": "dm", "account_id": current.ID})
 	}
 	writeJSON(w, http.StatusOK, accountImportResponse{
 		Account:  s.accountView(account),

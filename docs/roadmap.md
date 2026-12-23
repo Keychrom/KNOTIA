@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.41 — Major update: notification center, hashtag pages, profile upgrades, connections hub, PWA share & onboarding (current)
+## v0.8.42 — Matrix browser live sync (/sync), unread badges, read receipts & auto-reconnect (current)
+
+- [x] `MatrixClient.sync` long-polling with filter, `since` batch token and AbortSignal support; `markRead` via `read_markers`
+- [x] MatrixView live sync loop with status indicator, last-sync time, exponential backoff reconnect, session-change abort and persisted toggle
+- [x] Live room updates: new messages merged/deduped into the open room, new joined rooms added, unread notification badges per room, read receipts sent on open/new messages
+- [x] E2EE decryption remains unsupported (encrypted events keep placeholder)
+- [x] Spec (`interoperability/matrix.md` v0.3), READMEs, release notes `server/release/releases/0.8.42.json`; Svelte check/build + full Go tests
+
+## v0.8.41 — Major update: notification center, hashtag pages, profile upgrades, connections hub, PWA share & onboarding
 
 - [x] Notification center: grouped likes/reactions/reposts, type tabs (all/unread/like/reply/mention/follow/DM), unread emphasis, group & individual read, protocol badges
 - [x] Hashtag page view + `GET /api/v1/tags/{tag}` (latest/popular, protocol counts, related tags), tag/trend navigation with back
@@ -550,6 +558,6 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 
 - [x] Cross-instance handover tooling (remote media import, DM peer mapping guidance) — v0.8.38
 - [x] Deleting standalone crosspost-only posts (posts created without a native KNOTIA post) — v0.8.38
-- [ ] Matrix E2EE decryption and full incremental sync (browser room joining and writes shipped in v0.8.20)
+- [x] Matrix browser live incremental sync (/sync), unread badges and read receipts — v0.8.42
+- [ ] Matrix E2EE decryption (Megolm/Olm) for encrypted rooms
 - [ ] Blacksky/AppView-specific custom lexicons and private community posts
-- [ ] Plugin adapter sandboxing/isolation beyond HTTP process boundaries

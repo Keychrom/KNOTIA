@@ -37,6 +37,31 @@ export interface MatrixProfile {
 	avatar_url?: string;
 }
 
+export interface MatrixSyncRoomData {
+	timeline?: {
+		events?: MatrixEvent[];
+		limited?: boolean;
+		prev_batch?: string;
+	};
+	state?: {
+		events?: MatrixEvent[];
+	};
+	unread_notifications?: {
+		notification_count?: number;
+		highlight_count?: number;
+	};
+	summary?: Record<string, unknown>;
+}
+
+export interface MatrixSyncResult {
+	next_batch?: string;
+	rooms?: {
+		join?: Record<string, MatrixSyncRoomData>;
+		invite?: Record<string, Record<string, unknown>>;
+		leave?: Record<string, Record<string, unknown>>;
+	};
+}
+
 export const MATRIX_HOMESERVER_KEY = 'knotia-matrix-homeserver';
 export const MATRIX_TOKEN_KEY = 'knotia-matrix-token';
 export const MATRIX_USER_ID_KEY = 'knotia-matrix-user-id';
@@ -253,7 +278,14 @@ export class MatrixClient {
 		return `${this.session.homeserver}${path}`;
 	}
 
-	private async request<T>(method: string, path: string, body?: unknown, rawBody?: BodyInit, contentType?: string): Promise<T> {
+	private async request<T>(
+		method: string,
+		path: string,
+		body?: unknown,
+		rawBody?: BodyInit,
+		contentType?: string,
+		signal?: AbortSignal
+	): Promise<T> {
 		const headers: Record<string, string> = {
 			Authorization: `Bearer ${this.session.accessToken}`,
 			Accept: 'application/json'
@@ -266,7 +298,7 @@ export class MatrixClient {
 			payload = JSON.stringify(body);
 			headers['Content-Type'] = 'application/json';
 		}
-		const res = await fetch(this.url(path), { method, headers, body: payload });
+		const res = await fetch(this.url(path), { method, headers, body: payload, signal });
 		const text = await res.text();
 		let parsed: unknown = null;
 		if (text) {
@@ -355,6 +387,44 @@ export class MatrixClient {
 			.filter((ev) => (ev.type === 'm.room.message' || ev.type === 'm.room.encrypted') && ev.event_id && ev.sender)
 			.map((ev) => ({ ...ev, room_id: ev.room_id || roomId }));
 		return events.reverse();
+	}
+
+	async sync(since: string | null, timeoutMs = 25000, signal?: AbortSignal): Promise<MatrixSyncResult> {
+		const filter = encodeURIComponent(
+			JSON.stringify({
+				presence: { not_types: ['*'] },
+				account_data: { not_types: ['*'] },
+				room: {
+					timeline: { limit: 30 },
+					state: { lazy_load_members: true },
+					ephemeral: { not_types: ['*'] },
+					account_data: { not_types: ['*'] }
+				}
+			})
+		);
+		const params = new URLSearchParams({ timeout: String(timeoutMs), filter });
+		if (since) params.set('since', since);
+		return await this.request<MatrixSyncResult>(
+			'GET',
+			`/_matrix/client/v3/sync?${params.toString()}`,
+			undefined,
+			undefined,
+			undefined,
+			signal
+		);
+	}
+
+	async markRead(roomId: string, eventId: string): Promise<void> {
+		if (!roomId || !eventId) return;
+		try {
+			await this.request<Record<string, unknown>>(
+				'POST',
+				`/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/read_markers`,
+				{ 'm.fully_read': eventId, 'm.read': eventId }
+			);
+		} catch {
+			// read receipts are best effort
+		}
 	}
 
 	async joinRoom(roomIdOrAlias: string): Promise<string> {

@@ -2,7 +2,7 @@
 
 - Spec: `interoperability/matrix`
 - Protocol: Matrix Client-Server API v3 (https://spec.matrix.org/)
-- Version: 0.2 (read-only server adapter + browser Matrix client)
+- Version: 0.3 (read-only server adapter + browser Matrix client with live sync)
 
 ## 1. Purpose
 
@@ -103,8 +103,22 @@ browser to the Matrix homeserver (CORS is required by the Matrix specification).
   composer's multi-select 投稿先 control; public text posts are sent directly
   to that room with the client-held access token and reported in the 投稿結果
   list (rich content and media remain available from the Matrix page).
-- Limitations: no E2EE decryption, no full `/sync` incremental sync and no
-  server-side Matrix writes; the ingestion adapter remains read-only.
+- **Live incremental sync (v0.8.42):** the browser client calls
+  `GET /_matrix/client/v3/sync?since=…&timeout=25000&filter=…` (25-second long
+  poll; filter excludes presence/account_data/ephemeral and limits room
+  timeline to 30 events with `lazy_load_members`). The Matrix page runs a sync
+  loop after the session is established: new messages for the open room are
+  merged and deduplicated by event ID, new joined rooms are added, per-room
+  unread counts from `unread_notifications` (`notification_count` /
+  `highlight_count`) are shown as badges, and failures reconnect with
+  exponential backoff (1.5 s → 30 s). AbortController cancels the in-flight
+  request on session change, disconnect or component destroy. The live-sync
+  toggle is persisted in `localStorage` (`knotia-matrix-live`). Opening a room
+  or receiving new messages while it is open sends `POST
+  /_matrix/client/v3/rooms/{roomId}/read_markers` (`m.fully_read` + `m.read`,
+  best effort). Encrypted events still render a placeholder.
+- Limitations: no E2EE decryption (Megolm/Olm) and no server-side Matrix
+  writes; the ingestion adapter remains read-only.
 
 ## 7. Ingestion service
 
@@ -116,7 +130,8 @@ browser to the Matrix homeserver (CORS is required by the Matrix specification).
   newest 500.
 - Capabilities: `fetch_profile`, `fetch_post` full; all write capabilities
   (`publish`, `follow`, `like`, `announce`, `delete`, `edit`, `reply`,
-  `media_upload`) unsupported. There is no Matrix write/join/E2EE support.
+  `media_upload`) unsupported. Browser-side Matrix writes and live `/sync`
+  incremental sync are supported in the Web UI; E2EE decryption is not.
 
 Implementation: `adapters/matrix/matrix.go`, `server/matrix/service.go`,
 `server/api/matrix.go`, `server/api/relays.go`, `server/api/settings.go`,

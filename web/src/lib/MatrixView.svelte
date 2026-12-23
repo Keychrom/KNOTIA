@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { api, type PostView } from './api';
 	import Icon from './Icon.svelte';
 	import MatrixMedia from './MatrixMedia.svelte';
@@ -13,6 +13,7 @@
 		saveMatrixTargetRoom,
 		type MatrixEvent,
 		type MatrixProfile,
+		type MatrixSyncResult,
 		type MatrixRoom,
 		type MatrixSession,
 		type MatrixTargetRoom
@@ -95,11 +96,20 @@
 	let joinBusy = $state(false);
 	let actionNotice = $state('');
 
+	let liveEnabled = $state(true);
+	let syncStatus = $state<'idle' | 'connecting' | 'live' | 'error'>('idle');
+	let syncError = $state('');
+	let lastSyncAt = $state(0);
+	let roomUnread = $state<Record<string, number>>({});
+	let syncAbort: AbortController | null = null;
+	let syncLoopId = 0;
+
 	let lastSessionKey = '';
 	$effect(() => {
 		const key = sessionKey;
 		if (key === lastSessionKey) return;
 		lastSessionKey = key;
+		stopLiveSync();
 		joinedRooms = [];
 		joinedError = '';
 		selected = null;
@@ -107,17 +117,152 @@
 		messagesError = '';
 		replyTarget = null;
 		actionNotice = '';
+		roomUnread = {};
 		if (key) {
 			tab = 'joined';
-			void loadJoined();
+			void loadJoined().then(() => {
+				if (lastSessionKey === key) void startLiveSync();
+			});
 		} else {
 			tab = 'public';
 		}
 	});
 
 	onMount(() => {
+		try {
+			liveEnabled = localStorage.getItem('knotia-matrix-live') !== '0';
+		} catch {
+			// keep default
+		}
 		void loadPublicRooms();
+		if (!liveEnabled) stopLiveSync();
 	});
+
+	onDestroy(() => {
+		stopLiveSync();
+	});
+
+	function stopLiveSync() {
+		syncLoopId++;
+		if (syncAbort) {
+			syncAbort.abort();
+			syncAbort = null;
+		}
+		syncStatus = 'idle';
+		syncError = '';
+	}
+
+	function toggleLiveSync() {
+		liveEnabled = !liveEnabled;
+		try {
+			localStorage.setItem('knotia-matrix-live', liveEnabled ? '1' : '0');
+		} catch {
+			// ignore storage errors
+		}
+		if (liveEnabled) void startLiveSync();
+		else stopLiveSync();
+	}
+
+	async function startLiveSync() {
+		stopLiveSync();
+		const c = client;
+		if (!c || !liveEnabled) {
+			syncStatus = 'idle';
+			return;
+		}
+		const loopId = syncLoopId;
+		syncAbort = new AbortController();
+		const signal = syncAbort.signal;
+		let since: string | null = null;
+		let failures = 0;
+		syncStatus = 'connecting';
+		syncError = '';
+		while (loopId === syncLoopId && !signal.aborted) {
+			try {
+				const result = await c.sync(since, 25000, signal);
+				if (loopId !== syncLoopId || signal.aborted) break;
+				since = result.next_batch ?? since;
+				failures = 0;
+				syncStatus = 'live';
+				syncError = '';
+				lastSyncAt = Date.now();
+				await applySync(result);
+			} catch (e) {
+				if (loopId !== syncLoopId || signal.aborted) break;
+				failures++;
+				syncStatus = 'error';
+				syncError = matrixErrorText(e);
+				const delay = Math.min(30000, 1500 * Math.pow(2, Math.min(failures - 1, 4)));
+				await new Promise((resolve) => setTimeout(resolve, delay));
+			}
+		}
+		if (loopId === syncLoopId && signal.aborted) {
+			syncStatus = 'idle';
+		}
+	}
+
+	async function applySync(result: MatrixSyncResult) {
+		const c = client;
+		if (!c) return;
+		const join = result.rooms?.join ?? {};
+		const knownIds = new Set(joinedRooms.map((room) => room.room_id));
+		const newRoomIds = Object.keys(join).filter((id) => !knownIds.has(id));
+		let nextUnread = { ...roomUnread };
+		for (const [roomId, data] of Object.entries(join)) {
+			const count = data.unread_notifications?.notification_count ?? data.unread_notifications?.highlight_count ?? 0;
+			if (selected?.room_id === roomId) {
+				nextUnread[roomId] = 0;
+				const events = (data.timeline?.events ?? []).filter(
+					(ev) => ev.type === 'm.room.message' || ev.type === 'm.room.encrypted'
+				);
+				if (events.length > 0) {
+					const senders = Array.from(new Set(events.filter((ev) => ev.type === 'm.room.message').map((ev) => ev.sender)));
+					const profiles = new Map<string, MatrixProfile>();
+					await Promise.all(
+						senders.map(async (sender) => {
+							try {
+								profiles.set(sender, await c.profile(sender));
+							} catch {
+								// best effort
+							}
+						})
+					);
+					const additions = events
+						.map((ev) => eventToDisplay(ev, profiles))
+						.filter((message): message is DisplayMessage => message !== null);
+					if (additions.length > 0) {
+						const existing = new Map(messages.map((message) => [message.id, message]));
+						for (const message of additions) existing.set(message.id, message);
+						messages = Array.from(existing.values()).sort((a, b) => a.ts - b.ts);
+						if (selectedJoined) void markSelectedRead();
+					}
+				}
+			} else if (count !== (nextUnread[roomId] ?? 0)) {
+				nextUnread[roomId] = count;
+			}
+		}
+		if (Object.keys(nextUnread).some((key) => (nextUnread[key] ?? 0) !== (roomUnread[key] ?? 0))) {
+			roomUnread = nextUnread;
+		}
+		if (newRoomIds.length > 0) {
+			const placeholders = newRoomIds
+				.filter((id) => !joinedRooms.some((room) => room.room_id === id))
+				.map((id) => ({ room_id: id, server: c.session.homeserver, name: id }));
+			if (placeholders.length > 0) {
+				joinedRooms = [...joinedRooms, ...placeholders].sort((a, b) => (a.name ?? a.room_id).localeCompare(b.name ?? b.room_id));
+				await loadJoined();
+			}
+		}
+	}
+
+	async function markSelectedRead() {
+		const c = client;
+		const room = selected;
+		if (!c || !room || !selectedJoined) return;
+		const last = [...messages].reverse().find((message) => !message.encrypted);
+		if (!last) return;
+		await c.markRead(room.room_id, last.id);
+	}
 
 	const joinedIds = $derived(new Set(joinedRooms.map((r) => r.room_id)));
 	const selectedJoined = $derived(selected ? joinedIds.has(selected.room_id) : false);
@@ -338,9 +483,13 @@
 		} finally {
 			messagesLoading = false;
 		}
+		if (selected?.room_id === room.room_id) void markSelectedRead();
 	}
 
 	async function openRoom(room: MatrixRoom) {
+		if ((roomUnread[room.room_id] ?? 0) > 0) {
+			roomUnread = { ...roomUnread, [room.room_id]: 0 };
+		}
 		selected = {
 			room_id: room.room_id,
 			name: room.name || room.canonical_alias || room.room_id,
@@ -481,7 +630,8 @@
 		<p class="muted small">
 			Matrix の公開ルーム閲覧と、ブラウザー保持のアクセストークンによる参加・投稿・返信・メディア送信に対応しています。
 			Matrix のアクセストークンはこのブラウザーの localStorage にのみ保存され、KNOTIA サーバーには送信されません。
-			E2EE（暗号化ルーム）の復号とフル同期は未対応です。
+			ブラウザーから /sync によるライブ同期（新着メッセージ・未読バッジ・自動再接続・既読レシート）を利用できます。
+			E2EE（暗号化ルーム）の復号は未対応です。
 		</p>
 		{#if session && client}
 			<div class="matrix-session-row">
@@ -489,11 +639,27 @@
 					<strong>{session.userId || '(ユーザーID未取得)'}</strong>
 					<div class="muted small">{session.homeserver}</div>
 				</div>
+				<span class="matrix-live-badge {syncStatus}">
+					{#if syncStatus === 'live'}
+						● ライブ同期中
+					{:else if syncStatus === 'connecting'}
+						… 接続中
+					{:else if syncStatus === 'error'}
+						⚠ 再接続待ち
+					{:else}
+						○ 停止中
+					{/if}
+				</span>
+				{#if lastSyncAt}
+					<span class="muted tiny">{new Date(lastSyncAt).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+				{/if}
 				<span class="spacer"></span>
+				<button class="ghost sm" onclick={toggleLiveSync}>{liveEnabled ? 'ライブ同期を停止' : 'ライブ同期を開始'}</button>
 				<button class="ghost sm" onclick={() => void verifySession()}>接続確認</button>
 				<button class="ghost sm" onclick={onOpenSettings}>設定を変更</button>
 				<button class="ghost sm" onclick={disconnect}>切断</button>
 			</div>
+			{#if syncError}<div class="muted small" style="margin-top: 4px">↳ {syncError}</div>{/if}
 		{:else}
 			<div class="composer-row" style="flex-wrap: wrap">
 				<span class="muted small">
@@ -557,8 +723,13 @@
 				{:else}
 					<div class="matrix-room-grid">
 						{#each filteredJoined as room (room.room_id)}
-							<button class="matrix-room-card" onclick={() => void openRoom(room)}>
-								<strong>{roomName(room)}</strong>
+							<button class="matrix-room-card { (roomUnread[room.room_id] ?? 0) > 0 ? 'has-unread' : '' }" onclick={() => void openRoom(room)}>
+								<div class="matrix-room-head">
+									<strong>{roomName(room)}</strong>
+									{#if (roomUnread[room.room_id] ?? 0) > 0}
+										<span class="nav-badge matrix-unread">{roomUnread[room.room_id]}</span>
+									{/if}
+								</div>
 								{#if room.canonical_alias}<span class="muted small">{room.canonical_alias}</span>{/if}
 								{#if room.topic}<span class="muted small matrix-topic">{room.topic}</span>{/if}
 								<span class="muted small matrix-room-id">{room.room_id}</span>
@@ -873,5 +1044,31 @@
 		max-height: 380px;
 		border-radius: 10px;
 		margin-top: 6px;
+	}
+	.matrix-live-badge {
+		font-size: 11px;
+		font-weight: 700;
+		padding: 2px 8px;
+		border-radius: 999px;
+		border: 1px solid var(--border);
+		color: var(--muted);
+	}
+	.matrix-live-badge.live {
+		color: var(--ok);
+		border-color: var(--ok);
+	}
+	.matrix-live-badge.connecting {
+		color: var(--warn);
+		border-color: var(--warn);
+	}
+	.matrix-live-badge.error {
+		color: var(--err);
+		border-color: var(--err);
+	}
+	.matrix-room-card.has-unread {
+		border-color: var(--accent);
+	}
+	.matrix-unread {
+		font-size: 10.5px;
 	}
 </style>

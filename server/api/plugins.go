@@ -15,6 +15,8 @@ type PluginManager interface {
 	Path() string
 	Configs() []pluginpkg.Config
 	Save(configs []pluginpkg.Config) error
+	Statuses() map[string]pluginpkg.Status
+	Reset(protocol string) error
 }
 
 // SetPluginManager enables admin management of external adapter plugins.
@@ -23,20 +25,34 @@ func (s *Server) SetPluginManager(m PluginManager) {
 }
 
 type pluginConfigView struct {
-	Protocol       string `json:"protocol"`
-	DisplayName    string `json:"display_name,omitempty"`
-	BaseURL        string `json:"base_url"`
-	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
-	TokenSet       bool   `json:"token_set"`
+	Protocol             string            `json:"protocol"`
+	DisplayName          string            `json:"display_name,omitempty"`
+	BaseURL              string            `json:"base_url"`
+	TimeoutSeconds       int               `json:"timeout_seconds,omitempty"`
+	TokenSet             bool              `json:"token_set"`
+	AllowPrivateNetwork  bool              `json:"allow_private_network,omitempty"`
+	AllowedCapabilities  []string          `json:"allowed_capabilities,omitempty"`
+	MaxRequestsPerMinute int               `json:"max_requests_per_minute,omitempty"`
+	Status               *pluginpkg.Status `json:"status,omitempty"`
 }
 
-func pluginConfigViews(configs []pluginpkg.Config) []pluginConfigView {
+func pluginConfigViews(configs []pluginpkg.Config, statuses map[string]pluginpkg.Status) []pluginConfigView {
 	out := make([]pluginConfigView, 0, len(configs))
 	for _, cfg := range configs {
-		out = append(out, pluginConfigView{
+		view := pluginConfigView{
 			Protocol: cfg.Protocol, DisplayName: cfg.DisplayName, BaseURL: cfg.BaseURL,
 			TimeoutSeconds: cfg.TimeoutSeconds, TokenSet: strings.TrimSpace(cfg.Token) != "",
-		})
+			AllowPrivateNetwork:  cfg.AllowPrivateNetwork,
+			AllowedCapabilities:  append([]string(nil), cfg.AllowedCapabilities...),
+			MaxRequestsPerMinute: cfg.MaxRequestsPerMinute,
+		}
+		if statuses != nil {
+			if st, ok := statuses[strings.ToLower(cfg.Protocol)]; ok {
+				cp := st
+				view.Status = &cp
+			}
+		}
+		out = append(out, view)
 	}
 	return out
 }
@@ -52,8 +68,9 @@ func (s *Server) handleAdminListPlugins(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	configs := s.pluginManager.Configs()
+	statuses := s.pluginManager.Statuses()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"path": s.pluginManager.Path(), "plugins": pluginConfigViews(configs), "count": len(configs),
+		"path": s.pluginManager.Path(), "plugins": pluginConfigViews(configs, statuses), "count": len(configs),
 	})
 }
 
@@ -70,12 +87,15 @@ func (s *Server) handleAdminUpdatePlugins(w http.ResponseWriter, r *http.Request
 	}
 	var req struct {
 		Plugins []struct {
-			Protocol       string `json:"protocol"`
-			DisplayName    string `json:"display_name"`
-			BaseURL        string `json:"base_url"`
-			Token          string `json:"token"`
-			ClearToken     bool   `json:"clear_token"`
-			TimeoutSeconds int    `json:"timeout_seconds"`
+			Protocol             string   `json:"protocol"`
+			DisplayName          string   `json:"display_name"`
+			BaseURL              string   `json:"base_url"`
+			Token                string   `json:"token"`
+			ClearToken           bool     `json:"clear_token"`
+			TimeoutSeconds       int      `json:"timeout_seconds"`
+			AllowPrivateNetwork  bool     `json:"allow_private_network"`
+			AllowedCapabilities  []string `json:"allowed_capabilities"`
+			MaxRequestsPerMinute int      `json:"max_requests_per_minute"`
 		} `json:"plugins"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
@@ -93,10 +113,17 @@ func (s *Server) handleAdminUpdatePlugins(w http.ResponseWriter, r *http.Request
 	configs := make([]pluginpkg.Config, 0, len(req.Plugins))
 	for i, p := range req.Plugins {
 		cfg := pluginpkg.Config{
-			Protocol:       strings.ToLower(strings.TrimSpace(p.Protocol)),
-			DisplayName:    strings.TrimSpace(p.DisplayName),
-			BaseURL:        strings.TrimRight(strings.TrimSpace(p.BaseURL), "/"),
-			TimeoutSeconds: p.TimeoutSeconds,
+			Protocol:             strings.ToLower(strings.TrimSpace(p.Protocol)),
+			DisplayName:          strings.TrimSpace(p.DisplayName),
+			BaseURL:              strings.TrimRight(strings.TrimSpace(p.BaseURL), "/"),
+			TimeoutSeconds:       p.TimeoutSeconds,
+			AllowPrivateNetwork:  p.AllowPrivateNetwork,
+			MaxRequestsPerMinute: p.MaxRequestsPerMinute,
+		}
+		for _, rawCap := range p.AllowedCapabilities {
+			if capName := strings.ToLower(strings.TrimSpace(rawCap)); capName != "" {
+				cfg.AllowedCapabilities = append(cfg.AllowedCapabilities, capName)
+			}
 		}
 		token := strings.TrimSpace(p.Token)
 		if p.ClearToken {
@@ -117,7 +144,35 @@ func (s *Server) handleAdminUpdatePlugins(w http.ResponseWriter, r *http.Request
 	}
 	s.audit(current, "plugins.update", "plugins", s.pluginManager.Path(), fmt.Sprintf("%d plugins", len(configs)))
 	s.hub.publish("refresh", map[string]any{"topic": "plugins"})
+	statuses := s.pluginManager.Statuses()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"path": s.pluginManager.Path(), "plugins": pluginConfigViews(configs), "count": len(configs),
+		"path": s.pluginManager.Path(), "plugins": pluginConfigViews(configs, statuses), "count": len(configs),
 	})
+}
+
+// handleAdminResetPlugin clears a plugin's circuit breaker and cached
+// capabilities after the operator fixes the external service.
+func (s *Server) handleAdminResetPlugin(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if s.pluginManager == nil {
+		s.writeError(w, newAPIError(http.StatusNotImplemented, "not_implemented", "plugin manager is not configured"))
+		return
+	}
+	protocol := strings.ToLower(strings.TrimSpace(r.PathValue("protocol")))
+	if err := s.pluginManager.Reset(protocol); err != nil {
+		s.writeError(w, newAPIError(http.StatusNotFound, "not_found", err.Error()))
+		return
+	}
+	s.audit(current, "plugins.reset", "plugins", protocol, "sandbox reset")
+	s.hub.publish("refresh", map[string]any{"topic": "plugins"})
+	statuses := s.pluginManager.Statuses()
+	var status *pluginpkg.Status
+	if st, ok := statuses[protocol]; ok {
+		cp := st
+		status = &cp
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"protocol": protocol, "reset": true, "status": status})
 }

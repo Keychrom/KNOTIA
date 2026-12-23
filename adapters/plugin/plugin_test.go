@@ -95,7 +95,7 @@ func newPluginMock(t *testing.T) *pluginMock {
 func TestPluginAdapterContract(t *testing.T) {
 	mock := newPluginMock(t)
 	ad, err := plugin.New(plugin.Config{
-		Protocol: "custom", DisplayName: "Custom Network", BaseURL: mock.server.URL + "/", Token: "secret", TimeoutSeconds: 5,
+		Protocol: "custom", DisplayName: "Custom Network", BaseURL: mock.server.URL + "/", Token: "secret", TimeoutSeconds: 5, AllowPrivateNetwork: true,
 	})
 	if err != nil {
 		t.Fatalf("plugin.New: %v", err)
@@ -230,8 +230,8 @@ func TestPluginConfigValidationAndResolverIntegration(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "plugins.json")
 	cfg := map[string]any{"plugins": []map[string]any{
-		{"protocol": "custom", "display_name": "Custom", "base_url": mock.server.URL, "token": "t"},
-		{"protocol": "other", "base_url": mock.server.URL},
+		{"protocol": "custom", "display_name": "Custom", "base_url": mock.server.URL, "token": "t", "allow_private_network": true},
+		{"protocol": "other", "base_url": mock.server.URL, "allow_private_network": true},
 	}}
 	data, _ := json.Marshal(cfg)
 	if err := os.WriteFile(cfgPath, data, 0o600); err != nil {

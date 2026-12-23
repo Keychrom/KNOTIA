@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,9 +24,14 @@ import (
 )
 
 const (
-	defaultTimeout  = 15 * time.Second
-	maxResponseSize = 2 << 20
-	capabilityTTL   = 5 * time.Minute
+	defaultTimeout     = 15 * time.Second
+	maxResponseSize    = 2 << 20
+	capabilityTTL      = 5 * time.Minute
+	defaultMaxRPM      = 120
+	maxAllowedRPM      = 6000
+	failureThreshold   = 5
+	suspendDuration    = 30 * time.Second
+	maxPluginRedirects = 3
 )
 
 var protocolPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,31}$`)
@@ -37,6 +43,31 @@ type Config struct {
 	BaseURL        string `json:"base_url"`
 	Token          string `json:"token,omitempty"`
 	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+	// AllowPrivateNetwork permits loopback/private/link-local destinations
+	// (needed only for local development plugins). Disabled by default.
+	AllowPrivateNetwork bool `json:"allow_private_network,omitempty"`
+	// AllowedCapabilities optionally restricts which capabilities the plugin
+	// may expose. Empty means all capabilities declared by the plugin.
+	AllowedCapabilities []string `json:"allowed_capabilities,omitempty"`
+	// MaxRequestsPerMinute caps outbound requests to the plugin (default 120,
+	// max 6000). 0 uses the default.
+	MaxRequestsPerMinute int `json:"max_requests_per_minute,omitempty"`
+}
+
+// Status is a snapshot of a plugin adapter's sandbox/health state.
+type Status struct {
+	Protocol             string     `json:"protocol"`
+	State                string     `json:"state"` // healthy | degraded | suspended
+	Requests             int64      `json:"requests"`
+	Failures             int64      `json:"failures"`
+	ConsecutiveFailures  int        `json:"consecutive_failures"`
+	LastError            string     `json:"last_error,omitempty"`
+	LastSuccessAt        *time.Time `json:"last_success_at,omitempty"`
+	LastFailureAt        *time.Time `json:"last_failure_at,omitempty"`
+	SuspendedUntil       *time.Time `json:"suspended_until,omitempty"`
+	AllowedCapabilities  []string   `json:"allowed_capabilities,omitempty"`
+	AllowPrivateNetwork  bool       `json:"allow_private_network,omitempty"`
+	MaxRequestsPerMinute int        `json:"max_requests_per_minute"`
 }
 
 // ConfigFile is the JSON shape of KNOTIA_ADAPTER_PLUGINS.
@@ -46,16 +77,35 @@ type ConfigFile struct {
 
 // Adapter proxies adapter operations to an external HTTP plugin.
 type Adapter struct {
-	cfg         Config
-	protocol    model.Protocol
-	displayName string
-	baseURL     string
-	token       string
-	client      *http.Client
+	cfg          Config
+	protocol     model.Protocol
+	displayName  string
+	baseURL      string
+	baseHost     string
+	token        string
+	client       *http.Client
+	allowPrivate bool
+	allowedCaps  map[adapter.Capability]bool
+	allowedList  []string
+	maxRPM       int
+	now          func() time.Time
 
 	mu     sync.Mutex
 	caps   *adapter.CapabilitySet
 	capsAt time.Time
+
+	rateMu     sync.Mutex
+	rateTokens float64
+	rateLast   time.Time
+
+	stateMu             sync.Mutex
+	requests            int64
+	failures            int64
+	consecutiveFailures int
+	lastError           string
+	lastSuccessAt       *time.Time
+	lastFailureAt       *time.Time
+	suspendedUntil      *time.Time
 }
 
 // New validates cfg and creates a plugin adapter.
@@ -86,13 +136,77 @@ func New(cfg Config) (*Adapter, error) {
 	if display == "" {
 		display = proto
 	}
+	allowed := make(map[adapter.Capability]bool)
+	allowedList := make([]string, 0, len(cfg.AllowedCapabilities))
+	seenCaps := make(map[string]bool)
+	for _, raw := range cfg.AllowedCapabilities {
+		name := strings.ToLower(strings.TrimSpace(raw))
+		if name == "" || seenCaps[name] {
+			continue
+		}
+		found := false
+		for _, c := range adapter.AllCapabilities {
+			if string(c) == name {
+				found = true
+				allowed[c] = true
+				break
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("plugin %s: unknown capability %q in allowed_capabilities", proto, raw)
+		}
+		seenCaps[name] = true
+		allowedList = append(allowedList, name)
+	}
+	maxRPM := cfg.MaxRequestsPerMinute
+	if maxRPM < 0 || maxRPM > maxAllowedRPM {
+		return nil, fmt.Errorf("plugin %s: max_requests_per_minute must be between 1 and %d", proto, maxAllowedRPM)
+	}
+	if maxRPM == 0 {
+		maxRPM = defaultMaxRPM
+	}
+	allowPrivate := cfg.AllowPrivateNetwork
+	host := strings.ToLower(u.Hostname())
+	transport := &http.Transport{
+		Proxy:                 nil,
+		DialContext:           pluginDialContext(allowPrivate),
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: timeout,
+		IdleConnTimeout:       30 * time.Second,
+	}
+	client := &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+		CheckRedirect: func(next *http.Request, via []*http.Request) error {
+			if len(via) >= maxPluginRedirects {
+				return errors.New("plugin redirect limit exceeded")
+			}
+			if next.URL.Scheme != "http" && next.URL.Scheme != "https" {
+				return errors.New("plugin redirect to unsupported scheme")
+			}
+			if next.URL.User != nil {
+				return errors.New("plugin redirect with credentials is not allowed")
+			}
+			if !strings.EqualFold(next.URL.Hostname(), host) {
+				return errors.New("plugin redirect to a different host is not allowed")
+			}
+			return nil
+		},
+	}
+	cfg.AllowedCapabilities = allowedList
 	return &Adapter{
-		cfg:         cfg,
-		protocol:    model.Protocol(proto),
-		displayName: display,
-		baseURL:     base,
-		token:       strings.TrimSpace(cfg.Token),
-		client:      &http.Client{Timeout: timeout},
+		cfg:          cfg,
+		protocol:     model.Protocol(proto),
+		displayName:  display,
+		baseURL:      base,
+		baseHost:     host,
+		token:        strings.TrimSpace(cfg.Token),
+		client:       client,
+		allowPrivate: allowPrivate,
+		allowedCaps:  allowed,
+		allowedList:  allowedList,
+		maxRPM:       maxRPM,
+		now:          time.Now,
 	}, nil
 }
 
@@ -167,6 +281,226 @@ func (a *Adapter) readResponse(resp *http.Response) ([]byte, error) {
 	return data, nil
 }
 
+func pluginAllowPrivateNetwork(configured bool) bool {
+	if configured {
+		return true
+	}
+	v := strings.ToLower(strings.TrimSpace(os.Getenv("KNOTIA_PLUGIN_ALLOW_PRIVATE")))
+	return v == "1" || v == "true" || v == "yes"
+}
+
+func pluginBlockedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsMulticast() {
+		return true
+	}
+	if v4 := ip.To4(); v4 != nil && v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
+		return true
+	}
+	return false
+}
+
+func pluginResolveHost(ctx context.Context, host string, allowPrivate bool) ([]net.IP, error) {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return nil, errors.New("empty host")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if !pluginAllowPrivateNetwork(allowPrivate) && pluginBlockedIP(ip) {
+			return nil, fmt.Errorf("refusing private or local address %s (enable allow_private_network for local plugins)", ip.String())
+		}
+		return []net.IP{ip}, nil
+	}
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", host, err)
+	}
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("resolve %s: no addresses", host)
+	}
+	out := make([]net.IP, 0, len(addrs))
+	for _, addr := range addrs {
+		if !pluginAllowPrivateNetwork(allowPrivate) && pluginBlockedIP(addr.IP) {
+			return nil, fmt.Errorf("refusing private or local address for %s (enable allow_private_network for local plugins)", host)
+		}
+		out = append(out, addr.IP)
+	}
+	return out, nil
+}
+
+func pluginDialContext(allowPrivate bool) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		ips, err := pluginResolveHost(ctx, host, allowPrivate)
+		if err != nil {
+			return nil, err
+		}
+		dialer := &net.Dialer{Timeout: 15 * time.Second}
+		var lastErr error
+		for _, ip := range ips {
+			conn, derr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			if derr == nil {
+				return conn, nil
+			}
+			lastErr = derr
+		}
+		if lastErr == nil {
+			lastErr = errors.New("no address to dial")
+		}
+		return nil, lastErr
+	}
+}
+
+func (a *Adapter) acquireRequest(now time.Time) error {
+	a.stateMu.Lock()
+	if a.suspendedUntil != nil {
+		if now.Before(*a.suspendedUntil) {
+			until := *a.suspendedUntil
+			a.stateMu.Unlock()
+			return fmt.Errorf("suspended after repeated failures (retry after %s)", until.UTC().Format(time.RFC3339))
+		}
+		a.suspendedUntil = nil
+	}
+	a.stateMu.Unlock()
+
+	a.rateMu.Lock()
+	defer a.rateMu.Unlock()
+	if a.rateLast.IsZero() {
+		a.rateTokens = float64(a.maxRPM)
+	} else {
+		a.rateTokens += now.Sub(a.rateLast).Minutes() * float64(a.maxRPM)
+		if a.rateTokens > float64(a.maxRPM) {
+			a.rateTokens = float64(a.maxRPM)
+		}
+	}
+	a.rateLast = now
+	if a.rateTokens < 1 {
+		return fmt.Errorf("rate limit exceeded (max %d requests/min)", a.maxRPM)
+	}
+	a.rateTokens--
+	a.stateMu.Lock()
+	a.requests++
+	a.stateMu.Unlock()
+	return nil
+}
+
+func (a *Adapter) recordSuccess(now time.Time) {
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	a.consecutiveFailures = 0
+	a.lastError = ""
+	t := now
+	a.lastSuccessAt = &t
+	a.suspendedUntil = nil
+}
+
+func (a *Adapter) recordFailure(now time.Time, err error) {
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	a.failures++
+	a.consecutiveFailures++
+	if err != nil {
+		a.lastError = err.Error()
+	}
+	t := now
+	a.lastFailureAt = &t
+	if a.consecutiveFailures >= failureThreshold {
+		until := now.Add(suspendDuration)
+		a.suspendedUntil = &until
+	}
+}
+
+func (a *Adapter) doRequest(ctx context.Context, method, op string, body []byte) ([]byte, error) {
+	now := a.now()
+	if err := a.acquireRequest(now); err != nil {
+		return nil, fmt.Errorf("plugin %s: %w", a.protocol, err)
+	}
+	req, err := a.newRequest(ctx, method, op, body)
+	if err != nil {
+		return nil, fmt.Errorf("plugin %s: build %s request: %w", a.protocol, op, err)
+	}
+	resp, err := a.client.Do(req)
+	if err != nil {
+		wrapped := fmt.Errorf("plugin %s: %s request failed: %w", a.protocol, op, err)
+		a.recordFailure(now, wrapped)
+		return nil, wrapped
+	}
+	data, err := a.readResponse(resp)
+	if err != nil {
+		wrapped := fmt.Errorf("%w", err)
+		a.recordFailure(now, wrapped)
+		return nil, wrapped
+	}
+	a.recordSuccess(now)
+	return data, nil
+}
+
+// SandboxStatus returns a snapshot of the adapter's sandbox/health state.
+func (a *Adapter) SandboxStatus() Status {
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	state := "healthy"
+	if a.consecutiveFailures > 0 {
+		state = "degraded"
+	}
+	if a.suspendedUntil != nil && a.now().Before(*a.suspendedUntil) {
+		state = "suspended"
+	}
+	status := Status{
+		Protocol:             string(a.protocol),
+		State:                state,
+		Requests:             a.requests,
+		Failures:             a.failures,
+		ConsecutiveFailures:  a.consecutiveFailures,
+		LastError:            a.lastError,
+		AllowedCapabilities:  append([]string(nil), a.allowedList...),
+		AllowPrivateNetwork:  a.allowPrivate,
+		MaxRequestsPerMinute: a.maxRPM,
+	}
+	if a.lastSuccessAt != nil {
+		t := *a.lastSuccessAt
+		status.LastSuccessAt = &t
+	}
+	if a.lastFailureAt != nil {
+		t := *a.lastFailureAt
+		status.LastFailureAt = &t
+	}
+	if a.suspendedUntil != nil {
+		t := *a.suspendedUntil
+		status.SuspendedUntil = &t
+	}
+	return status
+}
+
+// ResetSandbox clears the circuit breaker, failure counters, rate-limit bucket
+// and cached capabilities. Used by an administrator after fixing a plugin.
+func (a *Adapter) ResetSandbox() {
+	a.stateMu.Lock()
+	a.consecutiveFailures = 0
+	a.lastError = ""
+	a.suspendedUntil = nil
+	a.stateMu.Unlock()
+
+	a.rateMu.Lock()
+	a.rateLast = time.Time{}
+	a.rateTokens = 0
+	a.rateMu.Unlock()
+
+	a.mu.Lock()
+	a.caps = nil
+	a.capsAt = time.Time{}
+	a.mu.Unlock()
+}
+
 func (a *Adapter) post(ctx context.Context, op string, in any, out any) error {
 	var body []byte
 	if in != nil {
@@ -176,20 +510,13 @@ func (a *Adapter) post(ctx context.Context, op string, in any, out any) error {
 			return fmt.Errorf("plugin %s: encode %s request: %w", a.protocol, op, err)
 		}
 	}
-	req, err := a.newRequest(ctx, http.MethodPost, op, body)
-	if err != nil {
-		return fmt.Errorf("plugin %s: build %s request: %w", a.protocol, op, err)
-	}
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("plugin %s: %s request failed: %w", a.protocol, op, err)
-	}
-	data, err := a.readResponse(resp)
+	data, err := a.doRequest(ctx, http.MethodPost, op, body)
 	if err != nil {
 		return err
 	}
 	if out != nil && len(bytes.TrimSpace(data)) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
+			a.recordFailure(a.now(), err)
 			return fmt.Errorf("plugin %s: decode %s response: %w", a.protocol, op, err)
 		}
 	}
@@ -207,15 +534,7 @@ func (a *Adapter) Capabilities(ctx context.Context) (adapter.CapabilitySet, erro
 	}
 	a.mu.Unlock()
 
-	req, err := a.newRequest(ctx, http.MethodGet, "capabilities", nil)
-	if err != nil {
-		return adapter.CapabilitySet{}, err
-	}
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return adapter.CapabilitySet{}, fmt.Errorf("plugin %s: capabilities request failed: %w", a.protocol, err)
-	}
-	data, err := a.readResponse(resp)
+	data, err := a.doRequest(ctx, http.MethodGet, "capabilities", nil)
 	if err != nil {
 		return adapter.CapabilitySet{}, err
 	}
@@ -226,6 +545,21 @@ func (a *Adapter) Capabilities(ctx context.Context) (adapter.CapabilitySet, erro
 	set.Protocol = a.protocol
 	if set.DisplayName == "" {
 		set.DisplayName = a.displayName
+	}
+	if len(a.allowedCaps) > 0 {
+		if set.Supports == nil {
+			set.Supports = make(map[adapter.Capability]adapter.SupportLevel)
+		}
+		for capability := range set.Supports {
+			if a.allowedCaps[capability] {
+				continue
+			}
+			set.Supports[capability] = adapter.SupportUnsupported
+			if set.Notes == nil {
+				set.Notes = make(map[adapter.Capability]string)
+			}
+			set.Notes[capability] = "disabled by plugin sandbox allowlist"
+		}
 	}
 	a.mu.Lock()
 	cp := set

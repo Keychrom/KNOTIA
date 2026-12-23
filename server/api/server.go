@@ -400,6 +400,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/admin/knp/rotate-key", s.handleAdminRotateKNPKey)
 	mux.HandleFunc("GET /api/v1/admin/plugins", s.handleAdminListPlugins)
 	mux.HandleFunc("PUT /api/v1/admin/plugins", s.handleAdminUpdatePlugins)
+	mux.HandleFunc("POST /api/v1/admin/plugins/{protocol}/reset", s.handleAdminResetPlugin)
 	mux.HandleFunc("GET /api/v1/admin/relays", s.handleAdminListRelays)
 	mux.HandleFunc("POST /api/v1/admin/relays", s.handleAdminAddRelay)
 	mux.HandleFunc("PATCH /api/v1/admin/relays/{id}", s.handleAdminUpdateRelay)

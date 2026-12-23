@@ -3855,3 +3855,29 @@ button.action-count {
 		flex-basis: 100%;
 	}
 }
+
+
+/* ---------- v0.8.39: plugin sandbox admin status ---------- */
+
+.plugin-sandbox-status {
+	margin-top: 10px;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--bg-elev-2);
+}
+
+.plugin-state-healthy {
+	color: var(--ok, var(--accent));
+	border-color: var(--accent);
+}
+
+.plugin-state-degraded {
+	color: var(--warn);
+	border-color: var(--warn);
+}
+
+.plugin-state-suspended {
+	color: var(--err);
+	border-color: var(--err);
+}

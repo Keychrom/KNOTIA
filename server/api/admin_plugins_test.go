@@ -70,7 +70,7 @@ func TestAdminPluginManagement(t *testing.T) {
 	rec, out = doJSON(t, h, http.MethodPut, "/api/v1/admin/plugins", map[string]any{
 		"plugins": []map[string]any{{
 			"protocol": "custom", "display_name": "Managed Plugin",
-			"base_url": pluginServer.URL, "token": "top-secret", "timeout_seconds": 12,
+			"base_url": pluginServer.URL, "token": "top-secret", "timeout_seconds": 12, "allow_private_network": true,
 		}},
 	}, adminToken)
 	if rec.Code != http.StatusOK {
@@ -80,8 +80,11 @@ func TestAdminPluginManagement(t *testing.T) {
 		t.Errorf("plugin token leaked in response: %s", rec.Body.String())
 	}
 	entry := out["plugins"].([]any)[0].(map[string]any)
-	if entry["protocol"] != "custom" || entry["token_set"] != true {
+	if entry["protocol"] != "custom" || entry["token_set"] != true || entry["allow_private_network"] != true {
 		t.Errorf("saved plugin view = %v", entry)
+	}
+	if status, ok := entry["status"].(map[string]any); !ok || status["state"] != "healthy" || status["max_requests_per_minute"].(float64) != 120 {
+		t.Errorf("saved plugin sandbox status = %v", entry["status"])
 	}
 	if _, ok := reg.Get(model.Protocol("custom")); !ok {
 		t.Errorf("plugin adapter not registered live")
@@ -95,10 +98,31 @@ func TestAdminPluginManagement(t *testing.T) {
 	if !stringsContains(string(raw), `"protocol":"custom"`) {
 		t.Errorf("capabilities missing dynamic plugin: %s", raw)
 	}
+	// Plugin sandbox status records the capability request; reset endpoint is admin-only.
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/admin/plugins", nil, adminToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list plugins after capability fetch: %d", rec.Code)
+	}
+	status := out["plugins"].([]any)[0].(map[string]any)["status"].(map[string]any)
+	if status["requests"].(float64) < 1 {
+		t.Errorf("plugin sandbox requests = %v, want >=1", status["requests"])
+	}
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/admin/plugins/custom/reset", nil, userToken)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("non-admin plugin reset status=%d, want 403", rec.Code)
+	}
+	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/admin/plugins/custom/reset", nil, adminToken)
+	if rec.Code != http.StatusOK || out["reset"] != true || out["status"].(map[string]any)["state"] != "healthy" {
+		t.Errorf("plugin reset response: %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/admin/plugins/missing/reset", nil, adminToken)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("missing plugin reset status=%d, want 404", rec.Code)
+	}
 
 	// Updating without token preserves the stored token; clear_token removes it.
 	rec, _ = doJSON(t, h, http.MethodPut, "/api/v1/admin/plugins", map[string]any{
-		"plugins": []map[string]any{{"protocol": "custom", "base_url": pluginServer.URL}},
+		"plugins": []map[string]any{{"protocol": "custom", "base_url": pluginServer.URL, "allow_private_network": true}},
 	}, adminToken)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update without token: status=%d body=%s", rec.Code, rec.Body.String())
@@ -107,7 +131,7 @@ func TestAdminPluginManagement(t *testing.T) {
 		t.Errorf("token should be preserved, configs = %+v", got)
 	}
 	rec, _ = doJSON(t, h, http.MethodPut, "/api/v1/admin/plugins", map[string]any{
-		"plugins": []map[string]any{{"protocol": "custom", "base_url": pluginServer.URL, "clear_token": true}},
+		"plugins": []map[string]any{{"protocol": "custom", "base_url": pluginServer.URL, "clear_token": true, "allow_private_network": true}},
 	}, adminToken)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("clear token: status=%d body=%s", rec.Code, rec.Body.String())

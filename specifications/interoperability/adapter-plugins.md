@@ -1,7 +1,7 @@
 # KNOTIA Interoperability — External Adapter Plugins
 
 - Spec: `interoperability/adapter-plugins`
-- Version: 0.2 (draft)
+- Version: 0.3 (draft)
 
 External adapter plugins let operators connect a custom protocol without
 recompiling KNOTIA. A plugin is an HTTP/JSON service registered through a
@@ -15,7 +15,10 @@ configuration file referenced by `KNOTIA_ADAPTER_PLUGINS`:
       "display_name": "Custom Network",
       "base_url": "https://plugin.example/adapter",
       "token": "optional-bearer-token",
-      "timeout_seconds": 15
+      "timeout_seconds": 15,
+      "allow_private_network": false,
+      "allowed_capabilities": ["fetch_profile", "fetch_post", "publish"],
+      "max_requests_per_minute": 120
     }
   ]
 }
@@ -25,6 +28,21 @@ configuration file referenced by `KNOTIA_ADAPTER_PLUGINS`:
   (reserved for the native protocol); duplicates are rejected.
 - `base_url` must be an `http(s)` URL. `timeout_seconds` defaults to 15 and is
   capped at 120.
+- **Sandbox settings (v0.8.39):**
+  - `allow_private_network` (default false): loopback, private, link-local,
+    multicast, unspecified and CGNAT destinations are refused unless this is
+    true (or `KNOTIA_PLUGIN_ALLOW_PRIVATE=1`). Hostnames are resolved and every
+    dialed IP is validated; the connection is pinned to the validated IP.
+    Environment HTTP proxies are not used.
+  - `allowed_capabilities`: optional allowlist of capability names
+    (`fetch_profile`, `fetch_post`, `publish`, `reply`, `follow`, `like`,
+    `emoji_reaction`, `repost`, `quote`, `edit`, `delete`, `search`, `poll`).
+    Unknown names are rejected. Capabilities not in the list are clamped to
+    `unsupported` with a note when the plugin's `/capabilities` response is
+    processed. Empty = all plugin-declared capabilities.
+  - `max_requests_per_minute`: token-bucket rate limit per plugin (default 120,
+    max 6000). Exceeding it returns a plugin error without contacting the
+    upstream service.
 - If `token` is set, every plugin request carries `Authorization: Bearer <token>`.
 - Plugin protocol names become available in the capability matrix, identity
   linking (using the `protocol:identifier` prefix), publish fan-out for verified
@@ -55,6 +73,16 @@ are rejected.
 ## Behavior notes
 
 - Outbound requests to plugins use a 15 second default timeout (configurable).
+- Redirects are allowed only to the same host, `http(s)` scheme, without
+  credentials, up to 3 hops.
+- **Circuit breaker / observability (v0.8.39):** consecutive transport, HTTP
+  or decode failures increment a per-plugin counter; 5 consecutive failures
+  suspend the plugin for 30 seconds (requests fail fast without contacting the
+  upstream). A success resets the counter. Each adapter exposes a status
+  snapshot: `state` (`healthy` / `degraded` / `suspended`), `requests`,
+  `failures`, `consecutive_failures`, `last_error`, `last_success_at`,
+  `last_failure_at`, `suspended_until`, effective `allowed_capabilities`,
+  `allow_private_network` and `max_requests_per_minute`.
 - The adapter implements `adapter.Adapter` and `adapter.ProofVerifier`; linking an
   external identity for a plugin protocol succeeds only when the plugin's
   `/verify_proof` endpoint returns `verified: true`.
@@ -70,10 +98,10 @@ Plugin definitions can be managed by instance admins from the admin console
 (「プラグイン」tab) or the REST API without restarting KNOTIA:
 
 - `GET /api/v1/admin/plugins` (admin) returns
-  `{ "path": "var/adapter-plugins.json", "plugins": [ { "protocol", "display_name", "base_url", "timeout_seconds", "token_set" } ], "count": n }`.
+  `{ "path": "var/adapter-plugins.json", "plugins": [ { "protocol", "display_name", "base_url", "timeout_seconds", "token_set", "allow_private_network", "allowed_capabilities", "max_requests_per_minute", "status": { … } } ], "count": n }`.
   Tokens are never returned; `token_set` reports whether a token exists.
 - `PUT /api/v1/admin/plugins` (admin) accepts
-  `{ "plugins": [ { "protocol", "display_name", "base_url", "token"?, "clear_token"?, "timeout_seconds"? } ] }`.
+  `{ "plugins": [ { "protocol", "display_name", "base_url", "token"?, "clear_token"?, "timeout_seconds"?, "allow_private_network"?, "allowed_capabilities"?, "max_requests_per_minute"? } ] }`.
   - All entries are validated first (protocol format/reserved native protocol,
     http(s) base URL, timeout ≤ 120 s, duplicate protocols, and no collision
     with built-in adapter protocols). Invalid input leaves the live plugins
@@ -94,11 +122,16 @@ Plugin definitions can be managed by instance admins from the admin console
   a remote object ID exists and the adapter declares the `delete` capability:
   the router calls the adapter's `Delete` endpoint with the stored remote ID
   and records a `delete` delivery (delivered/failed/refused).
+- `POST /api/v1/admin/plugins/{protocol}/reset` (admin, v0.8.39) clears the
+  plugin's circuit breaker, failure counters, rate-limit bucket and cached
+  capabilities; appends audit action `plugins.reset`.
 - The admin console shows a plugin card editor (protocol, display name,
-  base_url, optional Bearer token, timeout) with add/remove actions and
-  「保存して即時反映」.
+  base_url, optional Bearer token, timeout, private-network opt-in, rate limit,
+  capability allowlist) with add/remove actions, 「保存して即時反映」, and a live
+  sandbox status panel (state badge, request/failure counters, last error,
+  suspended-until time, reset button).
 
 Implementation: `adapters/plugin/plugin.go`, `server/plugins/manager.go`,
 `server/api/plugins.go`; tests: `adapters/plugin/plugin_test.go`,
-`server/plugins/manager_test.go`, `server/api/plugin_test.go`,
-`server/api/admin_plugins_test.go`.
+`adapters/plugin/sandbox_test.go`, `server/plugins/manager_test.go`,
+`server/api/plugin_test.go`, `server/api/admin_plugins_test.go`.

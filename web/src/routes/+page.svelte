@@ -70,6 +70,7 @@
 		type PostRevision,
 		type PostView,
 		type PluginConfigInfo,
+		type PluginSandboxStatus,
 		type RelayInfo,
 		type ReportItem,
 		type TimelineViewInfo,
@@ -535,6 +536,9 @@
 			token_set: boolean;
 			clear_token: boolean;
 			timeout_seconds: string;
+			allow_private_network: boolean;
+			allowed_capabilities: string;
+			max_requests_per_minute: string;
 		}[]
 	>([]);
 	let adminPluginsBusy = $state(false);
@@ -3340,7 +3344,10 @@
 			token: '',
 			token_set: plugin.token_set,
 			clear_token: false,
-			timeout_seconds: plugin.timeout_seconds ? String(plugin.timeout_seconds) : ''
+			timeout_seconds: plugin.timeout_seconds ? String(plugin.timeout_seconds) : '',
+			allow_private_network: !!plugin.allow_private_network,
+			allowed_capabilities: (plugin.allowed_capabilities ?? []).join(', '),
+			max_requests_per_minute: plugin.max_requests_per_minute ? String(plugin.max_requests_per_minute) : ''
 		}));
 	}
 
@@ -3354,7 +3361,10 @@
 				token: '',
 				token_set: false,
 				clear_token: false,
-				timeout_seconds: ''
+				timeout_seconds: '',
+				allow_private_network: false,
+				allowed_capabilities: '',
+				max_requests_per_minute: ''
 			}
 		];
 	}
@@ -3371,19 +3381,57 @@
 		try {
 			const payload = adminPluginDraft.map((plugin) => {
 				const timeout = plugin.timeout_seconds.trim();
+				const rpm = plugin.max_requests_per_minute.trim();
+				const allowedCaps = plugin.allowed_capabilities
+					.split(/[,\s]+/)
+					.map((cap) => cap.trim().toLowerCase())
+					.filter(Boolean);
 				return {
 					protocol: plugin.protocol.trim(),
 					display_name: plugin.display_name.trim(),
 					base_url: plugin.base_url.trim(),
 					token: plugin.clear_token ? '' : plugin.token.trim(),
 					clear_token: plugin.clear_token,
-					timeout_seconds: timeout ? Number(timeout) : undefined
+					timeout_seconds: timeout ? Number(timeout) : undefined,
+					allow_private_network: plugin.allow_private_network,
+					allowed_capabilities: allowedCaps.length > 0 ? allowedCaps : undefined,
+					max_requests_per_minute: rpm ? Number(rpm) : undefined
 				};
 			});
 			const res = await api.adminSavePlugins(payload);
 			applyAdminPluginsResponse(res);
 			adminNotice = `外部アダプタプラグインを保存しました（${res.count} 件・即時反映）`;
 			await loadAdmin();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminPluginsBusy = false;
+		}
+	}
+
+	function adminPluginStatusFor(protocol: string): PluginSandboxStatus | null {
+		const key = protocol.trim().toLowerCase();
+		if (!key) return null;
+		return adminPlugins.find((plugin) => plugin.protocol === key)?.status ?? null;
+	}
+
+	function pluginStateLabel(state: string): string {
+		if (state === 'healthy') return '正常';
+		if (state === 'degraded') return '劣化';
+		if (state === 'suspended') return '一時停止中';
+		return state;
+	}
+
+	async function resetAdminPlugin(protocol: string) {
+		if (adminPluginsBusy) return;
+		adminPluginsBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminResetPlugin(protocol);
+			const res = await api.adminPlugins();
+			applyAdminPluginsResponse(res);
+			adminNotice = `プラグイン ${protocol} のサンドボックス状態をリセットしました`;
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -8794,6 +8842,8 @@
 							<p class="muted small">
 								protocol は小文字英数字・_・-（2〜32文字、knotia と組み込みプロトコルは不可）、base_url は http(s) URL。
 								timeout_seconds は省略時 15 秒（最大 120 秒）。トークンを空欄のまま保存すると既存のトークンを維持します。
+								サンドボックス: プライベート／ループバック宛先は既定で拒否（ローカル開発時のみ「プライベートネットワークを許可」）、
+								許可ケイパビリティで公開機能を制限可能、レート上限（既定 120 回/分）、連続 5 回失敗で 30 秒一時停止します。
 							</p>
 							{#if adminPluginDraft.length === 0}
 								<p class="muted small">登録されているプラグインはありません。</p>
@@ -8831,11 +8881,55 @@
 											timeout_seconds（任意・15〜120）
 											<input bind:value={plugin.timeout_seconds} placeholder="15" inputmode="numeric" autocomplete="off" />
 										</label>
+										<label class="field">
+											max_requests_per_minute（任意・既定 120、最大 6000）
+											<input bind:value={plugin.max_requests_per_minute} placeholder="120" inputmode="numeric" autocomplete="off" />
+										</label>
+										<label class="field">
+											許可ケイパビリティ（任意・カンマ区切り。空欄=すべて）
+											<input
+												bind:value={plugin.allowed_capabilities}
+												placeholder="fetch_profile, fetch_post, publish, delete"
+												autocomplete="off" />
+										</label>
 									</div>
+									<label class="check-label" style="margin-top: 6px">
+										<input type="checkbox" bind:checked={plugin.allow_private_network} />
+										プライベート／ローカルネットワークへの接続を許可（ローカル開発用・既定は拒否）
+									</label>
 									{#if plugin.token_set}
 										<label class="check-label">
 											<input type="checkbox" bind:checked={plugin.clear_token} /> 保存時に既存のトークンを削除する
 										</label>
+									{/if}
+									{#if adminPluginStatusFor(plugin.protocol)}
+										<div class="plugin-sandbox-status">
+											<div class="composer-row" style="flex-wrap: wrap; gap: 6px">
+												<span class="vis-tag plugin-state-{adminPluginStatusFor(plugin.protocol)?.state ?? ''}">
+													サンドボックス: {pluginStateLabel(adminPluginStatusFor(plugin.protocol)?.state ?? '')}
+												</span>
+												<span class="muted small">
+													リクエスト {adminPluginStatusFor(plugin.protocol)?.requests ?? 0} · 失敗 {adminPluginStatusFor(plugin.protocol)?.failures ?? 0} · 連続失敗 {adminPluginStatusFor(plugin.protocol)?.consecutive_failures ?? 0} · 上限 {adminPluginStatusFor(plugin.protocol)?.max_requests_per_minute ?? 0}/分
+												</span>
+												{#if adminPluginStatusFor(plugin.protocol)?.suspended_until}
+													<span class="muted small">解除予定: {new Date(adminPluginStatusFor(plugin.protocol)?.suspended_until ?? '').toLocaleString('ja-JP')}</span>
+												{/if}
+											</div>
+											{#if adminPluginStatusFor(plugin.protocol)?.last_error}
+												<div class="delivery-reason">↳ {adminPluginStatusFor(plugin.protocol)?.last_error}</div>
+											{/if}
+											{#if adminPluginStatusFor(plugin.protocol)?.last_success_at}
+												<div class="muted small">最終成功: {new Date(adminPluginStatusFor(plugin.protocol)?.last_success_at ?? '').toLocaleString('ja-JP')}</div>
+											{/if}
+											<div class="composer-row" style="margin-top: 6px">
+												<button
+													class="ghost sm"
+													onclick={() => void resetAdminPlugin(plugin.protocol.trim().toLowerCase())}
+													disabled={adminPluginsBusy}>
+													サンドボックス状態をリセット
+												</button>
+											</div>
+										</div>
 									{/if}
 								</div>
 							{/each}

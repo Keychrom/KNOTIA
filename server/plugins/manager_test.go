@@ -30,7 +30,10 @@ func TestPluginManagerLoadSaveAndSwap(t *testing.T) {
 	changes := 0
 	mgr.SetOnChange(func() { changes++ })
 
-	cfg := plugin.Config{Protocol: "custom", DisplayName: "Custom", BaseURL: "https://plugin.example/api", Token: "secret", TimeoutSeconds: 20}
+	cfg := plugin.Config{
+		Protocol: "custom", DisplayName: "Custom", BaseURL: "https://plugin.example/api", Token: "secret", TimeoutSeconds: 20,
+		AllowedCapabilities: []string{"fetch_profile"}, MaxRequestsPerMinute: 30,
+	}
 	if err := mgr.Save([]plugin.Config{cfg}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -45,6 +48,12 @@ func TestPluginManagerLoadSaveAndSwap(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(path); err != nil || len(raw) == 0 {
 		t.Errorf("plugin config file not written: %v", err)
+	}
+	if statuses := mgr.Statuses(); statuses["custom"].State != "healthy" || statuses["custom"].MaxRequestsPerMinute != 30 {
+		t.Errorf("plugin status = %+v", statuses["custom"])
+	}
+	if got := mgr.Configs()[0]; len(got.AllowedCapabilities) != 1 || got.MaxRequestsPerMinute != 30 {
+		t.Errorf("sandbox config not preserved: %+v", got)
 	}
 
 	// Built-in protocol collision is rejected without changing live state.

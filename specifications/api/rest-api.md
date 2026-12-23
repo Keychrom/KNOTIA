@@ -100,8 +100,9 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
   bridge posting, AT Protocol per-user PDS session status/create, Concrnt
   communities/commit, Matrix public room/message reads.
 - **Admin:** overview, users, instance settings, relays, external adapter
-  plugins (`GET/PUT /api/v1/admin/plugins`), deliveries, audit. Admin routes
-  require the `admin` role.
+  plugins (`GET/PUT /api/v1/admin/plugins`, sandbox status included, and
+  `POST /api/v1/admin/plugins/{protocol}/reset`), deliveries, audit. Admin
+  routes require the `admin` role.
 
 ## 7. TypeScript SDK
 

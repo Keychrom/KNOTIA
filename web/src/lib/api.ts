@@ -457,12 +457,31 @@ export interface UpdatesResponse {
 	updates: UpdateInfo[];
 }
 
+export interface PluginSandboxStatus {
+	protocol: string;
+	state: 'healthy' | 'degraded' | 'suspended' | string;
+	requests: number;
+	failures: number;
+	consecutive_failures: number;
+	last_error?: string;
+	last_success_at?: string;
+	last_failure_at?: string;
+	suspended_until?: string;
+	allowed_capabilities?: string[];
+	allow_private_network?: boolean;
+	max_requests_per_minute: number;
+}
+
 export interface PluginConfigInfo {
 	protocol: string;
 	display_name?: string;
 	base_url: string;
 	timeout_seconds?: number;
 	token_set: boolean;
+	allow_private_network?: boolean;
+	allowed_capabilities?: string[];
+	max_requests_per_minute?: number;
+	status?: PluginSandboxStatus;
 }
 
 export interface AdminPluginsResponse {
@@ -478,6 +497,9 @@ export interface PluginConfigInput {
 	token?: string;
 	clear_token?: boolean;
 	timeout_seconds?: number;
+	allow_private_network?: boolean;
+	allowed_capabilities?: string[];
+	max_requests_per_minute?: number;
 }
 
 export interface RelayInfo {
@@ -922,6 +944,11 @@ export const api = {
 			method: 'PUT',
 			body: JSON.stringify({ plugins })
 		}),
+	adminResetPlugin: (protocol: string) =>
+		request<{ protocol: string; reset: boolean; status?: PluginSandboxStatus }>(
+			`/api/v1/admin/plugins/${encodeURIComponent(protocol)}/reset`,
+			{ method: 'POST' }
+		),
 	adminAddRelay: (body: { protocol: string; url: string; label?: string; enabled?: boolean }) =>
 		request<{ relay: RelayInfo }>('/api/v1/admin/relays', {
 			method: 'POST',

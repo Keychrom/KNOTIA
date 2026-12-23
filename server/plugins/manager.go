@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/knotia-project/knotia/adapters/plugin"
@@ -70,6 +71,52 @@ func (m *Manager) ActiveProtocols() []model.Protocol {
 		out = append(out, p)
 	}
 	return out
+}
+
+type sandboxStatusProvider interface {
+	SandboxStatus() plugin.Status
+}
+
+type sandboxResetter interface {
+	ResetSandbox()
+}
+
+// Statuses returns sandbox/health snapshots for currently registered plugins,
+// keyed by lower-case protocol.
+func (m *Manager) Statuses() map[string]plugin.Status {
+	m.mu.Lock()
+	protocols := make([]model.Protocol, 0, len(m.active))
+	for p := range m.active {
+		protocols = append(protocols, p)
+	}
+	m.mu.Unlock()
+	out := make(map[string]plugin.Status, len(protocols))
+	for _, p := range protocols {
+		ad, ok := m.registry.Get(p)
+		if !ok {
+			continue
+		}
+		if sp, ok := ad.(sandboxStatusProvider); ok {
+			out[strings.ToLower(string(p))] = sp.SandboxStatus()
+		}
+	}
+	return out
+}
+
+// Reset clears a plugin's circuit breaker, failure counters and capability
+// cache so an operator can retry after fixing the external service.
+func (m *Manager) Reset(protocol string) error {
+	key := model.Protocol(strings.ToLower(strings.TrimSpace(protocol)))
+	ad, ok := m.registry.Get(key)
+	if !ok {
+		return fmt.Errorf("plugin %s is not registered", strings.TrimSpace(protocol))
+	}
+	resetter, ok := ad.(sandboxResetter)
+	if !ok {
+		return fmt.Errorf("plugin %s does not expose sandbox controls", key)
+	}
+	resetter.ResetSandbox()
+	return nil
 }
 
 // SetOnChange registers a callback invoked after a successful reload/save.

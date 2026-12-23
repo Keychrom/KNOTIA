@@ -79,7 +79,7 @@ func TestPluginAdapterEndToEnd(t *testing.T) {
 	}))
 	defer mock.Close()
 
-	plug, err := plugin.New(plugin.Config{Protocol: "custom", BaseURL: mock.URL})
+	plug, err := plugin.New(plugin.Config{Protocol: "custom", BaseURL: mock.URL, AllowPrivateNetwork: true})
 	if err != nil {
 		t.Fatalf("plugin.New: %v", err)
 	}

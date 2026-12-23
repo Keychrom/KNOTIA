@@ -161,7 +161,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Followers collection pagination and incremental sync: `/knp/v1/followers/{id}` supports `limit` (1–500), `offset` and stable `next` links; `?since=<RFC3339>` returns `added` / `removed` deltas from a persisted follow change log; KNP client `FetchFollowers` / `FetchFollowerChanges` follow pagination automatically
 - [x] External adapter plugins: `KNOTIA_ADAPTER_PLUGINS` JSON config registers HTTP/JSON plugin adapters for arbitrary custom protocols (capabilities, fetch profile/post, publish/follow/like/react/repost/delete, ownership proof verification), usable in identity linking, capability matrix, publish fan-out and on-demand remote fetch
 - [ ] Persistent retry queue for feeds/other transports (not needed: feed polling retries on next sync)
-- [ ] Plugin adapter sandboxing/isolation beyond HTTP process boundaries
+- [x] Plugin adapter sandboxing/isolation beyond HTTP process boundaries — v0.8.39
 
 ## v0.11 — Admin-managed relays
 
@@ -467,7 +467,16 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.38 — Major update: crosspost hub & remote handover (current)
+## v0.8.39 — Plugin sandboxing, rate limiting, circuit breaker & health observability (current)
+
+- [x] Plugin transport sandbox: pinned IP resolution + private/loopback/link-local/multicast/CGNAT blocking (opt-in `allow_private_network` or `KNOTIA_PLUGIN_ALLOW_PRIVATE=1`), no env proxy, same-host redirects only
+- [x] `allowed_capabilities` allowlist clamping, per-plugin `max_requests_per_minute` token bucket (default 120, max 6000)
+- [x] Circuit breaker: 5 consecutive failures suspend the plugin for 30s; success resets; `POST /api/v1/admin/plugins/{protocol}/reset`
+- [x] Admin API status snapshot per plugin (`healthy|degraded|suspended`, counters, last error/success, suspended_until)
+- [x] Admin console plugin cards: sandbox settings, live status badges/counters, reset button
+- [x] Tests (sandbox, allowlist, rate limit, breaker/reset, admin API, manager), spec (`interoperability/adapter-plugins.md` v0.3), READMEs, `.env.example`, release notes `server/release/releases/0.8.39.json`
+
+## v0.8.38 — Major update: crosspost hub & remote handover
 
 - [x] Standalone crosspost registry API: `GET/POST /api/v1/crossposts`, `DELETE /api/v1/crossposts/{id}`, `POST /api/v1/crossposts/{id}/delete` (Nostr bridge NIP-09)
 - [x] Composer registers standalone Nostr/Concrnt/Matrix crossposts when no native post is created; `server_delete` flag for bridge-signed Nostr

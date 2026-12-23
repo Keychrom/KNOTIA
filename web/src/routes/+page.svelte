@@ -25,6 +25,26 @@
 		authorName?: string;
 		topic?: string;
 	}
+	type ChatIntegrationId = 'linoa' | 'fluxer' | 'zulip';
+	interface ChatTrackedChannel {
+		provider: ChatIntegrationId;
+		channelId: string;
+		channelName: string;
+		context: string;
+		updatedAt: number;
+	}
+	interface ChatUnreadStore {
+		read: Record<string, number>;
+		unread: Record<string, number>;
+		tracked: Partial<Record<ChatIntegrationId, ChatTrackedChannel[]>>;
+		desktopNotify: boolean;
+	}
+	interface FailedChatSend {
+		provider: ChatIntegrationId;
+		channelId: string;
+		content: string;
+		topic?: string;
+	}
 
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
@@ -274,6 +294,8 @@
 		chatServices: [...DEFAULT_CHAT_SERVICES]
 	};
 	const NAV_CONFIG_STORAGE_KEY = 'knotia-nav-config-v1';
+	const CHAT_UNREAD_STORAGE_KEY = 'knotia-chat-unread-v1';
+	const MAX_TRACKED_CHAT_CHANNELS = 3;
 	const MOBILE_NAV_LIMIT = 4;
 	const REGISTRATION_POLICIES: { value: string; label: string; desc: string }[] = [
 		{ value: 'open', label: 'オープン状態', desc: '誰でも登録でき、登録後すぐに利用できます。' },
@@ -631,6 +653,15 @@
 	let zulipStreamName = $state('');
 	let zulipStreamDescription = $state('');
 	let zulipStreamBusy = $state(false);
+	let chatUnreadStore = $state<ChatUnreadStore>({
+		read: {},
+		unread: {},
+		tracked: {},
+		desktopNotify: false
+	});
+	let chatWatchTimer: ReturnType<typeof setInterval> | undefined;
+	let chatWatchBusy = false;
+	let failedChatSend = $state<FailedChatSend | null>(null);
 
 	let dmFilteredConversations = $derived.by(() => {
 		const q = dmSearch.trim().toLowerCase();
@@ -691,6 +722,14 @@
 			[stream.name, stream.topic ?? ''].join(' ').toLowerCase().includes(q)
 		);
 	});
+	let chatProviderUnread = $derived.by(() => {
+		const out: Record<ChatIntegrationId, number> = { linoa: 0, fluxer: 0, zulip: 0 };
+		for (const [key, count] of Object.entries(chatUnreadStore.unread)) {
+			const provider = key.split(':')[0] as ChatIntegrationId;
+			if (provider in out && typeof count === 'number' && count > 0) out[provider] += count;
+		}
+		return out;
+	});
 	let linoaSelectedCommunity = $derived(
 		linoaCommunityDetail?.community?.community_id === linoaSelectedCommunityId
 			? linoaCommunityDetail.community
@@ -729,7 +768,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.52');
+	let currentVersion = $state('0.8.53');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -760,6 +799,13 @@
 	let settingsSection = $state<SettingsSection>('profile');
 	let settingsSub = $state('');
 	let navConfig = $state<NavConfig>(cloneNavConfig());
+	let chatUnreadTotal = $derived.by(() => {
+		let total = 0;
+		if (chatServiceEnabled('linoa')) total += chatProviderUnread.linoa;
+		if (chatServiceEnabled('fluxer')) total += chatProviderUnread.fluxer;
+		if (chatServiceEnabled('zulip')) total += chatProviderUnread.zulip;
+		return total;
+	});
 	let navSettingsTab = $state<'sidebar' | 'mobile' | 'services'>('sidebar');
 	let navAddOpen = $state(false);
 	let navDrag = $state<{ list: 'sidebar' | 'mobile'; id: NavItemId } | null>(null);
@@ -1297,6 +1343,7 @@
 		}
 		applyCompact(localStorage.getItem('knotia-compact') === '1');
 		loadNavConfig();
+		loadChatUnreadStore();
 		const savedFilter = localStorage.getItem('knotia-timeline-filter') ?? '';
 		if (FILTERS.some((f) => f.value === savedFilter)) filterProtocol = savedFilter;
 		const savedAccent = localStorage.getItem('knotia-accent') ?? 'violet';
@@ -1343,6 +1390,7 @@
 		if (clockTimer) clearInterval(clockTimer);
 		stopLinoaPolling();
 		stopZulipPolling();
+		stopChatWatch();
 		window.removeEventListener('message', handleIntegrationMessage);
 	});
 
@@ -1599,7 +1647,7 @@
 
 	function navItemBadge(id: NavItemId): number {
 		if (id === 'notifications') return unreadCount;
-		if (id === 'messages') return dmUnreadCount;
+		if (id === 'messages') return dmUnreadCount + chatUnreadTotal;
 		if (id === 'drafts') return drafts.length;
 		return 0;
 	}
@@ -1690,6 +1738,9 @@
 				);
 		navConfig = { ...navConfig, chatServices: nextIds };
 		saveNavConfig();
+		if (enabled && (id === 'linoa' || id === 'fluxer' || id === 'zulip')) {
+			clearChatUnreadForProvider(id);
+		}
 		navSettingsNotice = enabled
 			? label + ' をサービスレールから非表示にしました。'
 			: label + ' をサービスレールに表示しました。';
@@ -2393,6 +2444,7 @@
 			applyRouteFromLocation();
 			if (isValidConcrntCredential(concrntIdentityKey)) void loadConcrntCommunities();
 			await handleEntryActions();
+			startChatWatch();
 			void maybeOpenOnboarding();
 		} finally {
 			loading = false;
@@ -3315,6 +3367,15 @@
 		chatSource = 'local';
 		stopLinoaPolling();
 		stopZulipPolling();
+		stopChatWatch();
+		failedChatSend = null;
+		chatUnreadStore = {
+			read: {},
+			unread: {},
+			tracked: {},
+			desktopNotify: chatUnreadStore.desktopNotify
+		};
+		saveChatUnreadStore();
 		integrationsInfo = null;
 		fluxerServerUrl = '';
 		fluxerToken = '';
@@ -4071,6 +4132,369 @@
 		stopZulipPolling();
 	}
 
+	// ---- External chat unread, notifications & retry ----
+
+	function chatChannelKey(provider: ChatIntegrationId, channelId: string): string {
+		return provider + ':' + channelId;
+	}
+
+	function chatChannelUnreadCount(provider: ChatIntegrationId, channelId: string): number {
+		return chatUnreadStore.unread[chatChannelKey(provider, channelId)] ?? 0;
+	}
+
+	function chatMessageTime(message: LinoaChatMessage): number {
+		if (!message.createdAt) return 0;
+		const t = Date.parse(message.createdAt);
+		return Number.isFinite(t) ? t : 0;
+	}
+
+	function chatActorIsMine(provider: ChatIntegrationId, actor: string): boolean {
+		const handle = (actor || '').toLowerCase();
+		if (!handle) return false;
+		if (provider === 'zulip') {
+			const mine = (zulipConnection?.external_handle || '').toLowerCase();
+			return !!mine && handle === mine;
+		}
+		if (provider === 'linoa') {
+			const mine = (linoaUser?.handle || linoaConnection?.external_handle || '').toLowerCase();
+			return !!mine && handle === mine;
+		}
+		const mine = (fluxerConnection?.external_handle || '').toLowerCase();
+		return !!mine && handle === mine;
+	}
+
+	function loadChatUnreadStore() {
+		if (typeof localStorage === 'undefined') return;
+		try {
+			const rawValue = localStorage.getItem(CHAT_UNREAD_STORAGE_KEY);
+			if (!rawValue) return;
+			const parsed = JSON.parse(rawValue) as Partial<ChatUnreadStore> | null;
+			if (!parsed || typeof parsed !== 'object') return;
+			const read: Record<string, number> = {};
+			if (parsed.read && typeof parsed.read === 'object') {
+				for (const [key, value] of Object.entries(parsed.read)) {
+					if (typeof value === 'number' && Number.isFinite(value) && value > 0) read[key] = value;
+				}
+			}
+			const unread: Record<string, number> = {};
+			if (parsed.unread && typeof parsed.unread === 'object') {
+				for (const [key, value] of Object.entries(parsed.unread)) {
+					if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+						unread[key] = Math.floor(value);
+					}
+				}
+			}
+			const tracked: Partial<Record<ChatIntegrationId, ChatTrackedChannel[]>> = {};
+			if (parsed.tracked && typeof parsed.tracked === 'object') {
+				for (const provider of ['linoa', 'fluxer', 'zulip'] as const) {
+					const rawList = (parsed.tracked as Record<string, unknown>)[provider];
+					const entries = Array.isArray(rawList) ? rawList : rawList ? [rawList] : [];
+					const valid: ChatTrackedChannel[] = [];
+					for (const rawEntry of entries) {
+						const entry = rawEntry as Partial<ChatTrackedChannel> | undefined;
+						if (!entry || typeof entry.channelId !== 'string' || !entry.channelId) continue;
+						const channelId = entry.channelId;
+						if (valid.some((item) => item.channelId === channelId)) continue;
+						valid.push({
+							provider,
+							channelId,
+							channelName:
+								typeof entry.channelName === 'string' && entry.channelName
+									? entry.channelName
+									: channelId,
+							context: typeof entry.context === 'string' ? entry.context : '',
+							updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : Date.now()
+						});
+						if (valid.length >= MAX_TRACKED_CHAT_CHANNELS) break;
+					}
+					if (valid.length > 0) tracked[provider] = valid;
+				}
+			}
+			chatUnreadStore = {
+				read,
+				unread,
+				tracked,
+				desktopNotify: parsed.desktopNotify === true
+			};
+		} catch {
+			// ignore malformed chat unread state
+		}
+	}
+
+	function saveChatUnreadStore() {
+		if (typeof localStorage === 'undefined') return;
+		try {
+			localStorage.setItem(CHAT_UNREAD_STORAGE_KEY, JSON.stringify(chatUnreadStore));
+		} catch {
+			// ignore storage errors
+		}
+	}
+
+	function trackChatChannel(
+		provider: ChatIntegrationId,
+		channelId: string,
+		channelName: string,
+		context: string
+	) {
+		if (!channelId) return;
+		const entry: ChatTrackedChannel = {
+			provider,
+			channelId,
+			channelName: channelName || channelId,
+			context: context || '',
+			updatedAt: Date.now()
+		};
+		const existing = chatUnreadStore.tracked[provider] ?? [];
+		const updated = [entry, ...existing.filter((item) => item.channelId !== channelId)].slice(
+			0,
+			MAX_TRACKED_CHAT_CHANNELS
+		);
+		chatUnreadStore = {
+			...chatUnreadStore,
+			tracked: { ...chatUnreadStore.tracked, [provider]: updated }
+		};
+		saveChatUnreadStore();
+	}
+
+	function clearChatUnreadForProvider(provider: ChatIntegrationId) {
+		const read = { ...chatUnreadStore.read };
+		const unread = { ...chatUnreadStore.unread };
+		const prefix = provider + ':';
+		for (const key of Object.keys(unread)) {
+			if (key.startsWith(prefix)) delete unread[key];
+		}
+		const tracked = { ...chatUnreadStore.tracked };
+		delete tracked[provider];
+		chatUnreadStore = { ...chatUnreadStore, read, unread, tracked };
+		saveChatUnreadStore();
+	}
+
+	function currentChatChannelVisible(provider: ChatIntegrationId, channelId: string): boolean {
+		if (view !== 'messages' || chatSource !== provider) return false;
+		if (provider === 'zulip') return zulipSelectedStreamId === channelId;
+		return linoaSelectedChannelId === channelId;
+	}
+
+	function chatWindowFocused(): boolean {
+		if (typeof document === 'undefined') return true;
+		if (document.visibilityState !== 'visible') return false;
+		return typeof document.hasFocus !== 'function' || document.hasFocus();
+	}
+
+	function setChatDesktopNotify(enabled: boolean) {
+		if (enabled && typeof Notification !== 'undefined') {
+			if (Notification.permission === 'granted') {
+				chatUnreadStore = { ...chatUnreadStore, desktopNotify: true };
+				saveChatUnreadStore();
+				navSettingsNotice = '';
+				return;
+			}
+			if (Notification.permission === 'denied') {
+				navSettingsNotice =
+					'ブラウザーで通知がブロックされています。ブラウザーの設定から許可してください。';
+				chatUnreadStore = { ...chatUnreadStore, desktopNotify: false };
+				saveChatUnreadStore();
+				return;
+			}
+			void Notification.requestPermission().then((permission) => {
+				const allowed = permission === 'granted';
+				chatUnreadStore = { ...chatUnreadStore, desktopNotify: allowed };
+				saveChatUnreadStore();
+				navSettingsNotice = allowed ? '' : '通知が許可されませんでした。';
+			});
+			return;
+		}
+		if (enabled && typeof Notification === 'undefined') {
+			navSettingsNotice = 'このブラウザーはデスクトップ通知に対応していません。';
+		}
+		chatUnreadStore = { ...chatUnreadStore, desktopNotify: false };
+		saveChatUnreadStore();
+	}
+
+	function notifyChatNewMessages(
+		provider: ChatIntegrationId,
+		channelId: string,
+		message: LinoaChatMessage
+	) {
+		const tracked = (chatUnreadStore.tracked[provider] ?? []).find(
+			(item) => item.channelId === channelId
+		);
+		const providerLabel = provider === 'linoa' ? 'Linoa' : provider === 'fluxer' ? 'Fluxer' : 'Zulip';
+		const channelName = tracked ? tracked.channelName : channelId;
+		const channelLabel = '#' + channelName;
+		const author = message.authorName || message.actor || '新しいメッセージ';
+		const preview = (message.content || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+		notice = `${providerLabel} ${channelLabel} に新着: ${author}${preview ? ': ' + preview : ''}`;
+		if (
+			chatUnreadStore.desktopNotify &&
+			typeof Notification !== 'undefined' &&
+			Notification.permission === 'granted' &&
+			typeof document !== 'undefined' &&
+			document.visibilityState === 'hidden'
+		) {
+			try {
+				const notification = new Notification(`${providerLabel} ${channelLabel}`, {
+					body: `${author}${preview ? ': ' + preview : ''}`,
+					tag: chatChannelKey(provider, channelId),
+					icon: '/logo.png'
+				});
+				notification.onclick = () => {
+					window.focus();
+					notification.close();
+				};
+			} catch {
+				// ignore Notification errors
+			}
+		}
+	}
+
+	function applyChatMessagesState(
+		provider: ChatIntegrationId,
+		channelId: string,
+		messages: LinoaChatMessage[],
+		options: { notify?: boolean } = {}
+	) {
+		if (!channelId) return;
+		const key = chatChannelKey(provider, channelId);
+		const prevRead = chatUnreadStore.read[key] ?? 0;
+		const prevUnread = chatUnreadStore.unread[key] ?? 0;
+		let latest = 0;
+		for (const message of messages) {
+			const t = chatMessageTime(message);
+			if (t > latest) latest = t;
+		}
+		const now = Date.now();
+		const viewed = currentChatChannelVisible(provider, channelId) && chatWindowFocused();
+		let nextRead = prevRead;
+		let nextUnread = prevUnread;
+		let newestOther: LinoaChatMessage | null = null;
+		if (prevRead === 0) {
+			nextRead = latest || now;
+			nextUnread = 0;
+		} else if (viewed) {
+			nextRead = Math.max(prevRead, latest || now);
+			nextUnread = 0;
+		} else {
+			let count = 0;
+			for (const message of messages) {
+				if (chatActorIsMine(provider, message.actor)) continue;
+				if (chatMessageTime(message) > prevRead) {
+					count += 1;
+					if (!newestOther || chatMessageTime(message) >= chatMessageTime(newestOther)) {
+						newestOther = message;
+					}
+				}
+			}
+			nextUnread = count;
+		}
+		const read = { ...chatUnreadStore.read };
+		const unread = { ...chatUnreadStore.unread };
+		let changed = false;
+		if (nextRead !== prevRead) {
+			read[key] = nextRead;
+			changed = true;
+		}
+		if (nextUnread !== prevUnread) {
+			if (nextUnread > 0) unread[key] = nextUnread;
+			else delete unread[key];
+			changed = true;
+		}
+		if (changed) {
+			chatUnreadStore = { ...chatUnreadStore, read, unread };
+			saveChatUnreadStore();
+		}
+		if (options.notify && nextUnread > prevUnread && newestOther) {
+			notifyChatNewMessages(provider, channelId, newestOther);
+		}
+	}
+
+	async function pollTrackedChats() {
+		if (chatWatchBusy || !me || typeof document === 'undefined') return;
+		chatWatchBusy = true;
+		try {
+			for (const provider of ['linoa', 'fluxer', 'zulip'] as const) {
+				const trackedList = chatUnreadStore.tracked[provider] ?? [];
+				if (trackedList.length === 0) continue;
+				if (!chatServiceEnabled(provider)) continue;
+				if (provider === 'linoa' && !linoaConnection) continue;
+				if (provider === 'fluxer' && !fluxerConnection) continue;
+				if (provider === 'zulip' && !zulipConnection) continue;
+				for (const tracked of trackedList) {
+					if (currentChatChannelVisible(provider, tracked.channelId) && chatWindowFocused()) continue;
+					try {
+						const res = await api.integrationMessages(provider, tracked.channelId, { limit: 20 });
+						const messages = parseLinoaMessages(res.events ?? []);
+						applyChatMessagesState(provider, tracked.channelId, messages, { notify: true });
+					} catch (e) {
+						if (e instanceof ApiError && (e.status === 409 || e.status === 401)) {
+							void loadIntegrations();
+						}
+					}
+				}
+			}
+		} finally {
+			chatWatchBusy = false;
+		}
+	}
+
+	function handleChatFocus() {
+		if (view !== 'messages' || !chatWindowFocused()) return;
+		if ((chatSource === 'linoa' || chatSource === 'fluxer') && linoaSelectedChannelId) {
+			applyChatMessagesState(chatSource, linoaSelectedChannelId, linoaChannelMessages);
+		} else if (chatSource === 'zulip' && zulipSelectedStreamId) {
+			applyChatMessagesState('zulip', zulipSelectedStreamId, zulipMessages);
+		}
+	}
+
+	function startChatWatch() {
+		stopChatWatch();
+		if (typeof window === 'undefined') return;
+		chatWatchTimer = setInterval(() => {
+			void pollTrackedChats();
+		}, 20000);
+		window.addEventListener('focus', handleChatFocus);
+		document.addEventListener('visibilitychange', handleChatFocus);
+		void pollTrackedChats();
+	}
+
+	function stopChatWatch() {
+		if (chatWatchTimer) {
+			clearInterval(chatWatchTimer);
+			chatWatchTimer = undefined;
+		}
+		if (typeof window !== 'undefined') {
+			window.removeEventListener('focus', handleChatFocus);
+		}
+		if (typeof document !== 'undefined') {
+			document.removeEventListener('visibilitychange', handleChatFocus);
+		}
+	}
+
+	function chatSendErrorText(e: unknown): string {
+		const text = describeError(e);
+		if (e instanceof ApiError && e.status === 409) {
+			void loadIntegrations();
+			return text + ' — 設定 → 連携・Identity → チャット連携 から再接続してください。';
+		}
+		return text;
+	}
+
+	async function retryFailedChatSend() {
+		if (!failedChatSend) return;
+		const pending = failedChatSend;
+		if (pending.provider === 'zulip') {
+			if (!zulipSelectedStreamId || zulipSelectedStreamId !== pending.channelId || zulipSending) return;
+			zulipMessageText = pending.content;
+			if (pending.topic) zulipComposeTopic = pending.topic;
+			await sendZulipMessage();
+			return;
+		}
+		if ((chatSource !== 'linoa' && chatSource !== 'fluxer') || pending.provider !== chatSource) return;
+		if (linoaSelectedChannelId !== pending.channelId || linoaSending) return;
+		linoaMessageText = pending.content;
+		await sendLinoaMessage();
+	}
+
 	function selectChatSource(source: 'local' | 'linoa' | 'fluxer' | 'zulip') {
 		if (!navConfig.chatServices.includes(source)) {
 			source = navConfig.chatServices[0] ?? 'local';
@@ -4248,12 +4672,15 @@
 
 	async function loadLinoaMessages(scroll = false) {
 		if (!activeExternalConnected || !linoaSelectedChannelId) return;
+		const provider = activeExternalProvider;
+		const channelId = linoaSelectedChannelId;
 		linoaMessagesLoading = true;
 		try {
-			const res = await api.integrationMessages(activeExternalProvider, linoaSelectedChannelId, {
+			const res = await api.integrationMessages(provider, channelId, {
 				limit: 100
 			});
 			linoaChannelMessages = parseLinoaMessages(res.events ?? []);
+			applyChatMessagesState(provider, channelId, linoaChannelMessages, { notify: true });
 			linoaWorkspaceError = '';
 			if (scroll) {
 				await tick();
@@ -4275,7 +4702,14 @@
 	}
 
 	async function openLinoaChannel(channel: LinoaChannel) {
+		if (linoaSelectedChannelId !== channel.channel_id) failedChatSend = null;
 		linoaSelectedChannelId = channel.channel_id;
+		trackChatChannel(
+			activeExternalProvider,
+			channel.channel_id,
+			channel.name || channel.channel_id,
+			linoaSelectedCommunity?.name || activeExternalLabel
+		);
 		linoaChannelMessages = [];
 		linoaWorkspaceError = '';
 		linoaWorkspaceNotice = '';
@@ -4284,16 +4718,26 @@
 
 	async function sendLinoaMessage() {
 		if (!linoaSelectedChannelId || linoaSending) return;
+		const provider = activeExternalProvider;
+		const channelId = linoaSelectedChannelId;
 		const content = linoaMessageText.trim();
 		if (!content) return;
 		linoaSending = true;
 		linoaWorkspaceError = '';
 		try {
-			await api.integrationSendMessage(activeExternalProvider, linoaSelectedChannelId, content);
+			await api.integrationSendMessage(provider, channelId, content);
 			linoaMessageText = '';
+			if (
+				failedChatSend &&
+				failedChatSend.provider === provider &&
+				failedChatSend.channelId === channelId
+			) {
+				failedChatSend = null;
+			}
 			await loadLinoaMessages(true);
 		} catch (e) {
-			linoaWorkspaceError = describeError(e);
+			linoaWorkspaceError = chatSendErrorText(e);
+			failedChatSend = { provider, channelId, content };
 		} finally {
 			linoaSending = false;
 		}
@@ -4818,7 +5262,9 @@
 	}
 
 	async function selectZulipStream(stream: LinoaChannel) {
+		if (zulipSelectedStreamId !== stream.channel_id) failedChatSend = null;
 		zulipSelectedStreamId = stream.channel_id;
+		trackChatChannel('zulip', stream.channel_id, stream.name || stream.channel_id, 'Zulip');
 		zulipSelectedTopic = '';
 		zulipComposeTopic = 'general';
 		zulipTopics = [];
@@ -4839,13 +5285,15 @@
 
 	async function loadZulipMessages(scroll = false) {
 		if (!zulipConnected || !zulipSelectedStreamId) return;
+		const streamId = zulipSelectedStreamId;
 		zulipMessagesLoading = true;
 		try {
-			const res = await api.integrationMessages('zulip', zulipSelectedStreamId, {
+			const res = await api.integrationMessages('zulip', streamId, {
 				limit: 100,
 				topic: zulipSelectedTopic || undefined
 			});
 			zulipMessages = parseLinoaMessages(res.events ?? []);
+			applyChatMessagesState('zulip', streamId, zulipMessages, { notify: true });
 			zulipWorkspaceError = '';
 			if (scroll) {
 				await tick();
@@ -4872,21 +5320,30 @@
 
 	async function sendZulipMessage() {
 		if (!zulipSelectedStreamId || zulipSending) return;
+		const channelId = zulipSelectedStreamId;
 		const content = zulipMessageText.trim();
 		if (!content) return;
 		const topic = zulipComposeTopic.trim() || 'general';
 		zulipSending = true;
 		zulipWorkspaceError = '';
 		try {
-			await api.integrationSendMessage('zulip', zulipSelectedStreamId, content, topic);
+			await api.integrationSendMessage('zulip', channelId, content, topic);
 			zulipMessageText = '';
+			if (
+				failedChatSend &&
+				failedChatSend.provider === 'zulip' &&
+				failedChatSend.channelId === channelId
+			) {
+				failedChatSend = null;
+			}
 			if (zulipSelectedTopic && zulipSelectedTopic !== topic) zulipSelectedTopic = topic;
 			await loadZulipMessages(true);
 			if (!zulipTopics.some((item) => item.name === topic)) {
-				void loadZulipTopics(zulipSelectedStreamId);
+				void loadZulipTopics(channelId);
 			}
 		} catch (e) {
-			zulipWorkspaceError = describeError(e);
+			zulipWorkspaceError = chatSendErrorText(e);
+			failedChatSend = { provider: 'zulip', channelId, content, topic };
 		} finally {
 			zulipSending = false;
 		}
@@ -10047,7 +10504,7 @@
 							title="Linoa"
 							aria-label="Linoa">
 							<span class="dm-rail-glyph linoa">L</span>
-							{#if linoaConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
+							{#if chatProviderUnread.linoa > 0}<span class="dm-rail-badge">{chatProviderUnread.linoa > 99 ? '99+' : chatProviderUnread.linoa}</span>{:else if linoaConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
 						</button>
 						{/if}
 						{#if chatServiceEnabled('fluxer')}
@@ -10057,7 +10514,7 @@
 							title="Fluxer"
 							aria-label="Fluxer">
 							<span class="dm-rail-glyph fluxer">F</span>
-							{#if fluxerConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
+							{#if chatProviderUnread.fluxer > 0}<span class="dm-rail-badge">{chatProviderUnread.fluxer > 99 ? '99+' : chatProviderUnread.fluxer}</span>{:else if fluxerConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
 						</button>
 						{/if}
 						{#if chatServiceEnabled('zulip')}
@@ -10067,7 +10524,7 @@
 							title="Zulip"
 							aria-label="Zulip">
 							<span class="dm-rail-glyph zulip">Z</span>
-							{#if zulipConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
+							{#if chatProviderUnread.zulip > 0}<span class="dm-rail-badge">{chatProviderUnread.zulip > 99 ? '99+' : chatProviderUnread.zulip}</span>{:else if zulipConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
 						</button>
 						{/if}
 						<div class="dm-rail-spacer"></div>
@@ -10322,6 +10779,9 @@
 															<span class="linoa-channel-hash">#</span>
 															<span>{channel.name}</span>
 															{#if channel.visibility === 'restricted'}<Icon name="lock" size={12} />{/if}
+															{#if chatChannelUnreadCount(activeExternalProvider, channel.channel_id) > 0}
+																<span class="linoa-channel-unread">{chatChannelUnreadCount(activeExternalProvider, channel.channel_id) > 99 ? '99+' : chatChannelUnreadCount(activeExternalProvider, channel.channel_id)}</span>
+															{/if}
 														</button>
 													{/each}
 													<button class="linoa-channel-row add" onclick={openLinoaCreateChannel}><Icon name="plus" size={14} /><span>チャンネルを追加</span></button>
@@ -10373,7 +10833,14 @@
 										<Icon name="refresh" size={16} />
 									</button>
 								</header>
-								{#if linoaWorkspaceError}<div class="banner error dm-main-banner">{linoaWorkspaceError}</div>{/if}
+								{#if linoaWorkspaceError}
+								<div class="banner error dm-main-banner">
+									<span>{linoaWorkspaceError}</span>
+									{#if failedChatSend && failedChatSend.provider === chatSource && failedChatSend.channelId === linoaSelectedChannelId && linoaSelectedChannelId}
+										<button class="link-btn" style="margin-left: 8px" onclick={() => void retryFailedChatSend()} disabled={linoaSending || zulipSending}>再送</button>
+									{/if}
+								</div>
+							{/if}
 								{#if linoaWorkspaceNotice}<div class="banner info dm-main-banner">{linoaWorkspaceNotice}</div>{/if}
 								<div class="dm-messages" bind:this={linoaMessagesEl}>
 									{#if linoaMessagesLoading && linoaChannelMessages.length === 0}
@@ -10436,7 +10903,14 @@
 										</button>
 									</header>
 									{#if linoaCommunityLoading}<p class="empty">読み込み中…</p>{/if}
-									{#if linoaWorkspaceError}<div class="banner error dm-main-banner">{linoaWorkspaceError}</div>{/if}
+									{#if linoaWorkspaceError}
+								<div class="banner error dm-main-banner">
+									<span>{linoaWorkspaceError}</span>
+									{#if failedChatSend && failedChatSend.provider === chatSource && failedChatSend.channelId === linoaSelectedChannelId && linoaSelectedChannelId}
+										<button class="link-btn" style="margin-left: 8px" onclick={() => void retryFailedChatSend()} disabled={linoaSending || zulipSending}>再送</button>
+									{/if}
+								</div>
+							{/if}
 									{#if linoaWorkspaceNotice}<div class="banner info dm-main-banner">{linoaWorkspaceNotice}</div>{/if}
 									<div class="linoa-manage-body">
 										<div class="settings-card">
@@ -10548,7 +11022,14 @@
 									</div>
 								</div>
 							{:else}
-								{#if linoaWorkspaceError}<div class="banner error dm-main-banner">{linoaWorkspaceError}</div>{/if}
+								{#if linoaWorkspaceError}
+								<div class="banner error dm-main-banner">
+									<span>{linoaWorkspaceError}</span>
+									{#if failedChatSend && failedChatSend.provider === chatSource && failedChatSend.channelId === linoaSelectedChannelId && linoaSelectedChannelId}
+										<button class="link-btn" style="margin-left: 8px" onclick={() => void retryFailedChatSend()} disabled={linoaSending || zulipSending}>再送</button>
+									{/if}
+								</div>
+							{/if}
 								{#if linoaWorkspaceNotice}<div class="banner info dm-main-banner">{linoaWorkspaceNotice}</div>{/if}
 								<div class="dm-empty-main">
 									<div class="dm-empty-icon"><span class="dm-rail-glyph {chatSource} large">{activeExternalProvider === 'fluxer' ? 'F' : 'L'}</span></div>
@@ -10614,6 +11095,9 @@
 												</div>
 												<div class="dm-conv-preview"><span class="muted small">{stream.topic || '説明なし'}</span></div>
 											</div>
+											{#if chatChannelUnreadCount('zulip', stream.channel_id) > 0}
+												<span class="dm-unread-badge">{chatChannelUnreadCount('zulip', stream.channel_id) > 99 ? '99+' : chatChannelUnreadCount('zulip', stream.channel_id)}</span>
+											{/if}
 										</button>
 									{/each}
 								</div>
@@ -10654,7 +11138,14 @@
 										<button class="chip mini {zulipSelectedTopic === topic.name ? 'active' : ''}" onclick={() => zulipFilterTopic(topic.name)} title={topic.name}>{topic.name}</button>
 									{/each}
 								</div>
-								{#if zulipWorkspaceError}<div class="banner error dm-main-banner">{zulipWorkspaceError}</div>{/if}
+								{#if zulipWorkspaceError}
+								<div class="banner error dm-main-banner">
+									<span>{zulipWorkspaceError}</span>
+									{#if failedChatSend && failedChatSend.provider === 'zulip' && failedChatSend.channelId === zulipSelectedStreamId && zulipSelectedStreamId}
+										<button class="link-btn" style="margin-left: 8px" onclick={() => void retryFailedChatSend()} disabled={zulipSending || linoaSending}>再送</button>
+									{/if}
+								</div>
+							{/if}
 								{#if zulipWorkspaceNotice}<div class="banner info dm-main-banner">{zulipWorkspaceNotice}</div>{/if}
 								<div class="dm-messages" bind:this={zulipMessagesEl}>
 									{#if zulipMessagesLoading && zulipMessages.length === 0}
@@ -10705,7 +11196,14 @@
 									<p class="muted tiny">Zulip の #{zulipSelectedStream.name} チャンネル（トピック: {zulipComposeTopic.trim() || 'general'}）へ送信します（KNOTIA には保存されません）。</p>
 								</div>
 							{:else}
-								{#if zulipWorkspaceError}<div class="banner error dm-main-banner">{zulipWorkspaceError}</div>{/if}
+								{#if zulipWorkspaceError}
+								<div class="banner error dm-main-banner">
+									<span>{zulipWorkspaceError}</span>
+									{#if failedChatSend && failedChatSend.provider === 'zulip' && failedChatSend.channelId === zulipSelectedStreamId && zulipSelectedStreamId}
+										<button class="link-btn" style="margin-left: 8px" onclick={() => void retryFailedChatSend()} disabled={zulipSending || linoaSending}>再送</button>
+									{/if}
+								</div>
+							{/if}
 								{#if zulipWorkspaceNotice}<div class="banner info dm-main-banner">{zulipWorkspaceNotice}</div>{/if}
 								<div class="dm-empty-main">
 									<div class="dm-empty-icon"><span class="dm-rail-glyph zulip large">Z</span></div>
@@ -12632,6 +13130,16 @@
 									</div>
 									<p class="muted small chat-service-count">
 										{navConfig.chatServices.length} / {CHAT_SERVICES.length} 件のサービスを表示中
+									</p>
+									<label class="check-label" style="margin-top: 12px">
+										<input
+											type="checkbox"
+											checked={chatUnreadStore.desktopNotify}
+											onchange={(e) => setChatDesktopNotify((e.currentTarget as HTMLInputElement).checked)} />
+										外部チャットの新着をデスクトップ通知で知らせる
+									</label>
+									<p class="muted small">
+											ページを開いている間、最近開いたチャンネル（各サービス最大3件）を定期的に確認し、新着があれば未読バッジと通知で知らせます（ページを閉じている間は通知しません）。
 									</p>
 								{:else}
 								<p class="muted small nav-settings-hint">

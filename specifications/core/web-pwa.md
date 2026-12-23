@@ -263,3 +263,22 @@ For viewports `<= 760px`:
   remaining service; 「初期設定に戻す」 restores all services.
 - Opening Linoa/Fluxer/Zulip from Settings → チャット連携 (or completing the
   Linoa OAuth flow) re-enables the target service if it was hidden.
+
+## 13. External chat unread badges, notifications & retry (v0.8.53)
+
+- The browser tracks recently opened channels per provider (up to 3 each in
+  `knotia-chat-unread-v1`) and polls their latest messages every 20 seconds
+  while the page is open. Other users' messages newer than the stored last-read
+  timestamp count as unread.
+- Unread badges appear on the Linoa/Fluxer/Zulip service rail buttons, on
+  channel/stream rows, and on the Messages navigation badge (summed with local
+  DM unread). Opening a focused channel marks it read; returning focus clears
+  unread for the visible channel.
+- New unread messages produce an in-app notice; enabling
+  「外部チャットの新着をデスクトップ通知で知らせる」 in Settings → 表示設定 →
+  ナビゲーション → チャットサービス requests Notification permission and shows
+  a browser notification while the page is hidden. Clicking it focuses the
+  window.
+- Failed sends keep the unsent content (and Zulip topic) and show a 「再送」
+  button in the error banner; switching channels clears the pending retry.
+  409 reconnect errors refresh connection state and point to chat settings.

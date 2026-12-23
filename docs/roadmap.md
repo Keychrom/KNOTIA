@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.52 — AT Protocol image uploads & quote embeds (current)
+## v0.8.53 — External chat unread badges, notifications & send retry (current)
+
+- [x] Client-side unread tracking for Linoa/Fluxer/Zulip: track up to 3 recently opened channels per provider in localStorage `knotia-chat-unread-v1`, poll every 20s while open, count other users' messages after last-read timestamp
+- [x] Rail badges per provider, channel/stream row badges, Messages nav badge summed with local DM unread; focused visible channel marks read, returning focus clears active channel
+- [x] In-app new-message notice + optional desktop Notification setting (Settings → 表示設定 → ナビゲーション → チャットサービス, permission flow, hidden-page only, click focuses window)
+- [x] Failed send retry: keep Linoa/Fluxer content and Zulip content+topic, 「再送」 button in error banners, clear on success/channel switch; 409 errors reload connection status and show reconnect guidance
+- [x] Specs `core/integrations.md`, `core/settings.md`, `core/web-pwa.md` §13, READMEs, roadmap, release notes `0.8.53.json`; Svelte check/build + Go tests
+
+## v0.8.52 — AT Protocol image uploads & quote embeds
 
 - [x] Image attachments on AT Protocol posts: up to 4 JPEG/PNG/WebP/GIF images from KNOTIA `/media/` (2 MB each), loaded through configured media storage (local or S3), uploaded with `com.atproto.repo.uploadBlob` (raw body + content type) and embedded as `app.bsky.embed.images` with ALT text + aspectRatio
 - [x] Quote embeds: `app.bsky.embed.record` for AT Protocol posts; `app.bsky.embed.recordWithMedia` when images + quote are combined; native KNOTIA quote targets publish text/images without an AT Protocol quote embed

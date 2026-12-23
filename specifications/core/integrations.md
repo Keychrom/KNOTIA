@@ -37,7 +37,17 @@ normal shell:
   「新しいチャット（プレビュー）」.
 
 Local DM behavior (direct/group conversations, unread counts, read markers,
-attachments, delete, notifications) is unchanged. On narrow screens the rail
+attachments, delete, notifications) is unchanged. External chat unread tracking
+(v0.8.53) is client-side: the browser remembers the most recent opened channels
+per provider (up to 3 each), polls them while the page is open, and stores
+per-channel last-read timestamps and unread counts in localStorage
+`knotia-chat-unread-v1`. Unread counts appear on the service rail, channel
+lists and the Messages navigation badge (summed with local DM unread), and new
+messages trigger an in-app notice plus optional browser Notification when the
+page is hidden. Disabling a service in the rail clears its tracked channels and
+unread state. Send failures keep the unsent message and topic (Zulip) for a
+「再送」 retry in the error banner; 409 reconnect errors reload connection
+status and point users to chat integration settings. On narrow screens the rail
 remains visible and list/main panels swap based on whether a conversation,
 community or stream is open (`local-active`, `linoa-active`, `zulip-active`).
 

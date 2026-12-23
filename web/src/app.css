@@ -6386,3 +6386,18 @@ body {
 .atproto-login-box .integration-help .token-form {
 	margin-top: 8px;
 }
+
+/* ---------- v0.8.53: external chat unread badges ---------- */
+
+.linoa-channel-unread {
+	margin-left: auto;
+	min-width: 18px;
+	padding: 1px 5px;
+	border-radius: 999px;
+	background: var(--accent);
+	color: #fff;
+	font-size: 10px;
+	font-weight: 700;
+	text-align: center;
+	flex: none;
+}

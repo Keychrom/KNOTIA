@@ -141,3 +141,10 @@ and expired tokens are refreshed automatically on startup. App-password
 sessions are never persisted. Disabling the setting deletes stored OAuth
 session records (active memory sessions continue until logout/restart);
 enabling saves active OAuth sessions immediately.
+
+Settings → 表示設定 → ナビゲーション → チャットサービス (v0.8.53) also provides
+「外部チャットの新着をデスクトップ通知で知らせる」. When enabled (after
+browser Notification permission is granted), new messages in tracked channels
+while the page is hidden show a desktop notification and an in-app notice.
+Unread state, tracked channels and this preference are stored per browser in
+localStorage `knotia-chat-unread-v1`.

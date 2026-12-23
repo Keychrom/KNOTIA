@@ -22,64 +22,65 @@ var (
 
 // Memory is a thread-safe in-memory store.
 type Memory struct {
-	mu                   sync.RWMutex
-	accounts             map[string]*model.Account
-	identities           map[string]*model.LinkedIdentity
-	identityOrder        []string
-	posts                map[string]*model.Post
-	postOrder            []string
-	postRevisions        map[string][]*model.PostRevision // key: post ID, oldest first
-	reactions            map[string]*model.Reaction
-	reactionOrder        []string
-	follows              map[string]*model.Follow
-	followOrder          []string
-	followChanges        []model.FollowChange
-	notifications        map[string]*model.Notification
-	notifOrder           []string
-	deliveries           []model.Delivery
-	reports              map[string]*model.Report
-	reportOrder          []string
-	audit                []model.AuditEntry
-	passkeys             map[string][]*model.Passkey // accountID -> passkeys
-	media                map[string]*model.Media
-	feeds                map[string]*model.Feed
-	feedOrder            []string
-	pollBallots          map[string]*model.PollBallot    // key: postID + "|" + accountID
-	retryJobs            map[string]*model.DeliveryRetry // key: delivery ID
-	relays               map[string]*model.Relay
-	relayOrder           []string
-	timelineViews        map[string]*model.TimelineView
-	timelineViewOrder    []string
-	mutes                map[string]*model.Mute
-	muteOrder            []string
-	blocks               map[string]*model.Block
-	blockOrder           []string
-	bookmarks            map[string]*model.Bookmark
-	bookmarkOrder        []string
-	conversations        map[string]*model.Conversation
-	conversationOrder    []string
-	dmMessages           map[string][]*model.DirectMessage // key: conversation ID, oldest first
-	dmReads              map[string]*model.DMReadState     // key: conversationID|accountID
-	drafts               map[string]*model.Draft
-	draftOrder           []string
-	websubSubs           map[string]*model.WebSubSubscription // key: feed ID
-	websubOrder          []string
-	lists                map[string]*model.UserList
-	listOrder            []string
-	listMembers          map[string][]*model.ListMember // key: list ID
-	savedSearches        map[string]*model.SavedSearch
-	savedSearchOrder     []string
-	feedback             map[string]*model.Feedback
-	feedbackOrder        []string
-	announcements        map[string]*model.Announcement
-	announcementOrder    []string
-	pendingRegistrations map[string]*model.PendingRegistration
-	pendingOrder         []string
-	inviteCodes          map[string]*model.InviteCode
-	inviteOrder          []string
-	externalIntegrations map[string]*model.ExternalIntegration
+	mu                       sync.RWMutex
+	accounts                 map[string]*model.Account
+	identities               map[string]*model.LinkedIdentity
+	identityOrder            []string
+	posts                    map[string]*model.Post
+	postOrder                []string
+	postRevisions            map[string][]*model.PostRevision // key: post ID, oldest first
+	reactions                map[string]*model.Reaction
+	reactionOrder            []string
+	follows                  map[string]*model.Follow
+	followOrder              []string
+	followChanges            []model.FollowChange
+	notifications            map[string]*model.Notification
+	notifOrder               []string
+	deliveries               []model.Delivery
+	reports                  map[string]*model.Report
+	reportOrder              []string
+	audit                    []model.AuditEntry
+	passkeys                 map[string][]*model.Passkey // accountID -> passkeys
+	media                    map[string]*model.Media
+	feeds                    map[string]*model.Feed
+	feedOrder                []string
+	pollBallots              map[string]*model.PollBallot    // key: postID + "|" + accountID
+	retryJobs                map[string]*model.DeliveryRetry // key: delivery ID
+	relays                   map[string]*model.Relay
+	relayOrder               []string
+	timelineViews            map[string]*model.TimelineView
+	timelineViewOrder        []string
+	mutes                    map[string]*model.Mute
+	muteOrder                []string
+	blocks                   map[string]*model.Block
+	blockOrder               []string
+	bookmarks                map[string]*model.Bookmark
+	bookmarkOrder            []string
+	conversations            map[string]*model.Conversation
+	conversationOrder        []string
+	dmMessages               map[string][]*model.DirectMessage // key: conversation ID, oldest first
+	dmReads                  map[string]*model.DMReadState     // key: conversationID|accountID
+	drafts                   map[string]*model.Draft
+	draftOrder               []string
+	websubSubs               map[string]*model.WebSubSubscription // key: feed ID
+	websubOrder              []string
+	lists                    map[string]*model.UserList
+	listOrder                []string
+	listMembers              map[string][]*model.ListMember // key: list ID
+	savedSearches            map[string]*model.SavedSearch
+	savedSearchOrder         []string
+	feedback                 map[string]*model.Feedback
+	feedbackOrder            []string
+	announcements            map[string]*model.Announcement
+	announcementOrder        []string
+	pendingRegistrations     map[string]*model.PendingRegistration
+	pendingOrder             []string
+	inviteCodes              map[string]*model.InviteCode
+	inviteOrder              []string
+	externalIntegrations     map[string]*model.ExternalIntegration
 	externalIntegrationOrder []string
-	integrationByProvider map[string]string // accountID|provider -> integration ID
+	integrationByProvider    map[string]string                // accountID|provider -> integration ID
+	atprotoSessions          map[string]*model.ATProtoSession // accountID -> persisted OAuth session
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -95,45 +96,46 @@ type Memory struct {
 // NewMemory creates an empty in-memory store.
 func NewMemory() *Memory {
 	return &Memory{
-		accounts:             make(map[string]*model.Account),
-		identities:           make(map[string]*model.LinkedIdentity),
-		posts:                make(map[string]*model.Post),
-		postRevisions:        make(map[string][]*model.PostRevision),
-		reactions:            make(map[string]*model.Reaction),
-		follows:              make(map[string]*model.Follow),
-		notifications:        make(map[string]*model.Notification),
-		passwords:            make(map[string]string),
-		sessions:             make(map[string]*model.Session),
-		tokens:               make(map[string]*model.APIToken),
-		actorKeys:            make(map[string]model.ActorKey),
-		reports:              make(map[string]*model.Report),
-		passkeys:             make(map[string][]*model.Passkey),
-		media:                make(map[string]*model.Media),
-		feeds:                make(map[string]*model.Feed),
-		pollBallots:          make(map[string]*model.PollBallot),
-		retryJobs:            make(map[string]*model.DeliveryRetry),
-		relays:               make(map[string]*model.Relay),
-		timelineViews:        make(map[string]*model.TimelineView),
-		mutes:                make(map[string]*model.Mute),
-		blocks:               make(map[string]*model.Block),
-		bookmarks:            make(map[string]*model.Bookmark),
-		conversations:        make(map[string]*model.Conversation),
-		dmMessages:           make(map[string][]*model.DirectMessage),
-		dmReads:              make(map[string]*model.DMReadState),
-		drafts:               make(map[string]*model.Draft),
-		websubSubs:           make(map[string]*model.WebSubSubscription),
-		lists:                make(map[string]*model.UserList),
-		listMembers:          make(map[string][]*model.ListMember),
-		savedSearches:        make(map[string]*model.SavedSearch),
-		feedback:             make(map[string]*model.Feedback),
-		announcements:        make(map[string]*model.Announcement),
-		pendingRegistrations: make(map[string]*model.PendingRegistration),
-		inviteCodes:          make(map[string]*model.InviteCode),
-		externalIntegrations: make(map[string]*model.ExternalIntegration),
+		accounts:              make(map[string]*model.Account),
+		identities:            make(map[string]*model.LinkedIdentity),
+		posts:                 make(map[string]*model.Post),
+		postRevisions:         make(map[string][]*model.PostRevision),
+		reactions:             make(map[string]*model.Reaction),
+		follows:               make(map[string]*model.Follow),
+		notifications:         make(map[string]*model.Notification),
+		passwords:             make(map[string]string),
+		sessions:              make(map[string]*model.Session),
+		tokens:                make(map[string]*model.APIToken),
+		actorKeys:             make(map[string]model.ActorKey),
+		reports:               make(map[string]*model.Report),
+		passkeys:              make(map[string][]*model.Passkey),
+		media:                 make(map[string]*model.Media),
+		feeds:                 make(map[string]*model.Feed),
+		pollBallots:           make(map[string]*model.PollBallot),
+		retryJobs:             make(map[string]*model.DeliveryRetry),
+		relays:                make(map[string]*model.Relay),
+		timelineViews:         make(map[string]*model.TimelineView),
+		mutes:                 make(map[string]*model.Mute),
+		blocks:                make(map[string]*model.Block),
+		bookmarks:             make(map[string]*model.Bookmark),
+		conversations:         make(map[string]*model.Conversation),
+		dmMessages:            make(map[string][]*model.DirectMessage),
+		dmReads:               make(map[string]*model.DMReadState),
+		drafts:                make(map[string]*model.Draft),
+		websubSubs:            make(map[string]*model.WebSubSubscription),
+		lists:                 make(map[string]*model.UserList),
+		listMembers:           make(map[string][]*model.ListMember),
+		savedSearches:         make(map[string]*model.SavedSearch),
+		feedback:              make(map[string]*model.Feedback),
+		announcements:         make(map[string]*model.Announcement),
+		pendingRegistrations:  make(map[string]*model.PendingRegistration),
+		inviteCodes:           make(map[string]*model.InviteCode),
+		externalIntegrations:  make(map[string]*model.ExternalIntegration),
 		integrationByProvider: make(map[string]string),
-		federationMode:       FederationModeOpen,
-		blockedInstances:     make(map[string]bool),
-		allowedInstances:     make(map[string]bool),
+		atprotoSessions:       make(map[string]*model.ATProtoSession),
+		federationMode:        FederationModeOpen,
+		blockedInstances:      make(map[string]bool),
+		allowedInstances:      make(map[string]bool),
 	}
 }
 

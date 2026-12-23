@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.50 — Bluesky / AT Protocol OAuth login (current)
+## v0.8.51 — AT Protocol session persistence & startup restore (current)
+
+- [x] Persist OAuth sessions in `model.ATProtoSession` / snapshot `atproto_sessions` (DID, handle, PDS, tokens, expiry, token endpoint, client ID, base64url DPoP private key)
+- [x] Adapter `SessionPersistence` bridge (`SetSessionPersistence`, `SetPersistSessions`, `RestoreSessions`, `SessionPersisted`, `PersistSessionsEnabled`): restore on startup, proactive refresh when expired/near expiry, drop revoked token records, persist rotated tokens
+- [x] Admin setting `atproto_persist_sessions` / `KNOTIA_ATPROTO_PERSIST_SESSIONS` (default on, runtime): disabling deletes stored OAuth records while keeping live memory sessions; enabling saves active OAuth sessions; app-password sessions never persisted and password login removes stored OAuth record
+- [x] Status API exposes `persisted` / `persist_enabled`; settings UI shows 「再起動後もログインを維持」 / 「サーバーメモリ内（再起動で再ログイン）」; logout deletes persisted data
+- [x] Tests for snapshot round-trip/restore, restored DPoP publish, expired-token startup refresh, revoked refresh drop, disable/enable persistence, logout cleanup and password-session non-persistence; spec `interoperability/atproto.md` v0.7, settings/rest-api/README/roadmap, release notes `0.8.51.json`
+
+## v0.8.50 — Bluesky / AT Protocol OAuth login
 
 - [x] AT Protocol OAuth public client: client metadata endpoint (`GET /api/v1/atproto/oauth/client-metadata.json`), PAR + PKCE S256 + DPoP ES256 with nonce retry, authorization URL (`POST /api/v1/atproto/oauth/start`), callback with code exchange / issuer / sub / scope verification (`GET /api/v1/atproto/oauth/callback`)
 - [x] DPoP-bound PDS sessions: `Authorization: DPoP`, nonce retry, rotating refresh token on 401; `auth_method` / `oauth_available` in session status; `DELETE /api/v1/atproto/session` logout

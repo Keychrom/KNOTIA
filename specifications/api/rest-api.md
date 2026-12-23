@@ -104,9 +104,11 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
 - **Drafts, lists, feeds, saved searches, feedback, announcements.**
 - **Protocol integrations:** bridges status, Nostr client-signed event and
   bridge posting, Concrnt communities/commit, Matrix public room/message reads.
-  AT Protocol (v0.8.50): `GET/POST/DELETE /api/v1/atproto/session` (status
-  with `auth_method` / `oauth_available`, one-step app-password login that
-  auto-links a verified identity, and logout),
+  AT Protocol (v0.8.50, persistence v0.8.51):
+  `GET/POST/DELETE /api/v1/atproto/session` (status with `auth_method` /
+  `oauth_available` / `persist_enabled` / `persisted`, one-step app-password
+  login that auto-links a verified identity, and logout that also removes
+  persisted OAuth tokens),
   `GET /api/v1/atproto/oauth/client-metadata.json` (public client metadata),
   `POST /api/v1/atproto/oauth/start` (`{identifier}` → `authorize_url`,
   accepts `@`-prefixed handles), and `GET /api/v1/atproto/oauth/callback`

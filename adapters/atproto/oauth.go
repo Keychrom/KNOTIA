@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -236,6 +237,7 @@ func (a *Adapter) FinishOAuth(ctx context.Context, state, code, iss string) (acc
 	a.mu.Lock()
 	a.sessions[flow.AccountID] = sess
 	a.mu.Unlock()
+	a.persistSession(sess)
 	return flow.AccountID, flow.DID, flow.Handle, flow.PDS, nil
 }
 
@@ -518,6 +520,7 @@ func (a *Adapter) refreshOAuthSession(ctx context.Context, sess *pdsSession) err
 		sess.TokenExpiry = time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second)
 	}
 	a.mu.Unlock()
+	a.persistSession(sess)
 	return nil
 }
 
@@ -557,6 +560,9 @@ func (a *Adapter) pdsRequestOAuth(ctx context.Context, sess *pdsSession, method,
 				refreshed = true
 				nonce = ""
 				if rerr := a.refreshOAuthSession(ctx, sess); rerr != nil {
+					if errors.Is(rerr, adapter.ErrUnauthorized) {
+						a.DeleteSession(sess.AccountID)
+					}
 					return nil, fmt.Errorf("%w: %v", adapter.ErrUnauthorized, rerr)
 				}
 				continue

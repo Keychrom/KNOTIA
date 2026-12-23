@@ -42,6 +42,10 @@ type Adapter struct {
 
 	oauthMu    sync.Mutex
 	oauthFlows map[string]*oauthFlow
+
+	persistMu       sync.RWMutex
+	persistence     SessionPersistence
+	persistSessions bool
 }
 
 var _ adapter.Adapter = (*Adapter)(nil)

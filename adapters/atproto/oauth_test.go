@@ -144,6 +144,17 @@ func newMockOAuthATProto(t *testing.T) *mockOAuthATProto {
 			default:
 				writeJSON(http.StatusBadRequest, map[string]any{"error": "unsupported_grant_type"})
 			}
+		case r.Method == http.MethodPost && r.URL.Path == "/xrpc/com.atproto.server.createSession":
+			var req struct {
+				Identifier string `json:"identifier"`
+				Password   string `json:"password"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if (req.Identifier == "alice.example" || req.Identifier == "did:plc:alice") && req.Password == "app-password" {
+				writeJSON(http.StatusOK, map[string]any{"accessJwt": "password-access-1", "refreshJwt": "password-refresh-1", "handle": "alice.example", "did": "did:plc:alice"})
+				return
+			}
+			writeJSON(http.StatusUnauthorized, map[string]any{"error": "AuthenticationRequired"})
 		case r.Method == http.MethodPost && r.URL.Path == "/xrpc/com.atproto.repo.createRecord":
 			if err := verifyDPoPRequest(r, srv.URL+"/xrpc/com.atproto.repo.createRecord", "pds-nonce-1"); err != nil {
 				if err.Error() == "missing nonce" {

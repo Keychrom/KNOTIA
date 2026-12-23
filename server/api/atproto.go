@@ -27,6 +27,13 @@ type ATProtoSessionMethodInspector interface {
 	SessionAuthMethod(accountID string) string
 }
 
+// ATProtoSessionPersistenceInspector optionally reports whether OAuth
+// sessions survive restarts.
+type ATProtoSessionPersistenceInspector interface {
+	PersistSessionsEnabled() bool
+	SessionPersisted(accountID string) bool
+}
+
 // ATProtoOAuthManager implements the AT Protocol OAuth (DPoP + PKCE + PAR)
 // flow (implemented by adapters/atproto).
 type ATProtoOAuthManager interface {
@@ -59,6 +66,13 @@ func (s *Server) handleATProtoSessionStatus(w http.ResponseWriter, r *http.Reque
 					resp["auth_method"] = method
 				}
 			}
+		}
+	}
+	if persistence, ok := s.atprotoSessions.(ATProtoSessionPersistenceInspector); ok {
+		enabled := persistence.PersistSessionsEnabled()
+		resp["persist_enabled"] = enabled
+		if connected, _ := resp["connected"].(bool); connected {
+			resp["persisted"] = enabled && persistence.SessionPersisted(current.ID)
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)

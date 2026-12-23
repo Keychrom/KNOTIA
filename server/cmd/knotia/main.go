@@ -78,39 +78,40 @@ func main() {
 		}
 	}
 	defaults := map[string]string{
-		"listen_addr":           defaultAddr,
-		"domain":                defaultDomain,
-		"instance_url":          defaultInstanceURL,
-		"cors_origin":           defaultCors,
-		"web_dir":               defaultWebDir,
-		"knp_key_file":          envOr("KNOTIA_KNP_KEY_FILE", filepath.Join("var", "knp-key.json")),
-		"state_file":            envOr("KNOTIA_STATE_FILE", filepath.Join("var", "state.json")),
-		"database_url":          envOr("KNOTIA_DATABASE_URL", ""),
-		"media_storage":         defaultMediaStorage,
-		"media_dir":             defaultMediaDir,
-		"s3_endpoint":           defaultS3Endpoint,
-		"s3_bucket":             envOr("KNOTIA_S3_BUCKET", ""),
-		"s3_access_key":         envOr("KNOTIA_S3_ACCESS_KEY", ""),
-		"s3_secret_key":         envOr("KNOTIA_S3_SECRET_KEY", ""),
-		"s3_region":             envOr("KNOTIA_S3_REGION", "us-east-1"),
-		"s3_prefix":             envOr("KNOTIA_S3_PREFIX", "knotia/"),
-		"nostr_relays":          envOr("KNOTIA_NOSTR_RELAYS", ""),
-		"atproto_jetstream":     envOr("KNOTIA_ATPROTO_JETSTREAM", atprotosync.DefaultJetstreamEndpoint),
-		"concrnt_servers":       envOr("KNOTIA_CONCRNT_SERVERS", concrnt.DefaultServerURL),
-		"matrix_homeserver":     envOr("KNOTIA_MATRIX_HOMESERVER", matrix.DefaultHomeserver),
-		"matrix_access_token":   envOr("KNOTIA_MATRIX_ACCESS_TOKEN", ""),
-		"feeds_allow_private":   boolString(envOr("KNOTIA_FEEDS_ALLOW_PRIVATE", "") == "1"),
-		"adapter_plugins":       envOr("KNOTIA_ADAPTER_PLUGINS", ""),
-		"demo":                  boolString(*demoFlag),
-		"registration_policy":   model.NormalizeRegistrationPolicy(envOr("KNOTIA_REGISTRATION_POLICY", model.RegistrationPolicyOpen)),
-		"rpid":                  envOr("KNOTIA_RPID", defaultDomain),
-		"rp_origins":            envOr("KNOTIA_RP_ORIGINS", defaultInstanceURL),
-		"edit_window":           envOr("KNOTIA_EDIT_WINDOW", ""),
-		"linoa_client_id":       envOr("KNOTIA_LINOA_CLIENT_ID", ""),
-		"linoa_default_server":  envOr("KNOTIA_LINOA_DEFAULT_SERVER", ""),
-		"linoa_redirect_uri":    envOr("KNOTIA_LINOA_REDIRECT_URI", ""),
-		"fluxer_default_server": envOr("KNOTIA_FLUXER_DEFAULT_SERVER", "https://fluxer.com"),
-		"zulip_default_server":  envOr("KNOTIA_ZULIP_DEFAULT_SERVER", ""),
+		"listen_addr":              defaultAddr,
+		"domain":                   defaultDomain,
+		"instance_url":             defaultInstanceURL,
+		"cors_origin":              defaultCors,
+		"web_dir":                  defaultWebDir,
+		"knp_key_file":             envOr("KNOTIA_KNP_KEY_FILE", filepath.Join("var", "knp-key.json")),
+		"state_file":               envOr("KNOTIA_STATE_FILE", filepath.Join("var", "state.json")),
+		"database_url":             envOr("KNOTIA_DATABASE_URL", ""),
+		"media_storage":            defaultMediaStorage,
+		"media_dir":                defaultMediaDir,
+		"s3_endpoint":              defaultS3Endpoint,
+		"s3_bucket":                envOr("KNOTIA_S3_BUCKET", ""),
+		"s3_access_key":            envOr("KNOTIA_S3_ACCESS_KEY", ""),
+		"s3_secret_key":            envOr("KNOTIA_S3_SECRET_KEY", ""),
+		"s3_region":                envOr("KNOTIA_S3_REGION", "us-east-1"),
+		"s3_prefix":                envOr("KNOTIA_S3_PREFIX", "knotia/"),
+		"nostr_relays":             envOr("KNOTIA_NOSTR_RELAYS", ""),
+		"atproto_jetstream":        envOr("KNOTIA_ATPROTO_JETSTREAM", atprotosync.DefaultJetstreamEndpoint),
+		"atproto_persist_sessions": boolString(boolSetting(envOr("KNOTIA_ATPROTO_PERSIST_SESSIONS", "1"))),
+		"concrnt_servers":          envOr("KNOTIA_CONCRNT_SERVERS", concrnt.DefaultServerURL),
+		"matrix_homeserver":        envOr("KNOTIA_MATRIX_HOMESERVER", matrix.DefaultHomeserver),
+		"matrix_access_token":      envOr("KNOTIA_MATRIX_ACCESS_TOKEN", ""),
+		"feeds_allow_private":      boolString(envOr("KNOTIA_FEEDS_ALLOW_PRIVATE", "") == "1"),
+		"adapter_plugins":          envOr("KNOTIA_ADAPTER_PLUGINS", ""),
+		"demo":                     boolString(*demoFlag),
+		"registration_policy":      model.NormalizeRegistrationPolicy(envOr("KNOTIA_REGISTRATION_POLICY", model.RegistrationPolicyOpen)),
+		"rpid":                     envOr("KNOTIA_RPID", defaultDomain),
+		"rp_origins":               envOr("KNOTIA_RP_ORIGINS", defaultInstanceURL),
+		"edit_window":              envOr("KNOTIA_EDIT_WINDOW", ""),
+		"linoa_client_id":          envOr("KNOTIA_LINOA_CLIENT_ID", ""),
+		"linoa_default_server":     envOr("KNOTIA_LINOA_DEFAULT_SERVER", ""),
+		"linoa_redirect_uri":       envOr("KNOTIA_LINOA_REDIRECT_URI", ""),
+		"fluxer_default_server":    envOr("KNOTIA_FLUXER_DEFAULT_SERVER", "https://fluxer.com"),
+		"zulip_default_server":     envOr("KNOTIA_ZULIP_DEFAULT_SERVER", ""),
 	}
 	cfg := func(key string) string {
 		if v, ok := settingsStore.Get(key); ok {
@@ -194,6 +195,15 @@ func main() {
 	}
 	logger.Info("nostr bridge identity ready", "npub", nostrBridgeKey.Npub, "key_file", nostrBridgePath)
 	atprotoAdapter := atproto.New()
+	atprotoAdapter.SetSessionPersistence(st)
+	atprotoAdapter.SetPersistSessions(cfgBool("atproto_persist_sessions"))
+	restoreCtx, cancelRestore := context.WithTimeout(context.Background(), 15*time.Second)
+	if restored, err := atprotoAdapter.RestoreSessions(restoreCtx); err != nil {
+		logger.Warn("AT Protocol OAuth session restore completed with errors", "restored", restored, "err", err)
+	} else if restored > 0 {
+		logger.Info("AT Protocol OAuth sessions restored", "count", restored)
+	}
+	cancelRestore()
 	concrntAdapter := concrnt.NewWithBases(nil, splitRelays(cfg("concrnt_servers")))
 	matrixHomeservers := splitRelays(cfg("matrix_homeserver"))
 	if len(matrixHomeservers) == 0 {
@@ -446,6 +456,7 @@ func main() {
 			jetstream = atprotosync.DefaultJetstreamEndpoint
 		}
 		atprotoSync.SetDefaultEndpoint(jetstream)
+		atprotoAdapter.SetPersistSessions(boolSetting(values["atproto_persist_sessions"]))
 		matrixAdapter.SetAccessToken(values["matrix_access_token"])
 		relayHooks.Nostr(st.ListRelays(model.ProtocolNostr))
 		relayHooks.ATProto(st.ListRelays(model.ProtocolATProto))

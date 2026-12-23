@@ -48,6 +48,7 @@ type snapshot struct {
 	PendingRegistrations []model.PendingRegistration `json:"pending_registrations,omitempty"`
 	InviteCodes          []model.InviteCode          `json:"invite_codes,omitempty"`
 	ExternalIntegrations []model.ExternalIntegration `json:"external_integrations,omitempty"`
+	ATProtoSessions      []model.ATProtoSession      `json:"atproto_sessions,omitempty"`
 	Passwords            map[string]string           `json:"passwords,omitempty"`
 	Sessions             map[string]model.Session    `json:"sessions,omitempty"`
 	Tokens               map[string]model.APIToken   `json:"tokens,omitempty"`
@@ -242,6 +243,11 @@ func (m *Memory) SaveToFile(path string) error {
 	for _, id := range m.externalIntegrationOrder {
 		if conn := m.externalIntegrations[id]; conn != nil {
 			snap.ExternalIntegrations = append(snap.ExternalIntegrations, model.CloneExternalIntegration(conn))
+		}
+	}
+	for _, sess := range m.atprotoSessions {
+		if sess != nil {
+			snap.ATProtoSessions = append(snap.ATProtoSessions, model.CloneATProtoSession(sess))
 		}
 	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
@@ -537,6 +543,13 @@ func (m *Memory) LoadFromFile(path string) error {
 		m.externalIntegrations[conn.ID] = &conn
 		m.externalIntegrationOrder = append(m.externalIntegrationOrder, conn.ID)
 		m.integrationByProvider[conn.AccountID+"|"+conn.Provider] = conn.ID
+	}
+	m.atprotoSessions = make(map[string]*model.ATProtoSession, len(snap.ATProtoSessions))
+	for i := range snap.ATProtoSessions {
+		sess := model.CloneATProtoSession(&snap.ATProtoSessions[i])
+		if sess.AccountID != "" {
+			m.atprotoSessions[sess.AccountID] = &sess
+		}
 	}
 	m.passwords = make(map[string]string, len(snap.Passwords))
 	for k, v := range snap.Passwords {

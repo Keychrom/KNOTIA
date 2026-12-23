@@ -23,6 +23,7 @@ type fakeATProtoOAuth struct {
 	clientID    string
 	redirectURI string
 	session     bool
+	persisted   bool
 	did         string
 	handle      string
 	pds         string
@@ -37,7 +38,14 @@ func (f *fakeATProtoOAuth) CreateSession(ctx context.Context, accountID, identif
 
 func (f *fakeATProtoOAuth) DeleteSession(accountID string) {
 	f.session = false
+	f.persisted = false
 	f.did, f.handle, f.pds = "", "", ""
+}
+
+func (f *fakeATProtoOAuth) PersistSessionsEnabled() bool { return true }
+
+func (f *fakeATProtoOAuth) SessionPersisted(accountID string) bool {
+	return f.session && f.persisted && f.accountID == accountID
 }
 
 func (f *fakeATProtoOAuth) SessionInfo(accountID string) (string, string, string, bool) {
@@ -67,6 +75,7 @@ func (f *fakeATProtoOAuth) FinishOAuth(ctx context.Context, state, code, iss str
 		return "", "", "", "", adapter.ErrInvalidInput
 	}
 	f.session = true
+	f.persisted = true
 	f.did, f.handle, f.pds = "did:plc:alice", "alice.example", "https://pds.example"
 	return f.accountID, f.did, f.handle, f.pds, nil
 }
@@ -141,7 +150,7 @@ func TestATProtoOAuthEndpointsAndAutoLink(t *testing.T) {
 		t.Errorf("auto-linked identity = %+v", identities)
 	}
 	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/atproto/session", nil, aliceToken)
-	if rec.Code != http.StatusOK || out["connected"] != true || out["handle"] != "alice.example" || out["auth_method"] != "oauth" || out["oauth_available"] != true {
+	if rec.Code != http.StatusOK || out["connected"] != true || out["handle"] != "alice.example" || out["auth_method"] != "oauth" || out["oauth_available"] != true || out["persisted"] != true || out["persist_enabled"] != true {
 		t.Errorf("status = %d %v", rec.Code, out)
 	}
 

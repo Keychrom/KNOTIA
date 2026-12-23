@@ -729,7 +729,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.50');
+	let currentVersion = $state('0.8.51');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -12860,6 +12860,11 @@
 													<span class="muted small">
 														{atprotoSession.did}{atprotoSession.pds ? ` · ${atprotoSession.pds}` : ''}
 														· {atprotoSession.auth_method === 'oauth' ? 'Bluesky OAuth（DPoP + PKCE）' : 'アプリパスワード'}
+														{#if atprotoSession.auth_method === 'oauth'}
+															· {atprotoSession.persisted ? '再起動後もログインを維持' : 'サーバーメモリ内（再起動で再ログイン）'}
+														{:else}
+															· サーバーメモリ内（再起動で再ログイン）
+														{/if}
 													</span>
 												</div>
 												<button class="ghost sm danger" onclick={() => void logoutAtprotoSession()} disabled={atprotoBusy}>ログアウト</button>
@@ -12887,6 +12892,11 @@
 													</button>
 													<span class="muted small">Bluesky / AT Protocol の認可画面が開き、承認後に KNOTIA へ戻ります。</span>
 												</div>
+												<p class="muted small">
+													{atprotoSession?.persist_enabled
+														? 'OAuth ログインはサーバー側に保存され、KNOTIA を再起動しても自動で復元・更新されます。'
+														: '現在は管理設定により OAuth セッションは保存されません（再起動後は再ログインが必要です）。'}
+												</p>
 											{:else}
 												<p class="banner info small">
 													OAuth ログインは HTTPS の公開インスタンスで利用できます。ローカル開発では下のアプリパスワードでログインしてください。

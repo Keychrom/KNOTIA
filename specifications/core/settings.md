@@ -127,8 +127,17 @@ Settings → 連携・Identity → AT Protocol (v0.8.50) offers one-step login:
 enter a Bluesky handle / custom-domain handle / DID and click 「Bluesky で
 ログイン」 to use AT Protocol OAuth (DPoP + PKCE + PAR), or expand
 「アプリパスワードでログイン」 as a fallback. Successful login automatically
-links the verified AT Protocol Identity and creates an in-memory PDS session;
-the connected card shows DID, PDS, authentication method (Bluesky OAuth /
-アプリパスワード) and a 「ログアウト」 button. OAuth is available when the
-instance URL is HTTPS (or http://localhost with the virtual client metadata
-exception); other HTTP development URLs fall back to app-password login.
+links the verified AT Protocol Identity and creates a PDS session; the
+connected card shows DID, PDS, authentication method (Bluesky OAuth /
+アプリパスワード), whether the session survives restarts, and a 「ログアウト」
+button. OAuth is available when the instance URL is HTTPS (or http://localhost
+with the virtual client metadata exception); other HTTP development URLs fall
+back to app-password login.
+
+Admin setting `atproto_persist_sessions` (env `KNOTIA_ATPROTO_PERSIST_SESSIONS`,
+default enabled, runtime) persists AT Protocol OAuth refresh/access tokens and
+the DPoP private key in the server state snapshot so logins survive restarts
+and expired tokens are refreshed automatically on startup. App-password
+sessions are never persisted. Disabling the setting deletes stored OAuth
+session records (active memory sessions continue until logout/restart);
+enabling saves active OAuth sessions immediately.

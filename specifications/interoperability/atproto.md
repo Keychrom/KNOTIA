@@ -3,7 +3,7 @@
 - Spec: `interoperability/atproto`
 - Protocol: AT Protocol (Bluesky, PDS, Lexicon)
 - Priority: 2
-- Version: 0.6 (reads, identity proofs, PDS sessions, repository writes and OAuth login implemented)
+- Version: 0.7 (reads, identity proofs, PDS sessions, repository writes, OAuth login and session persistence implemented)
 
 ## 1. Scope
 
@@ -84,9 +84,9 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
   link a verified handle/DID (`atproto-did` proof) and create a PDS session
   with that account's password / app password. There is no server-level
   shared AT Protocol bridge or `atproto_bridge_*` admin setting; each user
-  posts as their own AT Protocol account. PDS sessions live only in server
-  memory per account (tokens are never returned or persisted; a server
-  restart requires the user to create the session again). The session's PDS
+  posts as their own AT Protocol account. App-password sessions live only in
+  server memory per account; OAuth sessions can be persisted across restarts
+  (v0.8.51, see below). Tokens are never returned by APIs. The session's PDS
   endpoint comes from the DID document `#atproto_pds`, so Bluesky, Blacksky,
   and self-hosted PDS accounts work through the same code path.
 - **OAuth and one-step login (v0.8.50):** Settings → 連携・Identity → AT Protocol
@@ -107,20 +107,37 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
   `GET /api/v1/atproto/oauth/callback` consumes the one-time state, exchanges
   the code at the token endpoint with DPoP + code verifier, verifies `iss`,
   `sub` (must equal the resolved DID), `token_type` DPoP and the `atproto`
-  scope, stores the DPoP-bound access/refresh tokens in memory, refreshes
-  tokens with rotation on 401, and sends `Authorization: DPoP …` plus DPoP
-  proofs to PDS XRPC calls. Successful OAuth (and app-password) login
+  scope, stores the DPoP-bound access/refresh tokens in memory and, when
+  `atproto_persist_sessions` is enabled (default), persists them with the DPoP
+  private key in the server state snapshot (JSON / PostgreSQL) so the session
+  survives restarts. It refreshes tokens with rotation on 401, persists rotated
+  tokens, and sends `Authorization: DPoP …` plus DPoP proofs to PDS XRPC
+  calls. Successful OAuth (and app-password) login
   automatically creates a verified linked Identity (`atproto-oauth` /
   `atproto-password`); a mismatched existing AT Protocol identity is rejected
   with 409 to avoid account mix-ups.
+- **Session persistence and startup restore (v0.8.51):** OAuth sessions are
+  stored in `model.ATProtoSession` (`atproto_sessions` in the state snapshot)
+  containing DID, handle, PDS, access/refresh tokens, token expiry, token
+  endpoint, client ID and the DPoP private key (base64url scalar). On startup
+  `RestoreSessions` loads them, installs them in memory and refreshes tokens
+  that are expired or within 45 seconds of expiry; revoked refresh tokens drop
+  the session and its stored record, while transient network errors keep the
+  session for a later retry. Admin setting `atproto_persist_sessions` (env
+  `KNOTIA_ATPROTO_PERSIST_SESSIONS`, default true) controls persistence:
+  disabling deletes stored OAuth records (active memory sessions continue
+  until logout/restart), and re-enabling immediately saves active OAuth
+  sessions. App-password sessions and `POST /api/v1/atproto/session` are never
+  persisted, and a password login replaces/removes any stored OAuth record for
+  that account.
 - **Session status and logout:** `GET /api/v1/atproto/session` (authenticated)
-  returns `{connected, did?, handle?, pds?, auth_method?, oauth_available}`
-  for the current account's in-memory PDS session without exposing tokens.
-  `POST /api/v1/atproto/session` (`{identifier, app_password}`) logs in with a
-  single request and auto-links the verified Identity;
-  `DELETE /api/v1/atproto/session` logs out. The home composer's AT Protocol
-  destination is enabled only when both the linked Identity and PDS session
-  are active.
+  returns `{connected, did?, handle?, pds?, auth_method?, oauth_available,
+  persist_enabled?, persisted?}` for the current account's PDS session without
+  exposing tokens. `POST /api/v1/atproto/session` (`{identifier, app_password}`)
+  logs in with a single request and auto-links the verified Identity;
+  `DELETE /api/v1/atproto/session` logs out and deletes any persisted OAuth
+  record. The home composer's AT Protocol destination is enabled only when
+  both the linked Identity and PDS session are active.
 - **Limits:** posts are public text-only through the standard
   `app.bsky.feed.post` record (attachments, polls and quotes are rejected);
   text is limited to 300 graphemes and 3000 UTF-8 bytes (grapheme clusters
@@ -132,9 +149,9 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
   author's PDS session and the stored publish delivery URI. If the session is
   absent or the request fails, the deletion failure is recorded/reported while
   the local post is still deleted.
-- **Not yet:** confidential-client OAuth (`private_key_jwt`), persistent
-  sessions across restarts, record replacement/editing, media uploads, and
-  Blacksky/AppView-specific custom lexicons (`community.blacksky.feed.*`).
+- **Not yet:** confidential-client OAuth (`private_key_jwt`), record
+  replacement/editing, media uploads, and Blacksky/AppView-specific custom
+  lexicons (`community.blacksky.feed.*`).
 
 ## 6. Limitations
 
@@ -143,10 +160,13 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
 - AT Protocol publishing requires a user's own account on some PDS
   (Bluesky, Blacksky, or self-hosted); there is no server-level shared bridge
   and no account-less global write. Users log in at Settings → 連携・Identity →
-  AT Protocol with Bluesky OAuth or an app password; sessions are kept in
-  server memory only and disappear on restart. OAuth requires an HTTPS public
-  instance URL (or `http://localhost` virtual client metadata); other HTTP
-  instances fall back to app-password login.
+  AT Protocol with Bluesky OAuth or an app password. OAuth sessions are
+  persisted by default and restored on restart, while app-password sessions
+  live only in server memory and disappear on restart. OAuth requires an HTTPS
+  public instance URL (or `http://localhost` virtual client metadata); other
+  HTTP instances fall back to app-password login. Persisted OAuth state
+  contains refresh tokens and a DPoP private key and must be protected like
+  the rest of the state snapshot.
 - Whether a given AppView (Bluesky, Blacksky, etc.) displays a PDS record is
   up to that AppView's indexing and moderation rules; KNOTIA writes the
   standard AT Protocol record to the user's PDS and cannot force a particular

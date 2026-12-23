@@ -32,6 +32,7 @@ type pdsSession struct {
 	TokenEndpoint string
 	OAuthClientID string
 	DPoPNonce     string
+	Persisted     bool
 }
 
 type didDocument struct {
@@ -338,6 +339,7 @@ func (a *Adapter) createSession(ctx context.Context, accountID, identifier, appP
 	a.mu.Lock()
 	a.sessions[accountID] = sess
 	a.mu.Unlock()
+	a.deletePersistedRecord(accountID)
 	return out.DID, out.Handle, pdsURL, nil
 }
 
@@ -353,6 +355,7 @@ func (a *Adapter) DeleteSession(accountID string) {
 		}
 	}
 	a.oauthMu.Unlock()
+	a.deletePersistedRecord(accountID)
 }
 
 // SessionAuthMethod reports how an account's PDS session was created

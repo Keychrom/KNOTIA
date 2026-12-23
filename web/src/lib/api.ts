@@ -907,6 +907,8 @@ export interface ATProtoSessionStatus {
 	pds?: string;
 	auth_method?: 'oauth' | 'password' | string;
 	oauth_available?: boolean;
+	persisted?: boolean;
+	persist_enabled?: boolean;
 }
 
 export interface NostrBridgePostResult {

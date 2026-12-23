@@ -6401,3 +6401,23 @@ body {
 	text-align: center;
 	flex: none;
 }
+
+/* ---------- v0.8.54: install button in settings sidebar ---------- */
+
+.window-side-spacer {
+	flex: 1 1 auto;
+	min-height: 12px;
+}
+
+.window-install-btn {
+	margin-top: auto;
+	color: var(--accent);
+	border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+	background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.window-install-btn:hover {
+	color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 14%, transparent);
+	border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}

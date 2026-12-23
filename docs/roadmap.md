@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.53 — External chat unread badges, notifications & send retry (current)
+## v0.8.54 — Install button in Settings & 更新履歴 out of default sidebar (current)
+
+- [x] Remove transient 「アプリを追加」 PWA install button between 投稿 and the account row in the desktop sidebar; show it at the bottom of the Settings sidebar (after フィードバック) while `beforeinstallprompt` is available; mobile drawer install action unchanged
+- [x] Remove `updates` from `DEFAULT_NAV_CONFIG.sidebar` (initial/reset default excludes 更新履歴); `更新履歴` remains addable from Settings → 表示設定 → ナビゲーション → サイドバー → 項目を追加
+- [x] One-time migration for saved nav configs (`knotia-nav-updates-default-v2`): remove `updates` once on first load, then keep it if the user re-adds it
+- [x] Specs (`core/web-pwa.md`), READMEs, roadmap, release notes `0.8.54.json`; Svelte check/build + Go tests
+
+## v0.8.53 — External chat unread badges, notifications & send retry
 
 - [x] Client-side unread tracking for Linoa/Fluxer/Zulip: track up to 3 recently opened channels per provider in localStorage `knotia-chat-unread-v1`, poll every 20s while open, count other users' messages after last-read timestamp
 - [x] Rail badges per provider, channel/stream row badges, Messages nav badge summed with local DM unread; focused visible channel marks read, returning focus clears active channel

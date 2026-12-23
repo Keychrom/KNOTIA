@@ -36,8 +36,8 @@ navigation for small touch screens.
   `Service-Worker-Allowed: /`.
 
 The client listens for `beforeinstallprompt` (stored and shown as
-「アプリを追加」 in the desktop sidebar and mobile drawer) and `appinstalled`
-(shows a confirmation notice).
+「アプリを追加」 at the bottom of the Settings sidebar since v0.8.54, and in
+the mobile drawer) and `appinstalled` (shows a confirmation notice).
 
 ## 3. Mobile layout
 
@@ -184,14 +184,17 @@ For viewports `<= 760px`:
 - Sidebar order supports all navigation destinations (ホーム, 通知, メッセージ,
   ブックマーク, リスト, 下書き・予約, クロスポスト, マイ連携, 検索, フィード,
   Concrnt, Matrix, 更新履歴, プロフィール). Settings and Admin remain fixed so
-  the user cannot lock themselves out.
+  the user cannot lock themselves out. 更新履歴 is not in the default sidebar
+  since v0.8.54; it remains available via 「項目を追加」. Existing saved
+  sidebar configs are migrated once to remove 更新履歴 using the browser flag
+  `knotia-nav-updates-default-v2`, after which users can re-add it.
 - Mobile navigation supports up to four items in the bottom bar. The drawer
   renders the sidebar list; 「モバイルナビゲーションにある項目をドロワーから省く」
   hides bottom-bar items from the drawer.
 - Preferences are stored per browser in localStorage under
-  `knotia-nav-config-v1` (`{ sidebar, mobile, mobileHideDuplicates }`),
-  sanitized against the registry on load, and resettable via
-  「初期設定に戻す」.
+  `knotia-nav-config-v1` (`{ sidebar, mobile, mobileHideDuplicates,
+  sidebarDisplay, chatServices }`), sanitized against the registry on load,
+  and resettable via 「初期設定に戻す」 (defaults exclude 更新履歴 since v0.8.54).
 
 ## 9. Chat workspace & external chat integrations (v0.8.46)
 

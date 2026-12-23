@@ -285,7 +285,6 @@
 			'feeds',
 			'concrnt',
 			'matrix',
-			'updates',
 			'profile'
 		],
 		mobile: ['home', 'notifications', 'messages', 'search'],
@@ -294,6 +293,7 @@
 		chatServices: [...DEFAULT_CHAT_SERVICES]
 	};
 	const NAV_CONFIG_STORAGE_KEY = 'knotia-nav-config-v1';
+	const NAV_UPDATES_MIGRATION_KEY = 'knotia-nav-updates-default-v2';
 	const CHAT_UNREAD_STORAGE_KEY = 'knotia-chat-unread-v1';
 	const MAX_TRACKED_CHAT_CHANNELS = 3;
 	const MOBILE_NAV_LIMIT = 4;
@@ -768,7 +768,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.53');
+	let currentVersion = $state('0.8.54');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1609,21 +1609,38 @@
 
 	function loadNavConfig() {
 		if (typeof localStorage === 'undefined') return;
+		const updatesMigrationDone = localStorage.getItem(NAV_UPDATES_MIGRATION_KEY) === '1';
 		try {
 			const rawValue = localStorage.getItem(NAV_CONFIG_STORAGE_KEY);
-			if (!rawValue) return;
+			if (!rawValue) {
+				if (!updatesMigrationDone) localStorage.setItem(NAV_UPDATES_MIGRATION_KEY, '1');
+				return;
+			}
 			const parsed = JSON.parse(rawValue) as Partial<NavConfig> | null;
 			if (!parsed || typeof parsed !== 'object') return;
 			const displayRaw = parsed.sidebarDisplay;
 			const sidebarDisplay: SidebarDisplayMode =
 				displayRaw === 'icon' || displayRaw === 'text' ? displayRaw : 'both';
+			let sidebar = sanitizeNavList(parsed.sidebar, DEFAULT_NAV_CONFIG.sidebar);
+			let migratedUpdates = false;
+			// v0.8.54: 更新履歴 is no longer part of the default sidebar. Existing
+			// saved configs are migrated once; users can re-add it from navigation settings.
+			if (!updatesMigrationDone) {
+				const filtered = sidebar.filter((id) => id !== 'updates');
+				if (filtered.length !== sidebar.length) {
+					sidebar = filtered;
+					migratedUpdates = true;
+				}
+			}
 			navConfig = {
-				sidebar: sanitizeNavList(parsed.sidebar, DEFAULT_NAV_CONFIG.sidebar),
+				sidebar,
 				mobile: sanitizeNavList(parsed.mobile, DEFAULT_NAV_CONFIG.mobile).slice(0, MOBILE_NAV_LIMIT),
 				mobileHideDuplicates: parsed.mobileHideDuplicates === true,
 				sidebarDisplay,
 				chatServices: sanitizeChatServices(parsed.chatServices)
 			};
+			if (!updatesMigrationDone) localStorage.setItem(NAV_UPDATES_MIGRATION_KEY, '1');
+			if (migratedUpdates) saveNavConfig();
 			if (!navConfig.chatServices.includes(chatSource)) {
 				chatSource = navConfig.chatServices[0] ?? 'local';
 			}
@@ -9619,12 +9636,6 @@
 			<button class="compose-btn" onclick={focusComposer} title="投稿" aria-label="投稿">
 				<Icon name="pen" size={18} /><span>投稿</span>
 			</button>
-			{#if installPrompt}
-				<button class="nav-item theme-toggle" onclick={() => void installPwa()} title="アプリとしてインストール">
-					<Icon name="download" size={18} />
-					<span>アプリを追加</span>
-				</button>
-			{/if}
 			<div class="nav-account">
 				{@render avatar(me, 'sm')}
 				<div class="nav-account-text">
@@ -12848,6 +12859,12 @@
 					<button class="window-tab {settingsSection === 'feedback' ? 'active' : ''}" onclick={() => selectSettingsSection('feedback')}>
 						<Icon name="feedback" size={16} /><span>フィードバック</span>
 					</button>
+					<div class="window-side-spacer"></div>
+					{#if installPrompt}
+						<button class="window-tab window-install-btn" onclick={() => void installPwa()} title="アプリとしてインストール">
+							<Icon name="download" size={16} /><span>アプリを追加</span>
+						</button>
+					{/if}
 				</nav>
 				<div class="window-content">
 					{#if settingsSubItems(settingsSection).length > 0}

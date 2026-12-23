@@ -345,6 +345,7 @@
 	let concrntQuery = $state('');
 	let concrntIdentityCCID = $state('');
 	let concrntIdentityKey = $state('');
+	let concrntSavedKey = $state('');
 	let concrntIdentityKind = $state<'' | 'master' | 'subkey'>('');
 	let concrntIdentityNotice = $state('');
 	let concrntComposerText = $state('');
@@ -372,6 +373,7 @@
 	let destinationsLoaded = false;
 	let postResults = $state<{ target: string; status: 'success' | 'error'; message: string }[]>([]);
 	let concrntReady = $derived(isValidConcrntCredential(concrntIdentityKey));
+	let concrntSaved = $derived(concrntSavedKey !== '' && isValidConcrntCredential(concrntSavedKey));
 	let concrntTargetCommunity = $derived<CommunityInfo | null>(
 		concrntTargetURI
 			? (concrntCommunities.find((c) => c.uri === concrntTargetURI) ?? {
@@ -2256,7 +2258,9 @@
 	function loadConcrntIdentity() {
 		if (typeof localStorage === 'undefined') return;
 		concrntIdentityCCID = localStorage.getItem('knotia-concrnt-ccid') ?? '';
-		concrntIdentityKey = localStorage.getItem('knotia-concrnt-key') ?? '';
+		const storedKey = localStorage.getItem('knotia-concrnt-key') ?? '';
+		concrntSavedKey = storedKey;
+		concrntIdentityKey = storedKey;
 		concrntIdentityKind = '';
 		concrntTargetURI = localStorage.getItem('knotia-concrnt-community') ?? '';
 		if (isValidConcrntCredential(concrntIdentityKey)) {
@@ -2304,6 +2308,11 @@
 		return postId;
 	}
 
+	function maybeSaveConcrntIdentity() {
+		if (concrntSaved || !concrntReady) return;
+		saveConcrntIdentity();
+	}
+
 	function saveConcrntIdentity() {
 		error = '';
 		concrntIdentityNotice = '';
@@ -2332,6 +2341,7 @@
 		concrntIdentityKind = cred.kind;
 		localStorage.setItem('knotia-concrnt-ccid', cred.ccid);
 		localStorage.setItem('knotia-concrnt-key', canonical);
+		concrntSavedKey = canonical;
 		concrntIdentityNotice =
 			cred.kind === 'subkey'
 				? 'Concrnt サブキーを保存しました（ブラウザ内のみ・サーバーには送信されません）'
@@ -2342,6 +2352,7 @@
 	function clearConcrntIdentity() {
 		concrntIdentityCCID = '';
 		concrntIdentityKey = '';
+		concrntSavedKey = '';
 		concrntIdentityKind = '';
 		concrntIdentityNotice = '';
 		concrntIdentityDetails = null;
@@ -7203,7 +7214,7 @@
 										サブキーで署名する場合は <code>concrnt-ecrecover-subkey</code>、マスターキーでは
 										<code>concrnt-ecrecover-direct</code> として送信します。
 									</p>
-									{#if concrntReady}
+									{#if concrntSaved}
 										<p class="small">
 											<span class="vis-tag">{concrntIdentityKind === 'subkey' ? 'サブキー' : 'マスターキー'}</span>
 											設定済み CCID: <code>{concrntIdentityCCID}</code>
@@ -7217,12 +7228,15 @@
 												· セルフテスト: <span class="vis-tag">{concrntIdentityDetails.selfTest ? 'OK（署名生成）' : 'NG'}</span>
 											</p>
 										{/if}
+										<p class="muted small">このキーはブラウザーに保存済みです（再読み込み後も維持されます）。</p>
 									{:else}
 										<label class="field">
 											Concrnt キー（サブキー / リカバリーフレーズ / 64 hex）
 											<input
 												type="password"
 												bind:value={concrntIdentityKey}
+												oninput={() => refreshConcrntDetails()}
+												onblur={() => maybeSaveConcrntIdentity()}
 												placeholder="concrnt-subkey … / 12語リカバリーフレーズ / 64 hex"
 												autocomplete="off" />
 										</label>
@@ -7231,6 +7245,19 @@
 											<input bind:value={concrntIdentityCCID} placeholder="con1..." autocomplete="off" />
 										</label>
 										<button class="primary sm" onclick={saveConcrntIdentity}>Concrnt キーを保存</button>
+										{#if concrntReady}
+											<div class="banner info" style="margin-top: 8px">
+												キー形式は有効ですが、まだブラウザーに保存されていません。「Concrnt キーを保存」を押すか、入力欄からフォーカスを外すと保存されます。
+											</div>
+											{#if concrntIdentityDetails}
+												<p class="muted small">
+													プレビュー — 署名形式: <code>{concrntIdentityDetails.proofType}</code>
+													{#if concrntIdentityDetails.ckid} · CKID: <code>{concrntIdentityDetails.ckid}</code>{/if}
+													{#if concrntIdentityDetails.domain} · domain: <code>{concrntIdentityDetails.domain}</code>{/if}
+													· セルフテスト: <span class="vis-tag">{concrntIdentityDetails.selfTest ? 'OK（署名生成）' : 'NG'}</span>
+												</p>
+											{/if}
+										{/if}
 									{/if}
 									{#if concrntIdentityNotice}
 										<div class="banner info" style="margin-top: 8px">{concrntIdentityNotice}</div>

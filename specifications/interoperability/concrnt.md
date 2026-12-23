@@ -118,6 +118,12 @@ name. The handle is `@<alias>` when an alias exists, otherwise
     subkeys), proof type and a local signature self-test (sign + public-key
     recovery) so the user can confirm the key is usable; it also shows the
     selected posting community with a button that opens the Concrnt page.
+  - Saved state is tracked separately from the input draft (v0.8.24): a valid
+    pasted key shows a preview and an explicit 「Concrnt キーを保存」 button
+    until it is persisted to `localStorage`; leaving the input (blur) also
+    saves a valid key automatically, and the configured view is shown only
+    when a stored valid key exists. This fixes keys disappearing after reload
+    when the form was replaced by the configured view before saving.
 - When a Concrnt key and target community are configured, Concrnt appears as an
   enabled destination in the home composer's multi-select 「投稿先」 control.
   Selecting it posts public text to the community using the client-side

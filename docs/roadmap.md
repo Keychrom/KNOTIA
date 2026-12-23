@@ -385,13 +385,19 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: Nostr bridge key persistence/signing/relay publish, ATProto bridge limits/truncation/facets/attachment rejection, router bridge fallback, API bridge status/Nostr bridge endpoint, Concrnt committed mapping/ingestion idempotency
 - [x] Docs/specs/env/release notes `server/release/releases/0.8.22.json`
 
-## v0.8.23 — AT Protocol PDS generalization (Bluesky / Blacksky / self-hosted) (current)
+## v0.8.23 — AT Protocol PDS generalization (Bluesky / Blacksky / self-hosted)
 
 - [x] Clarified and generalized AT Protocol publishing as PDS-record writes (`com.atproto.repo.createRecord` of `app.bsky.feed.post`), not a Bluesky-only API; UI/status/error wording updated from Bluesky-specific to AT Protocol/PDS
 - [x] Optional `atproto_bridge_pds` / `KNOTIA_ATPROTO_BRIDGE_PDS` override (runtime admin setting) for non-standard or self-hosted PDS deployments; blank continues to use `#atproto_pds` from the DID document
 - [x] `GET /api/v1/bridges` now includes the resolved/configured bridge `pds` URL; Settings → 連携・Identity displays handle @ PDS
 - [x] Tests: bridge publish through an explicit arbitrary/custom PDS using DID identifier; existing PDS/session/bridge tests; full checks
 - [x] Spec/README/env/release notes `server/release/releases/0.8.23.json` (including Blacksky standard posts vs AppView-only `community.blacksky.feed.*`)
+
+## v0.8.24 — Concrnt subkey persistence fix (current)
+
+- [x] Fixed Settings → Concrnt key form: the configured view previously replaced the input/Save button as soon as a pasted `concrnt-subkey` became locally valid, so the key could be used in-session but was never written to localStorage and disappeared on reload
+- [x] Track persisted key (`knotia-concrnt-key`) separately from draft input; show preview + always-visible save button + unsaved warning until saved; auto-save valid key on blur; configured view only for a stored valid key
+- [x] Spec, READMEs and release notes `server/release/releases/0.8.24.json`; full tests/check/build verified
 
 ## Later
 

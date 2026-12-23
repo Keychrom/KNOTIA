@@ -136,6 +136,8 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"POST", "/api/v1/admin/relays", "Admin", "admin", "Add a relay."},
 	{"PATCH", "/api/v1/admin/relays/{id}", "Admin", "admin", "Enable/disable a relay."},
 	{"DELETE", "/api/v1/admin/relays/{id}", "Admin", "admin", "Remove a relay."},
+	{"GET", "/api/v1/admin/plugins", "Admin", "admin", "List external adapter plugin configurations (tokens masked)."},
+	{"PUT", "/api/v1/admin/plugins", "Admin", "admin", "Validate, persist and live-reload external adapter plugins."},
 	{"GET", "/api/v1/admin/deliveries", "Admin", "admin", "Admin delivery log."},
 	{"GET", "/api/v1/admin/audit", "Admin", "admin", "Admin audit log."},
 }

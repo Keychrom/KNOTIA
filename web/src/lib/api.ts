@@ -434,6 +434,29 @@ export interface UpdatesResponse {
 	updates: UpdateInfo[];
 }
 
+export interface PluginConfigInfo {
+	protocol: string;
+	display_name?: string;
+	base_url: string;
+	timeout_seconds?: number;
+	token_set: boolean;
+}
+
+export interface AdminPluginsResponse {
+	path: string;
+	plugins: PluginConfigInfo[];
+	count: number;
+}
+
+export interface PluginConfigInput {
+	protocol: string;
+	display_name?: string;
+	base_url: string;
+	token?: string;
+	clear_token?: boolean;
+	timeout_seconds?: number;
+}
+
 export interface RelayInfo {
 	id: string;
 	protocol: 'activitypub' | 'nostr' | 'atproto' | string;
@@ -868,6 +891,12 @@ export const api = {
 			body: JSON.stringify(policy)
 		}),
 	adminRelays: () => request<{ relays: RelayInfo[]; count: number }>('/api/v1/admin/relays'),
+	adminPlugins: () => request<AdminPluginsResponse>('/api/v1/admin/plugins'),
+	adminSavePlugins: (plugins: PluginConfigInput[]) =>
+		request<AdminPluginsResponse>('/api/v1/admin/plugins', {
+			method: 'PUT',
+			body: JSON.stringify({ plugins })
+		}),
 	adminAddRelay: (body: { protocol: string; url: string; label?: string; enabled?: boolean }) =>
 		request<{ relay: RelayInfo }>('/api/v1/admin/relays', {
 			method: 'POST',

@@ -21,6 +21,7 @@ import (
 func TestPluginAdapterEndToEnd(t *testing.T) {
 	var mu sync.Mutex
 	published := []string{}
+	deleted := []string{}
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "application/json")
@@ -29,7 +30,7 @@ func TestPluginAdapterEndToEnd(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"display_name": "Custom Plugin Net",
 				"supports": map[string]string{
-					"fetch_profile": "full", "fetch_post": "full", "publish": "full", "like": "partial",
+					"fetch_profile": "full", "fetch_post": "full", "publish": "full", "like": "partial", "delete": "full",
 				},
 				"visibilities": []string{"public"},
 			})
@@ -51,6 +52,17 @@ func TestPluginAdapterEndToEnd(t *testing.T) {
 			published = append(published, in.Content)
 			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"object_id": "plugin:post:1", "delivered": true})
+		case "/delete":
+			var in struct {
+				Target struct {
+					Identifier string `json:"identifier"`
+				} `json:"target"`
+			}
+			_ = json.Unmarshal(body, &in)
+			mu.Lock()
+			deleted = append(deleted, in.Target.Identifier)
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"object_id": in.Target.Identifier, "delivered": true})
 		case "/fetch_post":
 			var in struct {
 				ObjectID string `json:"object_id"`
@@ -127,6 +139,28 @@ func TestPluginAdapterEndToEnd(t *testing.T) {
 		t.Errorf("plugin received publishes = %v", published)
 	}
 	mu.Unlock()
+
+	// Deleting the native post propagates deletion to the plugin adapter.
+	postID := out["post"].(map[string]any)["id"].(string)
+	rec, out = doJSON(t, h, http.MethodDelete, "/api/v1/posts/"+postID+"?results=1", nil, aliceToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete post with plugin: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	mu.Lock()
+	if len(deleted) != 1 || deleted[0] != "plugin:post:1" {
+		t.Errorf("plugin received deletes = %v, want [plugin:post:1]", deleted)
+	}
+	mu.Unlock()
+	var pluginDeleteDelivered bool
+	for _, raw := range out["deliveries"].([]any) {
+		d := raw.(map[string]any)
+		if d["protocol"] == "custom" && d["capability"] == "delete" && d["status"] == "delivered" {
+			pluginDeleteDelivered = true
+		}
+	}
+	if !pluginDeleteDelivered {
+		t.Errorf("plugin delete delivery missing: %s", rec.Body.String())
+	}
 
 	// On-demand remote post fetch via the plugin adapter preserves provenance.
 	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/remote/post?protocol=custom&id=obj-42", nil, aliceToken)

@@ -1,7 +1,7 @@
 # KNOTIA Interoperability — External Adapter Plugins
 
 - Spec: `interoperability/adapter-plugins`
-- Version: 0.1 (draft)
+- Version: 0.2 (draft)
 
 External adapter plugins let operators connect a custom protocol without
 recompiling KNOTIA. A plugin is an HTTP/JSON service registered through a
@@ -64,5 +64,41 @@ are rejected.
 - Plugin plugins are external processes: they see the content and identifiers
   KNOTIA sends them. Run only trusted plugins and protect `token` accordingly.
 
-Implementation: `adapters/plugin/plugin.go`; tests: `adapters/plugin/plugin_test.go`
-and `server/api/plugin_test.go`.
+## Runtime management (v0.8.33)
+
+Plugin definitions can be managed by instance admins from the admin console
+(「プラグイン」tab) or the REST API without restarting KNOTIA:
+
+- `GET /api/v1/admin/plugins` (admin) returns
+  `{ "path": "var/adapter-plugins.json", "plugins": [ { "protocol", "display_name", "base_url", "timeout_seconds", "token_set" } ], "count": n }`.
+  Tokens are never returned; `token_set` reports whether a token exists.
+- `PUT /api/v1/admin/plugins` (admin) accepts
+  `{ "plugins": [ { "protocol", "display_name", "base_url", "token"?, "clear_token"?, "timeout_seconds"? } ] }`.
+  - All entries are validated first (protocol format/reserved native protocol,
+    http(s) base URL, timeout ≤ 120 s, duplicate protocols, and no collision
+    with built-in adapter protocols). Invalid input leaves the live plugins
+    untouched.
+  - An omitted/empty `token` preserves the existing token for the same
+    protocol; `clear_token: true` removes it.
+  - Validated configs are written atomically (0600) to the configured
+    `adapter_plugins` path, or `var/adapter-plugins.json` when the setting is
+    empty.
+  - Live plugin adapters are unregistered/registered in the adapter registry
+    immediately, so the capability matrix, identity resolver, timeline/search
+    protocol validation, publish fan-out and KNP protocol list reflect the new
+    plugins without a restart.
+  - Changes append audit action `plugins.update` and publish an SSE refresh
+    event with topic `plugins`.
+- Deleting a native post propagates to server-side protocols (AT Protocol
+  linked identities and external adapter plugins) when a publish delivery with
+  a remote object ID exists and the adapter declares the `delete` capability:
+  the router calls the adapter's `Delete` endpoint with the stored remote ID
+  and records a `delete` delivery (delivered/failed/refused).
+- The admin console shows a plugin card editor (protocol, display name,
+  base_url, optional Bearer token, timeout) with add/remove actions and
+  「保存して即時反映」.
+
+Implementation: `adapters/plugin/plugin.go`, `server/plugins/manager.go`,
+`server/api/plugins.go`; tests: `adapters/plugin/plugin_test.go`,
+`server/plugins/manager_test.go`, `server/api/plugin_test.go`,
+`server/api/admin_plugins_test.go`.

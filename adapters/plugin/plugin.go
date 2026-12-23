@@ -96,20 +96,12 @@ func New(cfg Config) (*Adapter, error) {
 	}, nil
 }
 
-// LoadFile reads a plugin configuration file and returns one adapter per
-// configured plugin.
-func LoadFile(path string) ([]adapter.Adapter, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("plugin: read config %s: %w", path, err)
-	}
-	var file ConfigFile
-	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("plugin: decode config %s: %w", path, err)
-	}
-	out := make([]adapter.Adapter, 0, len(file.Plugins))
-	seen := make(map[string]bool, len(file.Plugins))
-	for _, cfg := range file.Plugins {
+// Build validates plugin configs and creates one adapter per plugin,
+// rejecting duplicate protocol names.
+func Build(configs []Config) ([]adapter.Adapter, error) {
+	out := make([]adapter.Adapter, 0, len(configs))
+	seen := make(map[string]bool, len(configs))
+	for _, cfg := range configs {
 		a, err := New(cfg)
 		if err != nil {
 			return nil, err
@@ -122,6 +114,20 @@ func LoadFile(path string) ([]adapter.Adapter, error) {
 		out = append(out, a)
 	}
 	return out, nil
+}
+
+// LoadFile reads a plugin configuration file and returns one adapter per
+// configured plugin.
+func LoadFile(path string) ([]adapter.Adapter, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("plugin: read config %s: %w", path, err)
+	}
+	var file ConfigFile
+	if err := json.Unmarshal(data, &file); err != nil {
+		return nil, fmt.Errorf("plugin: decode config %s: %w", path, err)
+	}
+	return Build(file.Plugins)
 }
 
 func (a *Adapter) Protocol() model.Protocol { return a.protocol }

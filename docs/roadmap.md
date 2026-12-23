@@ -458,7 +458,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Deep links from Concrnt key setup and Matrix connection open the matching sub-item directly
 - [x] Spec (`core/settings.md`), READMEs and release notes `server/release/releases/0.8.31.json`; Svelte check/build verified
 
-## v0.8.32 — PWA support & mobile UI overhaul (current)
+## v0.8.32 — PWA support & mobile UI overhaul
 
 - [x] PWA manifest (`manifest.webmanifest`, standalone display, theme/background colors, 192/512/maskable icons) + app.html manifest link, theme-color, Apple web-app metas and `viewport-fit=cover`
 - [x] Service worker (`sw.js`): app-shell precache, network-first navigation with offline SPA fallback, cache-first static assets, bypass for `/api`, `/knp`, `/.well-known`, `/media`, `/healthz`; registered from +layout; Go static handler serves `.webmanifest` / `.js` MIME and no-cache `Service-Worker-Allowed: /` for `/sw.js`
@@ -467,11 +467,19 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
+## v0.8.33 — Runtime custom protocol plugins (admin UI, live reload & deletion) (current)
+
+- [x] Runtime plugin manager (`server/plugins`): loads `var/adapter-plugins.json` by default, validates/protects built-in protocols, atomically writes configs (0600), swaps plugin adapters in the live registry, updates KNP protocol list via callback
+- [x] Admin API: `GET /api/v1/admin/plugins` (token-masked list + path), `PUT /api/v1/admin/plugins` (validated save, live reload, token preservation / `clear_token`, audit `plugins.update`, SSE topic `plugins`)
+- [x] Admin console 「プラグイン」 tab: add/remove/edit plugin cards (protocol, display_name, base_url, Bearer token, timeout_seconds), token-set badge and clear option, 「保存して即時反映」
+- [x] Generalized server-side post deletion propagation: AT Protocol linked identities and custom plugin protocols delete remote objects via adapter `Delete` using stored publish delivery IDs; records delete deliveries
+- [x] Tests: plugin manager load/save/swap/collision/invalid URL, admin plugin API auth/validation/token handling/live capabilities, plugin publish+delete end-to-end; full checks
+- [x] Specs (`interoperability/adapter-plugins.md` v0.2, `api/rest-api.md`), READMEs and release notes `server/release/releases/0.8.33.json`
+
 ## Later
 
 - [ ] Cross-instance handover tooling (remote media import, DM peer mapping guidance)
 - [ ] Deleting standalone crosspost-only posts (posts created without a native KNOTIA post)
 - [ ] Matrix E2EE decryption and full incremental sync (browser room joining and writes shipped in v0.8.20)
 - [ ] Blacksky/AppView-specific custom lexicons and private community posts
-- [ ] Custom protocol support via external adapter plugins
-- [ ] Third-party clients using the SDK and public API
+- [ ] Plugin adapter sandboxing/isolation beyond HTTP process boundaries

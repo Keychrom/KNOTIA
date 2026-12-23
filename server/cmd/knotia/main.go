@@ -22,7 +22,6 @@ import (
 	feedsadapter "github.com/knotia-project/knotia/adapters/feeds"
 	"github.com/knotia-project/knotia/adapters/matrix"
 	"github.com/knotia-project/knotia/adapters/nostr"
-	pluginpkg "github.com/knotia-project/knotia/adapters/plugin"
 	"github.com/knotia-project/knotia/server/adapter"
 	"github.com/knotia-project/knotia/server/api"
 	"github.com/knotia-project/knotia/server/apub"
@@ -36,6 +35,7 @@ import (
 	"github.com/knotia-project/knotia/server/migration"
 	"github.com/knotia-project/knotia/server/model"
 	nostrsync "github.com/knotia-project/knotia/server/nostr"
+	"github.com/knotia-project/knotia/server/plugins"
 	settingspkg "github.com/knotia-project/knotia/server/settings"
 	"github.com/knotia-project/knotia/server/store"
 )
@@ -204,16 +204,26 @@ func main() {
 		feedsadapter.NewRSS(),
 		feedsadapter.NewAtom(),
 	}
-	if pluginPath := cfg("adapter_plugins"); pluginPath != "" {
-		loaded, err := pluginpkg.LoadFile(pluginPath)
-		if err != nil {
-			logger.Error("failed to load external adapter plugins", "path", pluginPath, "err", err)
-			os.Exit(1)
-		}
-		adapterList = append(adapterList, loaded...)
-		logger.Info("external adapter plugins loaded", "count", len(loaded), "path", pluginPath)
+	builtinProtocols := make([]model.Protocol, 0, len(adapterList))
+	for _, a := range adapterList {
+		builtinProtocols = append(builtinProtocols, a.Protocol())
 	}
 	registry := adapter.NewRegistry(adapterList...)
+	pluginPath := cfg("adapter_plugins")
+	effectivePluginPath := pluginPath
+	if effectivePluginPath == "" {
+		effectivePluginPath = filepath.Join("var", "adapter-plugins.json")
+	}
+	pluginManager := plugins.NewManager(registry, effectivePluginPath, builtinProtocols, logger)
+	if err := pluginManager.LoadInitial(); err != nil {
+		if pluginPath != "" {
+			logger.Error("failed to load external adapter plugins", "path", effectivePluginPath, "err", err)
+			os.Exit(1)
+		}
+		logger.Warn("external adapter plugins config ignored", "path", effectivePluginPath, "err", err)
+	} else if loaded := pluginManager.Configs(); len(loaded) > 0 {
+		logger.Info("external adapter plugins loaded", "count", len(loaded), "path", effectivePluginPath)
+	}
 	caps := interop.NewCapabilityManager(registry)
 	resolver := interop.NewIdentityResolver(registry, domain)
 	mapper := interop.NewObjectMapper(clock)
@@ -234,6 +244,13 @@ func main() {
 	}
 	knpService.SetProtocols(protocols)
 	router.SetNativeFederation(knpService)
+	pluginManager.SetOnChange(func() {
+		next := []string{"knotia"}
+		for _, p := range registry.Protocols() {
+			next = append(next, string(p))
+		}
+		knpService.SetProtocols(next)
+	})
 
 	// ActivityPub federation for native accounts (WebFinger, actor, inbox).
 	apubService := apub.NewService(st, instanceURL, domain, clock, logger)
@@ -265,6 +282,7 @@ func main() {
 	apiServer.SetKNPKeyRotator(knpService)
 	apiServer.SetKNPObjectFetcher(knpService)
 	apiServer.AddRoutes(apubService)
+	apiServer.SetPluginManager(pluginManager)
 	apiServer.SetNostrPublisher(nostrAdapter)
 	apiServer.SetNostrBridge(nostrAdapter)
 	apiServer.SetATProtoSessionManager(atprotoAdapter)

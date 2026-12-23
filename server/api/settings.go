@@ -53,7 +53,7 @@ func adminSettingDefs() []settingDef {
 		{Group: "連合・フィード", Key: "matrix_homeserver", Env: "KNOTIA_MATRIX_HOMESERVER", Label: "既定 Matrix ホームサーバー", Description: "管理画面のリレーに Matrix ホームサーバーが未登録のときに使う URL（既定: https://matrix.org）。", Type: "string", Runtime: true},
 		{Group: "連合・フィード", Key: "matrix_access_token", Env: "KNOTIA_MATRIX_ACCESS_TOKEN", Label: "Matrix アクセストークン", Description: "Matrix の公開ルームメッセージ読み取りに使うアクセストークン。未設定時はゲスト登録を試行します。", Type: "password", Runtime: true},
 		{Group: "連合・フィード", Key: "feeds_allow_private", Env: "KNOTIA_FEEDS_ALLOW_PRIVATE", Label: "プライベートアドレスの RSS/Atom を許可", Description: "有効にするとローカル・プライベート IP のフィード購読を許可します（SSRF 対策のため既定は無効）。", Type: "bool", Runtime: true},
-		{Group: "連合・フィード", Key: "adapter_plugins", Env: "KNOTIA_ADAPTER_PLUGINS", Label: "アダプタプラグイン設定ファイル", Description: "外部 HTTP アダプタプラグインを定義した JSON ファイルのパス。", Type: "string", Runtime: false, Warning: "再起動後に反映されます。"},
+		{Group: "連合・フィード", Key: "adapter_plugins", Env: "KNOTIA_ADAPTER_PLUGINS", Label: "アダプタプラグイン設定ファイル", Description: "外部 HTTP アダプタプラグインの設定ファイルパス。空欄時は var/adapter-plugins.json を使用します。通常は管理画面の「プラグイン」タブから編集・即時反映できます。", Type: "string", Runtime: false, Warning: "保存先パスの変更は再起動後に反映されます。"},
 		{Group: "連合・フィード", Key: "demo", Env: "KNOTIA_DEMO", Label: "デモデータを投入", Description: "起動時にシミュレートされたデモデータを投入します（開発用）。", Type: "bool", Runtime: false, Warning: "再起動後に反映されます。"},
 		// 認証・投稿
 		{Group: "認証・投稿", Key: "rpid", Env: "KNOTIA_RPID", Label: "パスキー RP ID", Description: "WebAuthn の Relying Party ID。空欄でドメインを使用。", Type: "string", Runtime: true, Warning: "変更すると既存のパスキーが使えなくなる場合があります。"},

@@ -68,6 +68,7 @@
 		type PasskeyInfo,
 		type PostRevision,
 		type PostView,
+		type PluginConfigInfo,
 		type RelayInfo,
 		type ReportItem,
 		type TimelineViewInfo,
@@ -485,6 +486,7 @@
 		| 'users'
 		| 'federation'
 		| 'relays'
+		| 'plugins'
 		| 'settings'
 		| 'deliveries'
 		| 'reports'
@@ -506,6 +508,20 @@
 	let adminAudit = $state<AuditEntry[]>([]);
 	let adminReportFilter = $state('all');
 	let adminRelays = $state<RelayInfo[]>([]);
+	let adminPlugins = $state<PluginConfigInfo[]>([]);
+	let adminPluginsPath = $state('');
+	let adminPluginDraft = $state<
+		{
+			protocol: string;
+			display_name: string;
+			base_url: string;
+			token: string;
+			token_set: boolean;
+			clear_token: boolean;
+			timeout_seconds: string;
+		}[]
+	>([]);
+	let adminPluginsBusy = $state(false);
 	let adminSettings = $state<AdminSettingGroup[]>([]);
 	let adminSettingsConfigFile = $state('');
 	let adminSettingDraft = $state<Record<string, string>>({});
@@ -3178,8 +3194,72 @@
 		adminSettingDraft = { ...values };
 	}
 
+	function applyAdminPluginsResponse(res: {
+		path: string;
+		plugins: PluginConfigInfo[];
+	}) {
+		adminPluginsPath = res.path ?? '';
+		adminPlugins = res.plugins ?? [];
+		adminPluginDraft = adminPlugins.map((plugin) => ({
+			protocol: plugin.protocol,
+			display_name: plugin.display_name ?? '',
+			base_url: plugin.base_url,
+			token: '',
+			token_set: plugin.token_set,
+			clear_token: false,
+			timeout_seconds: plugin.timeout_seconds ? String(plugin.timeout_seconds) : ''
+		}));
+	}
+
+	function addAdminPluginRow() {
+		adminPluginDraft = [
+			...adminPluginDraft,
+			{
+				protocol: '',
+				display_name: '',
+				base_url: '',
+				token: '',
+				token_set: false,
+				clear_token: false,
+				timeout_seconds: ''
+			}
+		];
+	}
+
+	function removeAdminPluginRow(index: number) {
+		adminPluginDraft = adminPluginDraft.filter((_, i) => i !== index);
+	}
+
+	async function saveAdminPlugins() {
+		if (adminPluginsBusy) return;
+		adminPluginsBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const payload = adminPluginDraft.map((plugin) => {
+				const timeout = plugin.timeout_seconds.trim();
+				return {
+					protocol: plugin.protocol.trim(),
+					display_name: plugin.display_name.trim(),
+					base_url: plugin.base_url.trim(),
+					token: plugin.clear_token ? '' : plugin.token.trim(),
+					clear_token: plugin.clear_token,
+					timeout_seconds: timeout ? Number(timeout) : undefined
+				};
+			});
+			const res = await api.adminSavePlugins(payload);
+			applyAdminPluginsResponse(res);
+			adminNotice = `外部アダプタプラグインを保存しました（${res.count} 件・即時反映）`;
+			await loadAdmin();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminPluginsBusy = false;
+		}
+	}
+
 	async function loadAdmin() {
-		const [ov, users, fed, reports, audit, relaysRes, feedbackRes, announcementsRes, settingsRes] =
+		const [ov, users, fed, reports, audit, relaysRes, feedbackRes, announcementsRes, settingsRes, pluginsRes] =
 			await Promise.all([
 				api.adminOverview(),
 				api.adminUsers(),
@@ -3189,7 +3269,8 @@
 				api.adminRelays(),
 				api.adminFeedback(),
 				api.adminAnnouncements(),
-				api.adminSettings()
+				api.adminSettings(),
+				api.adminPlugins()
 			]);
 		adminOverview = ov;
 		applyAdminSettingsResponse(settingsRes);
@@ -3200,6 +3281,7 @@
 		adminReports = reports.reports ?? [];
 		adminAudit = audit.entries ?? [];
 		adminRelays = relaysRes.relays ?? [];
+		applyAdminPluginsResponse(pluginsRes);
 		adminFeedback = feedbackRes.feedback ?? [];
 		adminFeedbackOpenCount = feedbackRes.open_count ?? 0;
 		const drafts = { ...adminFeedbackReplyDraft };
@@ -8123,6 +8205,9 @@
 					<button class="window-tab {adminTab === 'relays' ? 'active' : ''}" aria-current={adminTab === 'relays' ? 'page' : undefined} onclick={() => (adminTab = 'relays')}>
 						<Icon name="refresh" size={16} /><span>リレー</span>
 					</button>
+					<button class="window-tab {adminTab === 'plugins' ? 'active' : ''}" aria-current={adminTab === 'plugins' ? 'page' : undefined} onclick={() => (adminTab = 'plugins')}>
+						<Icon name="link" size={16} /><span>プラグイン</span>
+					</button>
 					<button class="window-tab {adminTab === 'settings' ? 'active' : ''}" aria-current={adminTab === 'settings' ? 'page' : undefined} onclick={() => (adminTab = 'settings')}>
 						<Icon name="settings" size={16} /><span>インスタンス設定</span>
 					</button>
@@ -8293,6 +8378,70 @@
 									<p class="muted small">登録なし（既定の設定を使用）</p>
 								{/if}
 							{/each}
+						</div>
+					{:else if adminTab === 'plugins'}
+						<div class="settings-card">
+							<h2><Icon name="link" size={16} /> 外部アダプタプラグイン（カスタムプロトコル）</h2>
+							<p class="muted small">
+								HTTP/JSON 契約を話す外部アダプターを登録すると、KNOTIA を再コンパイルせずにカスタムプロトコルを追加できます。
+								保存すると設定ファイルへ書き込み、実行中のアダプターを即時入れ替えます（再起動不要）。
+								保存先: <code>{adminPluginsPath || '(未設定)'}</code>
+							</p>
+							<p class="muted small">
+								protocol は小文字英数字・_・-（2〜32文字、knotia と組み込みプロトコルは不可）、base_url は http(s) URL。
+								timeout_seconds は省略時 15 秒（最大 120 秒）。トークンを空欄のまま保存すると既存のトークンを維持します。
+							</p>
+							{#if adminPluginDraft.length === 0}
+								<p class="muted small">登録されているプラグインはありません。</p>
+							{/if}
+							{#each adminPluginDraft as plugin, index (index)}
+								<div class="plugin-admin-card">
+									<div class="composer-row" style="margin-bottom: 4px">
+										<strong>プラグイン #{index + 1}</strong>
+										{#if plugin.token_set}<span class="vis-tag">トークン設定済み</span>{/if}
+										<span class="spacer"></span>
+										<button class="ghost sm" onclick={() => removeAdminPluginRow(index)} disabled={adminPluginsBusy}>削除</button>
+									</div>
+									<div class="plugin-admin-grid">
+										<label class="field">
+											protocol
+											<input bind:value={plugin.protocol} placeholder="custom" autocomplete="off" />
+										</label>
+										<label class="field">
+											display_name（任意）
+											<input bind:value={plugin.display_name} placeholder="Custom Network" autocomplete="off" />
+										</label>
+										<label class="field" style="grid-column: 1 / -1">
+											base_url（http/https）
+											<input bind:value={plugin.base_url} placeholder="https://plugin.example/adapter" autocomplete="off" />
+										</label>
+										<label class="field">
+											Bearer トークン（任意）
+											<input
+												type="password"
+												bind:value={plugin.token}
+												placeholder={plugin.token_set ? '空欄なら既存のトークンを維持' : '任意'}
+												autocomplete="off" />
+										</label>
+										<label class="field">
+											timeout_seconds（任意・15〜120）
+											<input bind:value={plugin.timeout_seconds} placeholder="15" inputmode="numeric" autocomplete="off" />
+										</label>
+									</div>
+									{#if plugin.token_set}
+										<label class="check-label">
+											<input type="checkbox" bind:checked={plugin.clear_token} /> 保存時に既存のトークンを削除する
+										</label>
+									{/if}
+								</div>
+							{/each}
+							<div class="composer-row" style="margin-top: 10px; flex-wrap: wrap">
+								<button class="ghost sm" onclick={addAdminPluginRow} disabled={adminPluginsBusy}>+ プラグインを追加</button>
+								<span class="spacer"></span>
+								<button class="primary sm" onclick={() => void saveAdminPlugins()} disabled={adminPluginsBusy}>
+									{adminPluginsBusy ? '保存中…' : '保存して即時反映'}
+								</button>
+							</div>
 						</div>
 					{:else if adminTab === 'settings'}
 						<div class="settings-card">

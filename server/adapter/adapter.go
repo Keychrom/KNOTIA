@@ -258,6 +258,23 @@ func (r *Registry) Register(a Adapter) {
 	r.adapters[p] = a
 }
 
+// Unregister removes the adapter for protocol p, if present.
+func (r *Registry) Unregister(p model.Protocol) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.adapters[p]; !ok {
+		return
+	}
+	delete(r.adapters, p)
+	kept := r.order[:0]
+	for _, existing := range r.order {
+		if existing != p {
+			kept = append(kept, existing)
+		}
+	}
+	r.order = kept
+}
+
 // Get returns the adapter registered for protocol p.
 func (r *Registry) Get(p model.Protocol) (Adapter, bool) {
 	r.mu.RLock()

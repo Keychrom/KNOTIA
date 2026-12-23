@@ -117,6 +117,7 @@ type Server struct {
 	matrixService    *matrixsync.Service
 	concrntIngester  ConcrntIngester
 	nostrBridge      NostrBridge
+	pluginManager    PluginManager
 }
 
 // SetCORSOrigin changes the allowed browser origin at runtime.
@@ -388,6 +389,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/admin/posts/{id}", s.handleAdminDeletePost)
 	mux.HandleFunc("GET /api/v1/admin/audit", s.handleAdminAudit)
 	mux.HandleFunc("POST /api/v1/admin/knp/rotate-key", s.handleAdminRotateKNPKey)
+	mux.HandleFunc("GET /api/v1/admin/plugins", s.handleAdminListPlugins)
+	mux.HandleFunc("PUT /api/v1/admin/plugins", s.handleAdminUpdatePlugins)
 	mux.HandleFunc("GET /api/v1/admin/relays", s.handleAdminListRelays)
 	mux.HandleFunc("POST /api/v1/admin/relays", s.handleAdminAddRelay)
 	mux.HandleFunc("PATCH /api/v1/admin/relays/{id}", s.handleAdminUpdateRelay)

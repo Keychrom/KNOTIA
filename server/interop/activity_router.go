@@ -1084,32 +1084,49 @@ func (r *Router) DeletePostWithDeliveries(ctx context.Context, accountID, postID
 		results = append(results, r.apub.DeliverDelete(ctx, account, *post)...)
 	}
 	now := r.clock()
-	// AT Protocol linked-identity posts: delete the app.bsky.feed.post record.
-	if targetAdapter, ok := r.registry.Get(model.ProtocolATProto); ok {
-		for _, d := range linked {
-			if d.Protocol != model.ProtocolATProto || d.Capability != string(adapter.CapPublish) || d.RemoteObjectID == "" {
-				continue
-			}
-			nd := model.Delivery{
-				ID: model.NewID("delivery"), AccountID: accountID, PostID: postID,
-				Protocol: model.ProtocolATProto, Capability: string(adapter.CapDelete),
-				Target: "AT Protocol", RemoteObjectID: d.RemoteObjectID, CreatedAt: now,
-			}
-			res, derr := targetAdapter.Delete(ctx, adapter.DeleteRequest{
-				Actor: post.Author,
-				Target: adapter.ExternalRef{
-					Protocol: model.ProtocolATProto, Identifier: d.RemoteObjectID,
-				},
-			})
-			if derr != nil {
-				nd.Status = model.DeliveryFailed
-				nd.Reason = derr.Error()
-			} else {
-				applyDeliveryResult(&nd, res)
-			}
-			r.store.AddDelivery(nd)
-			results = append(results, nd)
+	// Server-side protocols (AT Protocol linked identity, external adapter
+	// plugins): delete the previously published remote object through the
+	// adapter. Browser-held protocols (personal Nostr, Concrnt, Matrix) are
+	// handled by the client using crosspost records.
+	seenDeleteTargets := make(map[string]bool)
+	for _, d := range linked {
+		if d.Capability != string(adapter.CapPublish) || d.RemoteObjectID == "" {
+			continue
 		}
+		switch d.Protocol {
+		case model.ProtocolKnotia, model.ProtocolActivityPub, model.ProtocolNostr:
+			continue
+		}
+		key := string(d.Protocol) + ":" + d.RemoteObjectID
+		if seenDeleteTargets[key] {
+			continue
+		}
+		seenDeleteTargets[key] = true
+		targetAdapter, ok := r.registry.Get(d.Protocol)
+		if !ok {
+			continue
+		}
+		nd := model.Delivery{
+			ID: model.NewID("delivery"), AccountID: accountID, PostID: postID,
+			Protocol: d.Protocol, Capability: string(adapter.CapDelete),
+			Target: d.Protocol.DisplayName(), RemoteObjectID: d.RemoteObjectID, CreatedAt: now,
+		}
+		if capErr := r.caps.Require(ctx, d.Protocol, adapter.CapDelete, post.Visibility); capErr != nil {
+			nd.Status = model.DeliveryRefused
+			nd.Reason = capErr.Error()
+		} else if res, derr := targetAdapter.Delete(ctx, adapter.DeleteRequest{
+			Actor: post.Author,
+			Target: adapter.ExternalRef{
+				Protocol: d.Protocol, Identifier: d.RemoteObjectID,
+			},
+		}); derr != nil {
+			nd.Status = model.DeliveryFailed
+			nd.Reason = derr.Error()
+		} else {
+			applyDeliveryResult(&nd, res)
+		}
+		r.store.AddDelivery(nd)
+		results = append(results, nd)
 	}
 	// Nostr instance bridge notes: publish a NIP-09 kind 5 deletion signed by
 	// the bridge key. Personal-key notes are deleted by the browser signer.

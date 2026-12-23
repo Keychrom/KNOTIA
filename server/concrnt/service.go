@@ -24,6 +24,7 @@ const (
 	maxCommunityURIsPerQuery = 25
 	maxRecentPerBatch        = 24
 	maxCachedPosts           = 500
+	maxReactionPosts         = 20
 )
 
 // Service polls enabled Concrnt servers for public community timelines.
@@ -197,10 +198,101 @@ func (s *Service) SyncOnce(ctx context.Context) (int, error) {
 			s.logger.Debug("concrnt: pruned cached posts", "removed", pruned)
 		}
 	}
+	s.refreshReactions(ctx)
 	if serversTried > 0 && lastErr != nil && total == 0 {
 		return total, lastErr
 	}
 	return total, nil
+}
+
+// refreshReactions fetches Concrnt like and emoji reaction associations for
+// recent cached Concrnt posts and reconciles the local reaction records.
+func (s *Service) refreshReactions(ctx context.Context) {
+	for _, post := range s.store.ListTimeline(maxReactionPosts, model.ProtocolConcrnt) {
+		if ctx.Err() != nil {
+			return
+		}
+		uri := strings.TrimSpace(post.Source.SourceObjectID)
+		if !strings.HasPrefix(strings.ToLower(uri), "cckv://") {
+			continue
+		}
+		associations, err := s.adapter.FetchAssociations(ctx, uri)
+		if err != nil {
+			continue
+		}
+		seen := make(map[string]bool)
+		for _, assoc := range associations {
+			if assoc.Target != "" && assoc.Target != uri {
+				continue
+			}
+			kind := ""
+			emoji := ""
+			emojiURL := ""
+			switch {
+			case strings.HasSuffix(assoc.Schema, "/a/like.json"):
+				kind = model.ReactionKindLike
+			case strings.HasSuffix(assoc.Schema, "/a/reaction.json"):
+				kind = model.ReactionKindEmoji
+				emoji = strings.TrimSpace(assoc.Shortcode)
+				if emoji == "" {
+					continue
+				}
+				lowerURL := strings.ToLower(strings.TrimSpace(assoc.ImageURL))
+				if strings.HasPrefix(lowerURL, "http://") || strings.HasPrefix(lowerURL, "https://") {
+					emojiURL = strings.TrimSpace(assoc.ImageURL)
+				}
+			default:
+				continue
+			}
+			if assoc.CCFS != "" {
+				seen[assoc.CCFS] = true
+			}
+			author := model.Author{
+				Protocol:    model.ProtocolConcrnt,
+				ID:          assoc.Author,
+				Handle:      assoc.Handle,
+				DisplayName: assoc.DisplayName,
+				AvatarURL:   assoc.AvatarURL,
+				Instance:    assoc.Instance,
+			}
+			if author.Handle == "" {
+				author.Handle = "@" + assoc.Author
+			}
+			if author.DisplayName == "" {
+				author.DisplayName = assoc.Author
+			}
+			createdAt := assoc.CreatedAt
+			if createdAt.IsZero() {
+				createdAt = s.clock()
+			}
+			originalKind := kind
+			if emoji != "" {
+				originalKind = kind + ":" + emoji
+			}
+			rec := model.Reaction{
+				ID:             model.NewID("reaction"),
+				PostID:         post.ID,
+				Actor:          author,
+				Kind:           kind,
+				Emoji:          emoji,
+				EmojiURL:       emojiURL,
+				OriginalKind:   originalKind,
+				Protocol:       model.ProtocolConcrnt,
+				SourceObjectID: assoc.CCFS,
+				CreatedAt:      createdAt,
+			}
+			s.store.AddReaction(&rec)
+		}
+		// Remove cached remote associations that no longer exist on Concrnt.
+		for _, existing := range s.store.ListReactions(post.ID) {
+			if existing.Protocol != model.ProtocolConcrnt || existing.SourceObjectID == "" {
+				continue
+			}
+			if !seen[existing.SourceObjectID] {
+				s.store.RemoveReactionByID(existing.ID)
+			}
+		}
+	}
 }
 
 func (s *Service) syncServer(ctx context.Context, server string) (int, error) {

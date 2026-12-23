@@ -118,3 +118,101 @@ func TestNostrEventPublishAuthorization(t *testing.T) {
 		t.Errorf("malformed event code = %q", code)
 	}
 }
+
+func TestNostrClientSignedReactionUpdatesViewerState(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	st := store.NewMemory()
+	reg := adapter.NewRegistry(activitypub.New(), nostr.New(), atproto.New())
+	caps := interop.NewCapabilityManager(reg)
+	resolver := interop.NewIdentityResolver(reg, "social.example")
+	mapper := interop.NewObjectMapper(clock)
+	router := interop.NewRouter(st, reg, caps, resolver, mapper, "social.example", clock)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := api.New(st, router, caps, resolver, "social.example", "*", logger, clock)
+	pub := &fakeNostrPublisher{pubkey: "alice-pubkey", accepted: 1, total: 2}
+	srv.SetNostrPublisher(pub)
+	h := srv.Handler()
+
+	aliceID, aliceToken, _ := registerAccount(t, h, "alice")
+	if err := st.AddIdentity(&model.LinkedIdentity{
+		ID: model.NewID("identity"), AccountID: aliceID, Protocol: model.ProtocolNostr,
+		Identifier: "npub1alice", Verified: true, CreatedAt: now,
+	}); err != nil {
+		t.Fatalf("add identity: %v", err)
+	}
+	if err := st.CreatePost(&model.Post{
+		ID: "nostr-post-1", Author: model.Author{Protocol: model.ProtocolNostr, ID: "bob-pubkey", Handle: "@bob"},
+		Content: "nostr note", Visibility: model.VisibilityPublic, CreatedAt: now,
+		Source: model.Source{Protocol: model.ProtocolNostr, CanonicalObjectID: "nostr-post-1", SourceObjectID: "target-note"},
+	}); err != nil {
+		t.Fatalf("create nostr post: %v", err)
+	}
+
+	// Client-signed kind 7 emoji reaction is mirrored into the local store.
+	reactBody := map[string]any{
+		"id": "react-event-1", "pubkey": "alice-pubkey", "kind": 7, "content": "🔥",
+		"created_at": now.Unix(),
+		"tags":       [][]string{{"e", "target-note"}, {"p", "bob-pubkey"}, {"emoji", "🔥", "https://cdn.example/fire.png"}},
+	}
+	rec, _ := doJSON(t, h, http.MethodPost, "/api/v1/nostr/events", reactBody, aliceToken)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("publish reaction: %d %s", rec.Code, rec.Body.String())
+	}
+	rec, out := doJSON(t, h, http.MethodGet, "/api/v1/posts/nostr-post-1", nil, aliceToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET post: %d", rec.Code)
+	}
+	reactions := out["reactions"].(map[string]any)
+	if reactions["emojis"].(map[string]any)["🔥"].(float64) != 1 {
+		t.Errorf("emojis = %v", reactions["emojis"])
+	}
+	if reactions["emoji_urls"].(map[string]any)["🔥"] != "https://cdn.example/fire.png" {
+		t.Errorf("emoji_urls = %v", reactions["emoji_urls"])
+	}
+	viewerEmojis, _ := reactions["viewer_emojis"].([]any)
+	if len(viewerEmojis) != 1 || viewerEmojis[0] != "🔥" {
+		t.Errorf("viewer_emojis = %v", reactions["viewer_emojis"])
+	}
+	if reactions["by_protocol"].(map[string]any)["knotia"].(map[string]any)["emojis"].(map[string]any)["🔥"].(float64) != 1 {
+		t.Errorf("by_protocol = %v", reactions["by_protocol"])
+	}
+
+	// NIP-09 deletion removes the local reaction.
+	deleteBody := map[string]any{
+		"id": "delete-event-1", "pubkey": "alice-pubkey", "kind": 5, "content": "",
+		"created_at": now.Unix() + 1,
+		"tags":       [][]string{{"e", "react-event-1"}, {"k", "7"}},
+	}
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/nostr/events", deleteBody, aliceToken)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("publish delete: %d %s", rec.Code, rec.Body.String())
+	}
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/posts/nostr-post-1", nil, aliceToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET post after delete: %d", rec.Code)
+	}
+	reactions = out["reactions"].(map[string]any)
+	if _, ok := reactions["emojis"]; ok {
+		t.Errorf("emoji persisted after deletion: %v", reactions["emojis"])
+	}
+	if reactions["viewer_emojis"] != nil {
+		t.Errorf("viewer_emojis persisted after deletion: %v", reactions["viewer_emojis"])
+	}
+
+	// Client-signed like event toggles viewer_liked.
+	likeBody := map[string]any{
+		"id": "like-event-1", "pubkey": "alice-pubkey", "kind": 7, "content": "+",
+		"created_at": now.Unix() + 2,
+		"tags":       [][]string{{"e", "target-note"}, {"p", "bob-pubkey"}},
+	}
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/nostr/events", likeBody, aliceToken)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("publish like: %d %s", rec.Code, rec.Body.String())
+	}
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/posts/nostr-post-1", nil, aliceToken)
+	reactions = out["reactions"].(map[string]any)
+	if reactions["viewer_liked"] != true || reactions["viewer_like_event_id"] != "like-event-1" {
+		t.Errorf("viewer_liked state = %v", reactions)
+	}
+}

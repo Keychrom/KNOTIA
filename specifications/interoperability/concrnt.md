@@ -162,5 +162,6 @@ name. The handle is `@<alias>` when an alias exists, otherwise
 - `publish`: client-signed community markdown/plaintext/media/reply/reroute
   commits via `POST /api/v1/concrnt/commit` (browser signing only).
 - `follow`, `like`, `emoji_reaction`, `repost`, `quote`, `edit`, `delete`,
-  `search`, `poll`: unsupported adapter methods.
+  `search`, `poll`: unsupported adapter write methods. Inbound likes and emoji
+  reactions are read and displayed through associations (v0.8.34).
 - Supported visibility: `public` only.

@@ -26,6 +26,7 @@ import (
 	"github.com/knotia-project/knotia/server/release"
 	settingspkg "github.com/knotia-project/knotia/server/settings"
 	"github.com/knotia-project/knotia/server/store"
+	"github.com/nbd-wtf/go-nostr/nip19"
 )
 
 const maxRequestBody = 1 << 20 // 1 MiB
@@ -356,8 +357,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/posts/{id}/crossposts", s.handleRegisterCrosspost)
 	mux.HandleFunc("POST /api/v1/posts/{id}/reply", s.handleReply)
 	mux.HandleFunc("POST /api/v1/posts/{id}/like", s.handleLike)
+	mux.HandleFunc("DELETE /api/v1/posts/{id}/like", s.handleUnlike)
 	mux.HandleFunc("POST /api/v1/posts/{id}/react", s.handleReact)
+	mux.HandleFunc("DELETE /api/v1/posts/{id}/react", s.handleUnreact)
 	mux.HandleFunc("POST /api/v1/posts/{id}/repost", s.handleRepost)
+	mux.HandleFunc("DELETE /api/v1/posts/{id}/repost", s.handleUnrepost)
 	mux.HandleFunc("POST /api/v1/posts/{id}/poll/vote", s.handleVotePoll)
 
 	mux.HandleFunc("POST /api/v1/follows", s.handleFollow)
@@ -926,6 +930,60 @@ func (s *Server) handleRepost(w http.ResponseWriter, r *http.Request) {
 	s.handleInteraction(w, r, "repost")
 }
 
+func (s *Server) handleUnlike(w http.ResponseWriter, r *http.Request) {
+	s.handleReactionRemoval(w, r, "like")
+}
+
+func (s *Server) handleUnreact(w http.ResponseWriter, r *http.Request) {
+	s.handleReactionRemoval(w, r, "react")
+}
+
+func (s *Server) handleUnrepost(w http.ResponseWriter, r *http.Request) {
+	s.handleReactionRemoval(w, r, "repost")
+}
+
+func (s *Server) handleReactionRemoval(w http.ResponseWriter, r *http.Request, kind string) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	postID := r.PathValue("id")
+	if post, err := s.store.GetPost(postID); err == nil && s.isBlockedBetween(current.ID, post.Author) {
+		s.writeBlockedError(w)
+		return
+	}
+	var (
+		res *interop.InteractionResult
+		err error
+	)
+	switch kind {
+	case "like":
+		res, err = s.router.Unlike(r.Context(), current.ID, postID)
+	case "react":
+		emoji := strings.TrimSpace(r.URL.Query().Get("emoji"))
+		if emoji == "" {
+			s.writeError(w, newInvalidInput("emoji query parameter is required"))
+			return
+		}
+		res, err = s.router.Unreact(r.Context(), current.ID, postID, emoji)
+	case "repost":
+		res, err = s.router.Unrepost(r.Context(), current.ID, postID)
+	default:
+		err = interop.ErrInvalidInput
+	}
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	s.hub.publish("refresh", map[string]any{"topic": "interactions", "account_id": current.ID})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"reaction": res.Reaction,
+		"delivery": res.Delivery,
+		"removed":  res.Removed,
+		"summary":  s.reactionSummaryFor(postID, current.ID),
+	})
+}
+
 func (s *Server) handleInteraction(w http.ResponseWriter, r *http.Request, kind string) {
 	current, ok := s.requireAccount(w, r)
 	if !ok {
@@ -972,7 +1030,7 @@ func (s *Server) handleInteraction(w http.ResponseWriter, r *http.Request, kind 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"reaction": res.Reaction,
 		"delivery": res.Delivery,
-		"summary":  s.store.SummarizeReactions(postID),
+		"summary":  s.reactionSummaryFor(postID, current.ID),
 	})
 }
 
@@ -1252,10 +1310,74 @@ func (s *Server) postView(p model.Post) postView {
 	return s.postViewFor(p, "")
 }
 
+// reactionSummaryFor summarises reactions and annotates viewer state for
+// viewerID. Viewer reactions are matched by local account ID or by a verified
+// linked identity's actor ID (for example a Nostr pubkey or Concrnt CCID).
+func (s *Server) reactionSummaryFor(postID, viewerID string) model.ReactionSummary {
+	summary := s.store.SummarizeReactions(postID)
+	if viewerID == "" {
+		return summary
+	}
+	actorIDs := map[string]bool{viewerID: true}
+	for _, li := range s.store.ListIdentities(viewerID) {
+		if !li.Verified {
+			continue
+		}
+		switch li.Protocol {
+		case model.ProtocolNostr:
+			id := strings.TrimSpace(li.Identifier)
+			if prefix, value, err := nip19.Decode(id); err == nil && prefix == "npub" {
+				if hex, ok := value.(string); ok && hex != "" {
+					actorIDs[hex] = true
+				}
+			} else if id != "" {
+				actorIDs[id] = true
+			}
+		case model.ProtocolConcrnt:
+			id := strings.TrimPrefix(strings.TrimSpace(li.Identifier), "concrnt:")
+			if id != "" {
+				actorIDs[id] = true
+			}
+		}
+	}
+	for _, rec := range s.store.ListReactions(postID) {
+		if rec.Actor.LocalAccountID != viewerID && !actorIDs[rec.Actor.ID] {
+			continue
+		}
+		switch rec.Kind {
+		case model.ReactionKindLike:
+			if !summary.ViewerLiked {
+				summary.ViewerLiked = true
+				summary.ViewerLikeEventID = rec.SourceObjectID
+			}
+		case model.ReactionKindRepost:
+			summary.ViewerReposted = true
+		case model.ReactionKindEmoji:
+			seen := false
+			for _, existing := range summary.ViewerEmojis {
+				if existing == rec.Emoji {
+					seen = true
+					break
+				}
+			}
+			if !seen {
+				summary.ViewerEmojis = append(summary.ViewerEmojis, rec.Emoji)
+			}
+			if rec.SourceObjectID != "" {
+				if summary.ViewerEmojiEventIDs == nil {
+					summary.ViewerEmojiEventIDs = make(map[string]string)
+				}
+				summary.ViewerEmojiEventIDs[rec.Emoji] = rec.SourceObjectID
+			}
+		}
+	}
+	return summary
+}
+
 func (s *Server) postViewFor(p model.Post, viewerID string) postView {
 	v := postView{
 		Post:       p,
-		Reactions:  s.store.SummarizeReactions(p.ID),
+		Reactions:  s.reactionSummaryFor(p.ID, viewerID),
 		Bookmarked: viewerID != "" && s.store.IsBookmarked(viewerID, p.ID),
 	}
 	if p.QuotedPostID != "" {

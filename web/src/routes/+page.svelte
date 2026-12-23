@@ -66,6 +66,7 @@
 		type UserListInfo,
 		type NotificationItem,
 		type PasskeyInfo,
+		type InteractionResponse,
 		type PostRevision,
 		type PostView,
 		type PluginConfigInfo,
@@ -139,6 +140,7 @@
 			{ key: 'blocks', label: 'ブロック' }
 		],
 		protocols: [
+			{ key: 'timeline', label: 'タイムライン表示' },
 			{ key: 'capabilities', label: '対応プロトコル' },
 			{ key: 'deliveries', label: '最近の配信' }
 		],
@@ -410,6 +412,7 @@
 	let composerSelectAllDestinations = $state(true);
 	let destinationsLoaded = false;
 	let postResults = $state<{ target: string; status: 'success' | 'error'; message: string }[]>([]);
+	let failedPostResults = $derived(postResults.filter((result) => result.status !== 'success'));
 	let concrntReady = $derived(isValidConcrntCredential(concrntIdentityKey));
 	let concrntSaved = $derived(concrntSavedKey !== '' && isValidConcrntCredential(concrntSavedKey));
 	let concrntTargetCommunity = $derived<CommunityInfo | null>(
@@ -550,9 +553,14 @@
 	let relayUrl = $state('');
 	let relayLabel = $state('');
 
+	let composerOpen = $state(false);
+	let likeBreakdownFor = $state<string | null>(null);
 	let composerText = $state('');
 	let composerVisibility = $state('public');
 	let composerDeliveries = $state<Delivery[]>([]);
+	let failedDeliveries = $derived(
+		composerDeliveries.filter((delivery) => delivery.status === 'failed' || delivery.status === 'refused')
+	);
 	let composerAttachments = $state<Attachment[]>([]);
 	let composerUploading = $state(false);
 	let composerEl: HTMLTextAreaElement | undefined = $state();
@@ -725,6 +733,8 @@
 		const saved = localStorage.getItem('knotia-theme');
 		if (saved === 'light' || saved === 'dark') theme = saved;
 		applyTheme(theme);
+		const savedFilter = localStorage.getItem('knotia-timeline-filter') ?? '';
+		if (FILTERS.some((f) => f.value === savedFilter)) filterProtocol = savedFilter;
 		try {
 			const rawDismissed = localStorage.getItem('knotia-dismissed-announcements');
 			if (rawDismissed) {
@@ -1587,11 +1597,8 @@
 		quotedPost = post;
 		error = '';
 		notice = '';
-		if (view !== 'home') {
-			void switchView('home').then(() => composerEl?.focus());
-		} else {
-			composerEl?.focus();
-		}
+		composerOpen = true;
+		void tick().then(() => composerEl?.focus());
 	}
 
 	function toggleComposerPoll() {
@@ -2077,8 +2084,8 @@
 
 	async function loadTrends() {
 		try {
-			const res = await api.trends(10);
-			trends = res.tags ?? [];
+			const res = await api.trends(5);
+			trends = (res.tags ?? []).slice(0, 5);
 		} catch {
 			trends = [];
 		}
@@ -3530,6 +3537,11 @@
 
 	async function setFilter(value: string) {
 		filterProtocol = value;
+		try {
+			localStorage.setItem('knotia-timeline-filter', value);
+		} catch {
+			// ignore storage errors
+		}
 		activeViewId = null;
 		error = '';
 		try {
@@ -3540,11 +3552,13 @@
 	}
 
 	function focusComposer() {
-		if (view !== 'home') {
-			void switchView('home').then(() => composerEl?.focus());
-		} else {
-			composerEl?.focus();
-		}
+		composerOpen = true;
+		error = '';
+		void tick().then(() => composerEl?.focus());
+	}
+
+	function closeComposer() {
+		composerOpen = false;
 	}
 
 	function describeError(e: unknown): string {
@@ -3654,6 +3668,7 @@
 				: await api.createDraft(payload);
 			const saved = res.draft;
 			resetComposer();
+			composerOpen = false;
 			await loadDrafts();
 			notice =
 				saved.status === 'scheduled' && saved.scheduled_at
@@ -3690,10 +3705,10 @@
 				quotedPost = null;
 			}
 		}
-		if (view !== 'home') await switchView('home');
 		error = '';
+		composerOpen = true;
 		notice = '下書きを編集中です。保存または投稿してください。';
-		if (composerEl) composerEl.focus();
+		void tick().then(() => composerEl?.focus());
 	}
 
 	async function publishDraftNow(draft: DraftInfo) {
@@ -4781,7 +4796,8 @@
 					}
 				}
 			}
-			postResults = results;
+			const failures = results.filter((result) => result.status === 'error');
+			postResults = failures;
 			if (anySuccess) {
 				resetComposer();
 				if (draftToDelete) {
@@ -4797,9 +4813,14 @@
 				await refreshMe();
 				if (view === 'profile') await loadProfilePosts();
 			}
-			const okCount = results.filter((result) => result.status === 'success').length;
-			const failCount = results.filter((result) => result.status === 'error').length;
-			notice = `投稿結果: 成功 ${okCount} 件 / 失敗 ${failCount} 件`;
+			const failCount = failures.length;
+			if (failCount > 0) {
+				notice = `投稿結果: 失敗 ${failCount} 件`;
+				composerOpen = true;
+			} else {
+				notice = '投稿しました';
+				composerOpen = false;
+			}
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -4954,7 +4975,65 @@
 		replacePost(updated);
 	}
 
-	async function nostrInteract(kind: 'like' | 'react' | 'repost', post: PostView, emoji: string) {
+	function knotiaLikeCount(post: PostView): number {
+		const byProtocol = post.reactions.by_protocol;
+		if (byProtocol && byProtocol.knotia) return byProtocol.knotia.likes ?? 0;
+		if (byProtocol && Object.keys(byProtocol).length > 0) return 0;
+		return post.reactions.likes ?? 0;
+	}
+
+	function likeBreakdownRows(post: PostView): { protocol: string; label: string; count: number }[] {
+		const order = ['knotia', 'activitypub', 'nostr', 'concrnt', 'matrix', 'atproto'];
+		const entries = Object.entries(post.reactions.by_protocol ?? {})
+			.filter(([, value]) => (value.likes ?? 0) > 0)
+			.map(([protocol, value]) => ({ protocol, label: protocolLabel(protocol), count: value.likes }));
+		entries.sort((a, b) => {
+			const ai = order.indexOf(a.protocol);
+			const bi = order.indexOf(b.protocol);
+			return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+		});
+		return entries;
+	}
+
+	function emojiEntries(post: PostView): { emoji: string; count: number; url: string; title: string }[] {
+		const urls = post.reactions.emoji_urls ?? {};
+		const byProtocol = post.reactions.by_protocol ?? {};
+		const entries = Object.entries(post.reactions.emojis ?? {}).map(([emoji, count]) => {
+			const platforms: string[] = [];
+			for (const [protocol, summary] of Object.entries(byProtocol)) {
+				const n = summary.emojis?.[emoji] ?? 0;
+				if (n > 0) platforms.push(`${protocolLabel(protocol)} ${n}`);
+			}
+			const mine = post.reactions.viewer_emojis?.includes(emoji);
+			const base = `${emoji} ${count}`;
+			const detail = platforms.length > 0 ? `（${platforms.join(' / ')}）` : '';
+			const hint = mine ? 'クリックで取り消し' : 'クリックでリアクション';
+			return {
+				emoji,
+				count,
+				url: urls[emoji] ?? '',
+				title: `${base}${detail} — ${hint}`
+			};
+		});
+		entries.sort((a, b) => b.count - a.count || a.emoji.localeCompare(b.emoji));
+		return entries;
+	}
+
+	function toggleLikeBreakdown(postId: string) {
+		likeBreakdownFor = likeBreakdownFor === postId ? null : postId;
+	}
+
+	function toggleEmojiReaction(post: PostView, emoji: string) {
+		const active = post.reactions.viewer_emojis?.includes(emoji) ?? false;
+		void interact('react', post, emoji, active);
+	}
+
+	async function nostrInteract(
+		kind: 'like' | 'react' | 'repost',
+		post: PostView,
+		emoji: string,
+		removing = false
+	) {
 		const targetEventID = post.source.source_object_id || '';
 		if (!targetEventID) throw new Error('Nostr イベント ID が不明です');
 		if (!nostrReady || !linkedNostr || npubToHex(linkedNostr.identifier) !== nostrPubkey.toLowerCase()) {
@@ -4964,43 +5043,64 @@
 			['e', targetEventID],
 			['p', post.author.id]
 		];
-		const signed =
-			kind === 'like'
-				? await signNostrEvent(7, '+', tags)
-				: kind === 'react'
-					? await signNostrEvent(7, emoji, tags)
-					: await signNostrEvent(6, '', tags);
+		let signed: NostrSignedEvent | null;
+		if (removing) {
+			const reactionEventID =
+				kind === 'like'
+					? post.reactions.viewer_like_event_id
+					: kind === 'react'
+						? post.reactions.viewer_emoji_event_ids?.[emoji]
+						: undefined;
+			if (!reactionEventID) {
+				throw new Error('取り消し対象の Nostr リアクション ID が不明です');
+			}
+			signed = await signNostrEvent(5, '', [
+				['e', reactionEventID],
+				['k', kind === 'repost' ? '6' : '7'],
+				['p', post.author.id]
+			]);
+		} else if (kind === 'like') {
+			signed = await signNostrEvent(7, '+', tags);
+		} else if (kind === 'react') {
+			signed = await signNostrEvent(7, emoji, tags);
+		} else {
+			signed = await signNostrEvent(6, '', tags);
+		}
 		if (!signed) throw new Error('Nostr イベントに署名できませんでした');
 		const res = await api.publishNostrEvent(signed as unknown as Record<string, unknown>);
-		notice = `Nostr に配信しました (${res.accepted_relays}/${res.total_relays} リレー)`;
-		const summary = { ...post.reactions };
-		if (kind === 'repost') {
-			summary.reposts = (summary.reposts ?? 0) + 1;
-		} else if (kind === 'like') {
-			summary.likes = (summary.likes ?? 0) + 1;
-		} else {
-			summary.emojis = { ...(summary.emojis ?? {}) };
-			summary.emojis[emoji] = (summary.emojis[emoji] ?? 0) + 1;
-		}
-		applyReactionUpdate(post.id, { ...post, reactions: summary });
+		notice = removing
+			? `Nostr のリアクションを取り消しました (${res.accepted_relays}/${res.total_relays} リレー)`
+			: `Nostr に配信しました (${res.accepted_relays}/${res.total_relays} リレー)`;
+		// The server mirrors the client-signed event into its local store.
+		const updated = await api.post(post.id);
+		applyReactionUpdate(post.id, updated);
 	}
 
-	async function interact(kind: 'like' | 'react' | 'repost', post: PostView, emoji = '') {
+	async function interact(
+		kind: 'like' | 'react' | 'repost',
+		post: PostView,
+		emoji = '',
+		removing = false
+	) {
 		if (!me || busy) return;
 		busy = true;
 		error = '';
 		notice = '';
 		emojiPickerFor = null;
+		likeBreakdownFor = null;
 		try {
 			if (post.source.protocol === 'nostr') {
-				await nostrInteract(kind, post, emoji);
+				await nostrInteract(kind, post, emoji, removing);
 				return;
 			}
-			let res;
+			let res: InteractionResponse;
 			if (kind === 'like') {
-				res = await api.like(post.id);
+				res = removing || post.reactions.viewer_liked ? await api.unlike(post.id) : await api.like(post.id);
 			} else if (kind === 'react') {
-				res = await api.react(post.id, emoji);
+				res =
+					removing || post.reactions.viewer_emojis?.includes(emoji)
+						? await api.unreact(post.id, emoji)
+						: await api.react(post.id, emoji);
 			} else {
 				res = await api.repost(post.id);
 			}
@@ -5011,6 +5111,9 @@
 				}
 			}
 			applyReactionUpdate(post.id, { ...post, reactions: res.summary });
+			if (removing || (kind === 'like' && post.reactions.viewer_liked)) {
+				notice = kind === 'like' ? 'いいねを取り消しました' : 'リアクションを取り消しました';
+			}
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -5432,10 +5535,38 @@
 					<Icon name="repost" size={18} />
 					{#if post.reactions.reposts > 0}<span>{post.reactions.reposts}</span>{/if}
 				</button>
-				<button class="icon-btn" onclick={() => interact('like', post)} title="いいね" aria-label="いいね">
-					<Icon name="star" size={18} />
-					{#if post.reactions.likes > 0}<span>{post.reactions.likes}</span>{/if}
-				</button>
+				<span class="like-wrap">
+					<button
+						class="icon-btn like-btn {post.reactions.viewer_liked ? 'active liked' : ''}"
+						onclick={() => interact('like', post)}
+						title={post.reactions.viewer_liked ? 'いいねを取り消す' : 'いいね'}
+						aria-label={post.reactions.viewer_liked ? 'いいねを取り消す' : 'いいね'}
+						aria-pressed={post.reactions.viewer_liked ? 'true' : 'false'}>
+						<Icon name="star" size={18} />
+					</button>
+					{#if (post.reactions.likes ?? 0) > 0 || post.reactions.viewer_liked}
+						<button
+							class="like-count {post.reactions.viewer_liked ? 'active' : ''}"
+							onclick={() => toggleLikeBreakdown(post.id)}
+							title="プラットフォーム別のいいね数"
+							aria-label="プラットフォーム別のいいね数">
+							{knotiaLikeCount(post)}
+						</button>
+					{/if}
+					<div class="like-breakdown {likeBreakdownFor === post.id ? 'open' : ''}" role="tooltip">
+						<div class="like-breakdown-title">プラットフォーム別のいいね</div>
+						{#if likeBreakdownRows(post).length > 0}
+							{#each likeBreakdownRows(post) as row (row.protocol)}
+								<div class="like-breakdown-row">
+									<span>{row.label}</span>
+									<strong>{row.count}</strong>
+								</div>
+							{/each}
+						{:else}
+							<div class="muted small">まだいいねはありません</div>
+						{/if}
+					</div>
+				</span>
 				<button
 					class="icon-btn {post.bookmarked ? 'active' : ''}"
 					onclick={() => toggleBookmark(post)}
@@ -5480,14 +5611,31 @@
 			{#if emojiPickerFor === post.id}
 				<div class="emoji-row">
 					{#each EMOJIS as emoji}
-						<button class="emoji-choice" onclick={() => interact('react', post, emoji)}>{emoji}</button>
+						<button
+							class="emoji-choice {post.reactions.viewer_emojis?.includes(emoji) ? 'active' : ''}"
+							onclick={() => toggleEmojiReaction(post, emoji)}
+							title={post.reactions.viewer_emojis?.includes(emoji) ? 'クリックで取り消し' : 'リアクション'}>
+							{emoji}
+						</button>
 					{/each}
 				</div>
 			{/if}
-			{#if post.reactions.emojis}
+			{#if emojiEntries(post).length > 0}
 				<div class="reactions-row">
-					{#each Object.entries(post.reactions.emojis) as [emoji, count]}
-						<span class="reaction-pill">{emoji} {count}</span>
+					{#each emojiEntries(post) as entry (entry.emoji)}
+						<button
+							class="reaction-pill {post.reactions.viewer_emojis?.includes(entry.emoji) ? 'active' : ''}"
+							onclick={() => toggleEmojiReaction(post, entry.emoji)}
+							title={entry.title}
+							aria-label={entry.title}
+							aria-pressed={post.reactions.viewer_emojis?.includes(entry.emoji) ?? false}>
+							{#if entry.url}
+								<img class="reaction-emoji-img" src={entry.url} alt={entry.emoji} loading="lazy" />
+							{:else}
+								<span class="reaction-emoji">{entry.emoji}</span>
+							{/if}
+							<span>{entry.count}</span>
+						</button>
 					{/each}
 				</div>
 			{/if}
@@ -6053,241 +6201,7 @@
 			{/if}
 
 			{#if view === 'home'}
-				<section class="composer-card">
-					<div class="composer-top">
-						{@render avatar(me, 'sm')}
-						<textarea
-							bind:this={composerEl}
-							bind:value={composerText}
-							rows="2"
-							placeholder="いまどうしてる？">
-						</textarea>
-					</div>
-					{#if quotedPost}
-						<div class="quote-preview">
-							<div class="quote-head">
-								<strong>{quotedPost.author.display_name || quotedPost.author.handle || quotedPost.author.id}</strong>
-								<span class="post-handle">{quotedPost.author.handle || ''}</span>
-							</div>
-							{#if quotedPost.content}
-								<p class="quote-content">{quotedPost.content}</p>
-							{/if}
-							<button class="ghost sm" type="button" onclick={() => (quotedPost = null)}>引用を解除</button>
-						</div>
-					{/if}
-					{#if composerPollEnabled}
-						<div class="poll-editor">
-							{#each composerPollOptions as _, i}
-								<div class="poll-editor-row">
-									<input
-										value={composerPollOptions[i]}
-										maxlength="80"
-										placeholder={`選択肢 ${i + 1}`}
-										oninput={(e) => setPollOption(i, (e.currentTarget as HTMLInputElement).value)} />
-									{#if composerPollOptions.length > 2}
-										<button
-											class="ghost sm"
-											type="button"
-											onclick={() => removePollOption(i)}
-											aria-label="選択肢を削除"
-											title="選択肢を削除">
-											×
-										</button>
-									{/if}
-								</div>
-							{/each}
-							{#if composerPollOptions.length < 4}
-								<button class="ghost sm" type="button" onclick={addPollOption}>+ 選択肢を追加</button>
-							{/if}
-							<div class="composer-row">
-								<label class="check-label">
-									<input type="checkbox" bind:checked={composerPollMultiple} /> 複数選択を許可
-								</label>
-								<label class="vis">
-									期間
-									<select bind:value={composerPollDuration}>
-										<option value={0}>無期限</option>
-										<option value={86400}>1日</option>
-										<option value={259200}>3日</option>
-										<option value={604800}>1週間</option>
-										<option value={2592000}>30日</option>
-									</select>
-								</label>
-							</div>
-						</div>
-					{/if}
-					{#if composerAttachments.length > 0 || composerUploading}
-						<div class="composer-media">
-							{#each composerAttachments as att (att.url)}
-								<div class="media-preview">
-									{#if att.media_type?.startsWith('video/')}
-										<!-- svelte-ignore a11y_media_has_caption -->
-										<video controls preload="metadata" src={att.url}></video>
-									{:else if att.media_type?.startsWith('audio/')}
-										<audio controls src={att.url}></audio>
-									{:else}
-										<img src={att.url} alt={att.description ?? ''} />
-									{/if}
-									<input
-										value={att.description ?? ''}
-										placeholder="説明（任意）"
-										maxlength="300"
-										oninput={(e) =>
-											updateComposerAttachmentDescription(
-												att.url,
-												(e.currentTarget as HTMLInputElement).value
-											)} />
-									<button
-										class="ghost sm"
-										type="button"
-										onclick={() => removeComposerAttachment(att.url)}
-										aria-label="メディアを削除"
-										title="メディアを削除">
-										×
-									</button>
-								</div>
-							{/each}
-							{#if composerUploading}<span class="muted small">アップロード中…</span>{/if}
-						</div>
-					{/if}
-					<div class="composer-row" style="margin-top: 8px; flex-wrap: wrap; gap: 6px; align-items: center">
-						<span class="muted small">投稿先（複数選択可）:</span>
-						<div class="chips">
-							<button
-								class="chip mini {allDestinationsSelected ? 'active' : ''}"
-								type="button"
-								title="利用可能なすべての投稿先を選択"
-								onclick={selectAllDestinations}>
-								すべて
-							</button>
-							{#each destinationOptions as option (option.value)}
-								<button
-									class="chip mini {composerDestinations.includes(option.value) ? 'active' : ''}"
-									type="button"
-									disabled={!option.enabled}
-									title={option.hint}
-									style={!option.enabled ? 'opacity: 0.45; cursor: not-allowed' : ''}
-									onclick={() => toggleDestination(option.value)}>
-									{option.label}
-								</button>
-							{/each}
-						</div>
-						{#if concrntTargetCommunity}
-							<span class="muted small">
-								Concrnt: {concrntTargetCommunity.name || concrntTargetCommunity.shortname || concrntTargetCommunity.uri}
-							</span>
-						{/if}
-						{#if matrixTargetRoom}
-							<span class="muted small">Matrix: {matrixTargetRoom.name || matrixTargetRoom.room_id}</span>
-						{/if}
-					</div>
-					{#if destinationOptions.some((option) => !option.enabled)}
-						<div class="muted small" style="margin-top: 4px">
-							無効な投稿先は設定・連携ページから有効化できます。
-							{#if concrntReady && !concrntTargetCommunity}
-								<button class="link-btn" type="button" onclick={() => void switchView('concrnt')}>
-									Concrnt の投稿先コミュニティを選ぶ
-								</button>
-							{/if}
-							{#if matrixSession && !matrixTargetRoom}
-								<button class="link-btn" type="button" onclick={() => void switchView('matrix')}>
-									Matrix の投稿先ルームを選ぶ
-								</button>
-							{/if}
-						</div>
-					{/if}
-					<div class="composer-actions">
-						<div class="spacer"></div>
-						<button class="ghost sm" type="button" onclick={toggleComposerPoll}>
-							{composerPollEnabled ? '投票を解除' : '投票'}
-						</button>
-						<label class="ghost sm media-add" title="メディアを追加">
-							<input
-								type="file"
-								accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,audio/mpeg"
-								multiple
-								onchange={onComposerFiles}
-								disabled={composerUploading || composerAttachments.length >= 4} />
-							メディア
-						</label>
-						<label class="vis">
-							公開範囲
-							<select bind:value={composerVisibility}>
-								{#each VISIBILITIES as v}
-									<option value={v}>{v}</option>
-								{/each}
-							</select>
-						</label>
-						<button
-							class="primary sm"
-							onclick={createPost}
-							disabled={busy || composerUploading || (!composerText.trim() && composerAttachments.length === 0 && !composerPollEnabled && !quotedPost)}>
-							投稿
-						</button>
-					</div>
-					<div class="composer-schedule-row">
-						{#if editingDraftId}
-							<span class="vis-tag">下書きを編集中</span>
-							<button class="link-btn" type="button" onclick={cancelDraftEdit} disabled={draftBusy}>
-								編集をやめる
-							</button>
-						{/if}
-						<label class="vis">
-							予約日時
-							<input type="datetime-local" bind:value={scheduleAt} />
-						</label>
-						<span class="spacer"></span>
-						<button
-							class="ghost sm"
-							type="button"
-							onclick={() => saveComposerDraft(false)}
-							disabled={draftBusy || busy || composerUploading}>
-							下書き保存
-						</button>
-						<button
-							class="ghost sm"
-							type="button"
-							onclick={() => saveComposerDraft(true)}
-							disabled={draftBusy || busy || composerUploading || !scheduleAt}>
-							{draftBusy ? '保存中…' : '予約投稿'}
-						</button>
-					</div>
-					{#if postResults.length > 0}
-						<div class="post-results" style="margin-top: 8px; display: flex; flex-direction: column; gap: 4px">
-							<strong class="small">投稿結果</strong>
-							{#each postResults as result}
-								<div class="post-result {result.status}" style="display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap">
-									<span class="delivery {result.status === 'success' ? 'delivered' : 'failed'}">{result.target}: {result.status === 'success' ? '成功' : '失敗'}</span>
-									{#if result.message}<span class="muted small">{result.message}</span>{/if}
-								</div>
-							{/each}
-						</div>
-					{:else if composerDeliveries.length > 0}
-						<div class="deliveries">
-							{#each composerDeliveries as d (d.id)}
-								<span class="delivery {d.status}">
-									{protocolLabel(d.protocol)}: {statusLabel(d.status)}{d.lossy ? ' · lossy' : ''}
-								</span>
-							{/each}
-						</div>
-						{#each composerDeliveries.filter((d) => d.status === 'refused' || d.status === 'failed') as d (d.id)}
-							<div class="delivery-reason">↳ {protocolLabel(d.protocol)}: {d.reason}</div>
-						{/each}
-					{/if}
-				</section>
 				<section class="timeline">
-					<div class="section-bar" style="flex-wrap: wrap; gap: 8px; margin-bottom: 10px">
-						<span class="muted small">タイムライン表示:</span>
-						<div class="chips">
-							{#each FILTERS as f}
-								<button
-									class="chip mini {filterProtocol === f.value ? 'active' : ''}"
-									onclick={() => void setFilter(f.value)}>
-									{f.label}
-								</button>
-							{/each}
-						</div>
-					</div>
 					{#if loading}<p class="empty">読み込み中…</p>{/if}
 					{#each timeline as post (post.id)}
 						{@render postCard(post)}
@@ -6576,7 +6490,7 @@
 						<p class="empty">読み込み中…</p>
 					{/if}
 					{#if !draftsLoading && drafts.length === 0}
-						<p class="empty">下書きや予約投稿はありません。ホームの投稿画面から「下書き保存」「予約投稿」で作成できます。</p>
+						<p class="empty">下書きや予約投稿はありません。投稿ボタンから開く投稿画面の「下書き保存」「予約投稿」で作成できます。</p>
 					{/if}
 					{#each drafts as d (d.id)}
 						<article class="draft-card">
@@ -7420,12 +7334,251 @@
 				</div>
 			</div>
 		{/if}
-		{#if view !== 'home' && !settingsOpen && !adminOpen}
+		{#if !settingsOpen && !adminOpen && !composerOpen}
 			<button class="mobile-fab" onclick={focusComposer} aria-label="投稿" title="投稿">
 				<Icon name="pen" size={20} />
 			</button>
 		{/if}
 	</div>
+	{#if composerOpen}
+		<div
+			class="modal-backdrop composer-backdrop"
+			role="presentation"
+			onclick={(e) => {
+				if (e.target === e.currentTarget) closeComposer();
+			}}>
+			<div class="modal-card composer-modal" role="dialog" aria-modal="true" aria-label="投稿">
+				<div class="composer-modal-head">
+					<h2>投稿</h2>
+					<button class="icon-btn" onclick={closeComposer} aria-label="閉じる" title="閉じる">
+						<Icon name="close" size={18} />
+					</button>
+				</div>
+				<section class="composer-card">
+					<div class="composer-top">
+						{@render avatar(me, 'sm')}
+						<textarea
+							bind:this={composerEl}
+							bind:value={composerText}
+							rows="2"
+							placeholder="いまどうしてる？">
+						</textarea>
+					</div>
+					{#if quotedPost}
+						<div class="quote-preview">
+							<div class="quote-head">
+								<strong>{quotedPost.author.display_name || quotedPost.author.handle || quotedPost.author.id}</strong>
+								<span class="post-handle">{quotedPost.author.handle || ''}</span>
+							</div>
+							{#if quotedPost.content}
+								<p class="quote-content">{quotedPost.content}</p>
+							{/if}
+							<button class="ghost sm" type="button" onclick={() => (quotedPost = null)}>引用を解除</button>
+						</div>
+					{/if}
+					{#if composerPollEnabled}
+						<div class="poll-editor">
+							{#each composerPollOptions as _, i}
+								<div class="poll-editor-row">
+									<input
+										value={composerPollOptions[i]}
+										maxlength="80"
+										placeholder={`選択肢 ${i + 1}`}
+										oninput={(e) => setPollOption(i, (e.currentTarget as HTMLInputElement).value)} />
+									{#if composerPollOptions.length > 2}
+										<button
+											class="ghost sm"
+											type="button"
+											onclick={() => removePollOption(i)}
+											aria-label="選択肢を削除"
+											title="選択肢を削除">
+											×
+										</button>
+									{/if}
+								</div>
+							{/each}
+							{#if composerPollOptions.length < 4}
+								<button class="ghost sm" type="button" onclick={addPollOption}>+ 選択肢を追加</button>
+							{/if}
+							<div class="composer-row">
+								<label class="check-label">
+									<input type="checkbox" bind:checked={composerPollMultiple} /> 複数選択を許可
+								</label>
+								<label class="vis">
+									期間
+									<select bind:value={composerPollDuration}>
+										<option value={0}>無期限</option>
+										<option value={86400}>1日</option>
+										<option value={259200}>3日</option>
+										<option value={604800}>1週間</option>
+										<option value={2592000}>30日</option>
+									</select>
+								</label>
+							</div>
+						</div>
+					{/if}
+					{#if composerAttachments.length > 0 || composerUploading}
+						<div class="composer-media">
+							{#each composerAttachments as att (att.url)}
+								<div class="media-preview">
+									{#if att.media_type?.startsWith('video/')}
+										<!-- svelte-ignore a11y_media_has_caption -->
+										<video controls preload="metadata" src={att.url}></video>
+									{:else if att.media_type?.startsWith('audio/')}
+										<audio controls src={att.url}></audio>
+									{:else}
+										<img src={att.url} alt={att.description ?? ''} />
+									{/if}
+									<input
+										value={att.description ?? ''}
+										placeholder="説明（任意）"
+										maxlength="300"
+										oninput={(e) =>
+											updateComposerAttachmentDescription(
+												att.url,
+												(e.currentTarget as HTMLInputElement).value
+											)} />
+									<button
+										class="ghost sm"
+										type="button"
+										onclick={() => removeComposerAttachment(att.url)}
+										aria-label="メディアを削除"
+										title="メディアを削除">
+										×
+									</button>
+								</div>
+							{/each}
+							{#if composerUploading}<span class="muted small">アップロード中…</span>{/if}
+						</div>
+					{/if}
+					<div class="composer-row" style="margin-top: 8px; flex-wrap: wrap; gap: 6px; align-items: center">
+						<span class="muted small">投稿先（複数選択可）:</span>
+						<div class="chips">
+							<button
+								class="chip mini {allDestinationsSelected ? 'active' : ''}"
+								type="button"
+								title="利用可能なすべての投稿先を選択"
+								onclick={selectAllDestinations}>
+								すべて
+							</button>
+							{#each destinationOptions as option (option.value)}
+								<button
+									class="chip mini {composerDestinations.includes(option.value) ? 'active' : ''}"
+									type="button"
+									disabled={!option.enabled}
+									title={option.hint}
+									style={!option.enabled ? 'opacity: 0.45; cursor: not-allowed' : ''}
+									onclick={() => toggleDestination(option.value)}>
+									{option.label}
+								</button>
+							{/each}
+						</div>
+						{#if concrntTargetCommunity}
+							<span class="muted small">
+								Concrnt: {concrntTargetCommunity.name || concrntTargetCommunity.shortname || concrntTargetCommunity.uri}
+							</span>
+						{/if}
+						{#if matrixTargetRoom}
+							<span class="muted small">Matrix: {matrixTargetRoom.name || matrixTargetRoom.room_id}</span>
+						{/if}
+					</div>
+					{#if destinationOptions.some((option) => !option.enabled)}
+						<div class="muted small" style="margin-top: 4px">
+							無効な投稿先は設定・連携ページから有効化できます。
+							{#if concrntReady && !concrntTargetCommunity}
+								<button class="link-btn" type="button" onclick={() => void switchView('concrnt')}>
+									Concrnt の投稿先コミュニティを選ぶ
+								</button>
+							{/if}
+							{#if matrixSession && !matrixTargetRoom}
+								<button class="link-btn" type="button" onclick={() => void switchView('matrix')}>
+									Matrix の投稿先ルームを選ぶ
+								</button>
+							{/if}
+						</div>
+					{/if}
+					<div class="composer-actions">
+						<div class="spacer"></div>
+						<button class="ghost sm" type="button" onclick={toggleComposerPoll}>
+							{composerPollEnabled ? '投票を解除' : '投票'}
+						</button>
+						<label class="ghost sm media-add" title="メディアを追加">
+							<input
+								type="file"
+								accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,audio/mpeg"
+								multiple
+								onchange={onComposerFiles}
+								disabled={composerUploading || composerAttachments.length >= 4} />
+							メディア
+						</label>
+						<label class="vis">
+							公開範囲
+							<select bind:value={composerVisibility}>
+								{#each VISIBILITIES as v}
+									<option value={v}>{v}</option>
+								{/each}
+							</select>
+						</label>
+						<button
+							class="primary sm"
+							onclick={createPost}
+							disabled={busy || composerUploading || (!composerText.trim() && composerAttachments.length === 0 && !composerPollEnabled && !quotedPost)}>
+							投稿
+						</button>
+					</div>
+					<div class="composer-schedule-row">
+						{#if editingDraftId}
+							<span class="vis-tag">下書きを編集中</span>
+							<button class="link-btn" type="button" onclick={cancelDraftEdit} disabled={draftBusy}>
+								編集をやめる
+							</button>
+						{/if}
+						<label class="vis">
+							予約日時
+							<input type="datetime-local" bind:value={scheduleAt} />
+						</label>
+						<span class="spacer"></span>
+						<button
+							class="ghost sm"
+							type="button"
+							onclick={() => saveComposerDraft(false)}
+							disabled={draftBusy || busy || composerUploading}>
+							下書き保存
+						</button>
+						<button
+							class="ghost sm"
+							type="button"
+							onclick={() => saveComposerDraft(true)}
+							disabled={draftBusy || busy || composerUploading || !scheduleAt}>
+							{draftBusy ? '保存中…' : '予約投稿'}
+						</button>
+					</div>
+					{#if failedPostResults.length > 0}
+						<div class="post-results" style="margin-top: 8px; display: flex; flex-direction: column; gap: 4px">
+							<strong class="small">投稿結果（失敗）</strong>
+							{#each failedPostResults as result}
+								<div class="post-result error" style="display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap">
+									<span class="delivery failed">{result.target}: 失敗</span>
+									{#if result.message}<span class="muted small">{result.message}</span>{/if}
+								</div>
+							{/each}
+						</div>
+					{:else if failedDeliveries.length > 0}
+						<div class="deliveries">
+							{#each failedDeliveries as d (d.id)}
+								<span class="delivery {d.status}">
+									{protocolLabel(d.protocol)}: {statusLabel(d.status)}{d.lossy ? ' · lossy' : ''}
+								</span>
+							{/each}
+						</div>
+						{#each failedDeliveries.filter((d) => d.reason) as d (d.id)}
+							<div class="delivery-reason">↳ {protocolLabel(d.protocol)}: {d.reason}</div>
+						{/each}
+					{/if}
+				</section>
+			</div>
+		</div>
+	{/if}
 	{#if settingsOpen}
 		<div
 			class="window-backdrop"
@@ -7976,6 +8129,24 @@
 						</div>
 					{:else if settingsSection === 'protocols'}
 						<div class="window-section">
+								<div class="settings-card {settingsSub === 'timeline' ? '' : 'subpage-hidden'}">
+									<h2><Icon name="globe" size={16} /> タイムライン表示</h2>
+									<p class="muted small">
+										ホームのタイムラインに表示する投稿のプロトコルを絞り込みます。カスタム連合タブを開いている間は、そのタブの設定が優先されます。
+									</p>
+									<div class="chips">
+										{#each FILTERS as f}
+											<button
+												class="chip mini {filterProtocol === f.value ? 'active' : ''}"
+												onclick={() => void setFilter(f.value)}>
+												{f.label}
+											</button>
+										{/each}
+									</div>
+									<p class="muted small" style="margin-top: 8px">
+										現在: {FILTERS.find((f) => f.value === filterProtocol)?.label ?? 'すべて'}
+									</p>
+								</div>
 								<div class="settings-card {settingsSub === 'capabilities' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="globe" size={16} /> 対応プロトコル</h2>
 									<table class="cap-table">

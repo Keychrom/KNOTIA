@@ -130,10 +130,55 @@ func (s *Service) SyncGlobal(ctx context.Context) (int, error) {
 		notes = notes[:maxGlobalNotes]
 	}
 	ingested := s.ingestNotes(notes, now)
+	s.refreshEngagement(ctx, s.localNostrAccounts(ctx))
 	s.mu.Lock()
 	s.globalSince = now
 	s.mu.Unlock()
 	return ingested, nil
+}
+
+// localNostrAccounts maps linked Nostr pubkeys (lowercase hex) to local
+// account IDs so reactions made by local users are attributed to KNOTIA.
+func (s *Service) localNostrAccounts(ctx context.Context) map[string]string {
+	out := make(map[string]string)
+	for _, acc := range s.store.ListAccounts() {
+		for _, li := range s.store.ListIdentities(acc.ID) {
+			if li.Protocol != model.ProtocolNostr || !li.Verified {
+				continue
+			}
+			if hexKey, err := s.adapter.IdentityPubKeyHex(ctx, li.Identifier); err == nil && hexKey != "" {
+				out[strings.ToLower(hexKey)] = acc.ID
+			}
+		}
+	}
+	return out
+}
+
+func (s *Service) refreshEngagement(ctx context.Context, localByPubkey map[string]string) int {
+	reactions := 0
+	for _, post := range s.store.ListTimeline(maxEngagementPosts, model.ProtocolNostr) {
+		noteID := post.Source.SourceObjectID
+		if noteID == "" {
+			continue
+		}
+		if likes, err := s.adapter.FetchReactions(ctx, noteID); err == nil {
+			for _, e := range likes {
+				localID := localByPubkey[strings.ToLower(e.AuthorID)]
+				if _, created := s.store.AddReaction(engagementReaction(post, e, false, localID)); created {
+					reactions++
+				}
+			}
+		}
+		if reposts, err := s.adapter.FetchReposts(ctx, noteID); err == nil {
+			for _, e := range reposts {
+				localID := localByPubkey[strings.ToLower(e.AuthorID)]
+				if _, created := s.store.AddReaction(engagementReaction(post, e, true, localID)); created {
+					reactions++
+				}
+			}
+		}
+	}
+	return reactions
 }
 
 func (s *Service) ingestNotes(notes []*serveradapter.RemotePost, now time.Time) int {
@@ -183,11 +228,13 @@ func (s *Service) SyncAccount(ctx context.Context, accountID string) (ingested, 
 	}
 
 	authorsSet := make(map[string]bool)
+	selfByPubkey := make(map[string]string)
 	for _, identifier := range relays {
 		self, err := s.adapter.IdentityPubKeyHex(ctx, identifier)
 		if err != nil {
 			continue
 		}
+		selfByPubkey[strings.ToLower(self)] = accountID
 		contacts, err := s.adapter.FetchContactList(ctx, self)
 		if err != nil {
 			continue
@@ -212,26 +259,7 @@ func (s *Service) SyncAccount(ctx context.Context, accountID string) (ingested, 
 	}
 	ingested = s.ingestNotes(notes, now)
 
-	for _, post := range s.store.ListTimeline(maxEngagementPosts, model.ProtocolNostr) {
-		noteID := post.Source.SourceObjectID
-		if noteID == "" {
-			continue
-		}
-		if likes, err := s.adapter.FetchReactions(ctx, noteID); err == nil {
-			for _, e := range likes {
-				if _, created := s.store.AddReaction(engagementReaction(post, e, false)); created {
-					reactions++
-				}
-			}
-		}
-		if reposts, err := s.adapter.FetchReposts(ctx, noteID); err == nil {
-			for _, e := range reposts {
-				if _, created := s.store.AddReaction(engagementReaction(post, e, true)); created {
-					reactions++
-				}
-			}
-		}
-	}
+	reactions = s.refreshEngagement(ctx, selfByPubkey)
 
 	s.mu.Lock()
 	s.since[accountID] = now
@@ -239,11 +267,14 @@ func (s *Service) SyncAccount(ctx context.Context, accountID string) (ingested, 
 	return ingested, reactions, nil
 }
 
-func engagementReaction(note model.Post, e nostradapter.Engagement, repost bool) *model.Reaction {
+func engagementReaction(note model.Post, e nostradapter.Engagement, repost bool, localAccountID string) *model.Reaction {
 	rec := model.Reaction{
-		ID:             model.NewID("reaction"),
-		PostID:         note.ID,
-		Actor:          model.Author{Protocol: model.ProtocolNostr, ID: e.AuthorID, Instance: note.Source.SourceInstance},
+		ID:     model.NewID("reaction"),
+		PostID: note.ID,
+		Actor: model.Author{
+			Protocol: model.ProtocolNostr, ID: e.AuthorID,
+			Instance: note.Source.SourceInstance, LocalAccountID: localAccountID,
+		},
 		Protocol:       model.ProtocolNostr,
 		SourceObjectID: e.EventID,
 		CreatedAt:      e.CreatedAt,
@@ -261,6 +292,7 @@ func engagementReaction(note model.Post, e nostradapter.Engagement, repost bool)
 	}
 	rec.Kind = model.ReactionKindEmoji
 	rec.Emoji = content
+	rec.EmojiURL = e.EmojiURL
 	rec.OriginalKind = "kind7:" + content
 	return &rec
 }

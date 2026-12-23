@@ -93,10 +93,30 @@ export interface Post {
 	source: Source;
 }
 
-export interface ReactionSummary {
+export interface ReactionProtocolSummary {
 	likes: number;
 	emojis?: Record<string, number>;
 	reposts: number;
+}
+
+export interface ReactionSummary {
+	likes: number;
+	emojis?: Record<string, number>;
+	emoji_urls?: Record<string, string>;
+	reposts: number;
+	by_protocol?: Record<string, ReactionProtocolSummary>;
+	viewer_liked?: boolean;
+	viewer_reposted?: boolean;
+	viewer_emojis?: string[];
+	viewer_like_event_id?: string;
+	viewer_emoji_event_ids?: Record<string, string>;
+}
+
+export interface InteractionResponse {
+	reaction?: unknown;
+	delivery?: Delivery;
+	removed?: boolean;
+	summary: ReactionSummary;
 }
 
 export interface PostView extends Post {
@@ -1276,20 +1296,31 @@ export const api = {
 			{ method: 'POST', body: JSON.stringify(body) }
 		),
 	like: (postId: string) =>
-		request<{ reaction: unknown; delivery?: Delivery; summary: ReactionSummary }>(
-			`/api/v1/posts/${encodeURIComponent(postId)}/like`,
-			{ method: 'POST' }
-		),
+		request<InteractionResponse>(`/api/v1/posts/${encodeURIComponent(postId)}/like`, {
+			method: 'POST'
+		}),
+	unlike: (postId: string) =>
+		request<InteractionResponse>(`/api/v1/posts/${encodeURIComponent(postId)}/like`, {
+			method: 'DELETE'
+		}),
 	react: (postId: string, emoji: string) =>
-		request<{ reaction: unknown; delivery?: Delivery; summary: ReactionSummary }>(
-			`/api/v1/posts/${encodeURIComponent(postId)}/react`,
-			{ method: 'POST', body: JSON.stringify({ emoji }) }
+		request<InteractionResponse>(`/api/v1/posts/${encodeURIComponent(postId)}/react`, {
+			method: 'POST',
+			body: JSON.stringify({ emoji })
+		}),
+	unreact: (postId: string, emoji: string) =>
+		request<InteractionResponse>(
+			`/api/v1/posts/${encodeURIComponent(postId)}/react?emoji=${encodeURIComponent(emoji)}`,
+			{ method: 'DELETE' }
 		),
 	repost: (postId: string) =>
-		request<{ reaction: unknown; delivery?: Delivery; summary: ReactionSummary }>(
-			`/api/v1/posts/${encodeURIComponent(postId)}/repost`,
-			{ method: 'POST' }
-		),
+		request<InteractionResponse>(`/api/v1/posts/${encodeURIComponent(postId)}/repost`, {
+			method: 'POST'
+		}),
+	unrepost: (postId: string) =>
+		request<InteractionResponse>(`/api/v1/posts/${encodeURIComponent(postId)}/repost`, {
+			method: 'DELETE'
+		}),
 	follow: (target: string) =>
 		request<{ follow: unknown; delivery?: Delivery }>('/api/v1/follows', {
 			method: 'POST',

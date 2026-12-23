@@ -279,6 +279,26 @@ func (m *Memory) GetPost(id string) (*model.Post, error) {
 	return clonePost(p), nil
 }
 
+// FindPostBySourceObjectID returns a non-deleted post imported from the given
+// protocol whose source object identifier matches sourceID.
+func (m *Memory) FindPostBySourceObjectID(protocol model.Protocol, sourceID string) *model.Post {
+	if strings.TrimSpace(sourceID) == "" {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, id := range m.postOrder {
+		p := m.posts[id]
+		if p == nil || p.Deleted {
+			continue
+		}
+		if p.Source.Protocol == protocol && p.Source.SourceObjectID == sourceID {
+			return clonePost(p)
+		}
+	}
+	return nil
+}
+
 // DeletePost soft-deletes a post owned by accountID.
 func (m *Memory) DeletePost(id, accountID string, at time.Time) error {
 	m.mu.Lock()
@@ -471,28 +491,138 @@ func (m *Memory) ListReactions(postID string) []model.Reaction {
 	return out
 }
 
-// SummarizeReactions aggregates reactions for a post.
+func reactionOrigin(r *model.Reaction) string {
+	// Reactions performed by a local KNOTIA account belong to KNOTIA even when
+	// they are delivered to a remote post's protocol.
+	if r.Actor.LocalAccountID != "" {
+		return string(model.ProtocolKnotia)
+	}
+	if r.Protocol != "" {
+		return string(r.Protocol)
+	}
+	return string(model.ProtocolKnotia)
+}
+
+// SummarizeReactions aggregates reactions for a post, including a per-platform
+// breakdown and custom emoji URLs.
 func (m *Memory) SummarizeReactions(postID string) model.ReactionSummary {
 	summary := model.ReactionSummary{}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	for _, r := range m.reactions {
-		if r.PostID != postID {
+	for _, id := range m.reactionOrder {
+		r := m.reactions[id]
+		if r == nil || r.PostID != postID {
 			continue
 		}
+		platform := reactionOrigin(r)
+		ps := summary.ByProtocol[platform]
 		switch r.Kind {
 		case model.ReactionKindLike:
 			summary.Likes++
+			ps.Likes++
 		case model.ReactionKindRepost:
 			summary.Reposts++
+			ps.Reposts++
 		case model.ReactionKindEmoji:
 			if summary.Emojis == nil {
 				summary.Emojis = make(map[string]int)
 			}
 			summary.Emojis[r.Emoji]++
+			if ps.Emojis == nil {
+				ps.Emojis = make(map[string]int)
+			}
+			ps.Emojis[r.Emoji]++
+			if r.EmojiURL != "" {
+				if summary.EmojiURLs == nil {
+					summary.EmojiURLs = make(map[string]string)
+				}
+				summary.EmojiURLs[r.Emoji] = r.EmojiURL
+			}
 		}
+		if summary.ByProtocol == nil {
+			summary.ByProtocol = make(map[string]model.ReactionProtocolSummary)
+		}
+		summary.ByProtocol[platform] = ps
 	}
 	return summary
+}
+
+func (m *Memory) removeReactionLocked(id string) *model.Reaction {
+	r, ok := m.reactions[id]
+	if !ok {
+		return nil
+	}
+	cp := *r
+	delete(m.reactions, id)
+	for i, rid := range m.reactionOrder {
+		if rid == id {
+			m.reactionOrder = append(m.reactionOrder[:i], m.reactionOrder[i+1:]...)
+			break
+		}
+	}
+	return &cp
+}
+
+// RemoveReactionByID deletes a reaction by its record ID.
+func (m *Memory) RemoveReactionByID(id string) *model.Reaction {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.removeReactionLocked(id)
+}
+
+// RemoveReactionMatching deletes the first reaction matching post/actor/kind/emoji.
+func (m *Memory) RemoveReactionMatching(postID, actorID, kind, emoji string) *model.Reaction {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range m.reactionOrder {
+		r := m.reactions[id]
+		if r == nil {
+			continue
+		}
+		if r.PostID == postID && r.Actor.ID == actorID && r.Kind == kind && r.Emoji == emoji {
+			return m.removeReactionLocked(id)
+		}
+	}
+	return nil
+}
+
+// RemoveReactionBySourceID deletes the reaction whose source object ID matches.
+func (m *Memory) RemoveReactionBySourceID(sourceID string) *model.Reaction {
+	if strings.TrimSpace(sourceID) == "" {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range m.reactionOrder {
+		r := m.reactions[id]
+		if r == nil {
+			continue
+		}
+		if r.SourceObjectID == sourceID {
+			return m.removeReactionLocked(id)
+		}
+	}
+	return nil
+}
+
+// RemoveReactionBySourceIDAndActor deletes a reaction by source object ID,
+// requiring the actor to match (used for inbound Undo activities).
+func (m *Memory) RemoveReactionBySourceIDAndActor(sourceID, actorID string) *model.Reaction {
+	if strings.TrimSpace(sourceID) == "" {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range m.reactionOrder {
+		r := m.reactions[id]
+		if r == nil {
+			continue
+		}
+		if r.SourceObjectID == sourceID && r.Actor.ID == actorID {
+			return m.removeReactionLocked(id)
+		}
+	}
+	return nil
 }
 
 // ---- Follows ----

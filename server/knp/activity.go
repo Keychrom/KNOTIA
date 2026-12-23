@@ -28,6 +28,7 @@ const (
 	ActivityReject     = "Reject"
 	ActivityLike       = "Like"
 	ActivityEmojiReact = "EmojiReact"
+	ActivityUndo       = "Undo"
 	ActivityAnnounce   = "Announce"
 	ActivityVote       = "Vote"
 	ActivityMove       = "Move"

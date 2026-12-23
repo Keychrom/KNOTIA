@@ -22,6 +22,13 @@ type BridgeNoteDeleter interface {
 	PublishBridgeDeletion(ctx context.Context, eventIDs []string) (eventID string, accepted, total int, err error)
 }
 
+// UndoReactionFederation is implemented by KNP/ActivityPub federation
+// services that can retract a previously delivered reaction (Unlike,
+// Undo EmojiReact or Undo Announce).
+type UndoReactionFederation interface {
+	DeliverReactionUndo(ctx context.Context, account *model.Account, target model.Post, kind, emoji, activityID string) *model.Delivery
+}
+
 // Router routes user operations to local storage or to the appropriate
 // protocol adapter, enforcing capability and privacy rules and recording
 // delivery attempts.
@@ -213,10 +220,12 @@ func (r *Router) normalizeAttachments(accountID string, in []model.Attachment) (
 	return out, nil
 }
 
-// InteractionResult is returned by Like, React and Repost.
+// InteractionResult is returned by Like, React, Repost and their removal
+// counterparts.
 type InteractionResult struct {
-	Reaction *model.Reaction `json:"reaction"`
+	Reaction *model.Reaction `json:"reaction,omitempty"`
 	Delivery *model.Delivery `json:"delivery,omitempty"`
+	Removed  bool            `json:"removed,omitempty"`
 }
 
 // FollowResult is returned by Follow.
@@ -708,6 +717,81 @@ func (r *Router) React(ctx context.Context, accountID, postID, emoji string) (*I
 // Repost reposts postID.
 func (r *Router) Repost(ctx context.Context, accountID, postID string) (*InteractionResult, error) {
 	return r.react(ctx, accountID, postID, model.ReactionKindRepost, "")
+}
+
+// Unlike removes the account's like from postID and retracts it on federated
+// targets that support Undo. It is idempotent: removing a missing like is a
+// no-op.
+func (r *Router) Unlike(ctx context.Context, accountID, postID string) (*InteractionResult, error) {
+	return r.unreact(ctx, accountID, postID, model.ReactionKindLike, "")
+}
+
+// Unreact removes the account's emoji reaction for postID.
+func (r *Router) Unreact(ctx context.Context, accountID, postID, emoji string) (*InteractionResult, error) {
+	emoji = strings.TrimSpace(emoji)
+	if emoji == "" {
+		return r.Unlike(ctx, accountID, postID)
+	}
+	return r.unreact(ctx, accountID, postID, model.ReactionKindEmoji, emoji)
+}
+
+// Unrepost removes the account's repost from postID.
+func (r *Router) Unrepost(ctx context.Context, accountID, postID string) (*InteractionResult, error) {
+	return r.unreact(ctx, accountID, postID, model.ReactionKindRepost, "")
+}
+
+func (r *Router) unreact(ctx context.Context, accountID, postID, kind, emoji string) (*InteractionResult, error) {
+	account, err := r.account(accountID)
+	if err != nil {
+		return nil, err
+	}
+	target, err := r.store.GetPost(postID)
+	if err != nil {
+		return nil, mapStoreErr(err)
+	}
+	if target.Deleted {
+		return nil, ErrNotFound
+	}
+	author := r.mapper.AuthorFromAccount(account)
+	var existing *model.Reaction
+	for _, rec := range r.store.ListReactions(target.ID) {
+		if rec.Kind != kind || rec.Emoji != emoji {
+			continue
+		}
+		if rec.Actor.ID == author.ID || rec.Actor.LocalAccountID == account.ID {
+			cp := rec
+			existing = &cp
+			break
+		}
+	}
+	if existing == nil {
+		return &InteractionResult{Removed: false}, nil
+	}
+	removed := r.store.RemoveReactionByID(existing.ID)
+	if removed == nil {
+		return &InteractionResult{Removed: false}, nil
+	}
+	result := &InteractionResult{Reaction: removed, Removed: true}
+
+	// Retract the reaction on the remote platform where it was delivered.
+	if r.isLocalPost(target) {
+		return result, nil
+	}
+	if target.Source.Protocol == model.ProtocolKnotia && r.native != nil {
+		if undo, ok := r.native.(UndoReactionFederation); ok {
+			result.Delivery = undo.DeliverReactionUndo(ctx, account, *target, kind, emoji, existing.SourceObjectID)
+		}
+		return result, nil
+	}
+	if target.Source.Protocol == model.ProtocolActivityPub && r.apub != nil {
+		if undo, ok := r.apub.(UndoReactionFederation); ok {
+			result.Delivery = undo.DeliverReactionUndo(ctx, account, *target, kind, emoji, existing.SourceObjectID)
+		}
+		return result, nil
+	}
+	// Other adapters/plugins: remove the local record only. Protocol-specific
+	// clients (for example Nostr browser signing) retract remotely themselves.
+	return result, nil
 }
 
 func (r *Router) react(ctx context.Context, accountID, postID, kind, emoji string) (*InteractionResult, error) {

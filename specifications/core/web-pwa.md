@@ -48,8 +48,10 @@ For viewports `<= 760px`:
   Concrnt, Matrix, フィードバック, 更新履歴, プロフィール, 設定, 管理) and
   account/theme/logout/install/compose actions live in a slide-in menu drawer
   opened from メニュー.
-- A floating compose button appears on non-home views and returns to Home with
-  the composer focused.
+- A floating compose button appears on all views and opens the global compose
+  modal (v0.8.34). The Home timeline no longer embeds the composer inline; the
+  sidebar compose button, drawer 「投稿する」, FAB and quote actions all open the
+  same modal.
 - Safe-area insets are applied to the bottom bar, top header, drawer, settings
   windows and content padding (`env(safe-area-inset-*)`).
 - Post cards use tighter padding, larger action touch targets (≈40px), readable
@@ -58,3 +60,18 @@ For viewports `<= 760px`:
 - Settings and admin windows switch from a narrow icon rail to a horizontal
   scrollable tab bar at the top; settings sub-navigation chips remain available
   and stick above the content (nested sidebar sublists are hidden on mobile).
+
+## 4. Feed and post UI (v0.8.34)
+
+- Like buttons show the KNOTIA like count by default; hovering/focusing (or
+  tapping the count) reveals per-platform like counts from `by_protocol`.
+- Active like state is highlighted (`aria-pressed`, filled icon, accent
+  background). Pressing like again removes it. Emoji reaction pills and the
+  picker toggle the viewer's reaction and render custom emoji images when
+  `emoji_urls` is present.
+- The protocol filter chips were removed from the Home timeline header and
+  moved to Settings → プロトコル・配信 → タイムライン表示 (persisted in
+  `localStorage`).
+- The sidebar trends card requests and displays at most 5 tags.
+- The composer's per-target result list shows only failures; successful
+  targets collapse to a short 「投稿しました」 notice.

@@ -1,0 +1,51 @@
+{
+  "version": "0.8.34",
+  "released_at": "2026-12-27T21:00:00+09:00",
+  "title": "アップデート: いいね・絵文字リアクションのプラットフォーム別表示、いいね取消、投稿画面のモーダル化と UI 整理",
+  "summary": "いいねボタンは KNOTIA のいいね数を既定表示し、ホバー（タップ）でプラットフォーム別のいいね数を確認できるようにしました。Misskey・Akkoma（ActivityPub）、Concrnt、Nostr の絵文字リアクションを取り込んで表示し、カスタム絵文字画像にも対応します。いいねは再クリックで取り消し可能（ActivityPub/KNP は Undo、Nostr は NIP-09 kind 5 をブラウザー署名）になり、押下状態が分かりやすくなりました。ホームのタイムライン表示フィルターは設定へ移動、トレンドは上位5件、投稿結果は失敗時のみ表示、投稿画面はホームからモーダルへ移しました。",
+  "sections": [
+    {
+      "title": "いいね・リアクション",
+      "items": [
+        "投稿のリアクションサマリーに by_protocol（knotia / activitypub / nostr / concrnt / matrix / atproto ごとの likes・emojis・reposts）と emoji_urls を追加しました。ローカル KNOTIA アカウントのリアクションは配信先プロトコルに関わらず knotia として集計します。",
+        "いいねボタンの既定表示は KNOTIA のいいね数に変更しました。マウスホバー／フォーカス（タッチ端末では件数ボタンをタップ）でプラットフォーム別のいいね数ポップオーバーを表示します。",
+        "Viewer 状態（viewer_liked / viewer_reposted / viewer_emojis / viewer_like_event_id / viewer_emoji_event_ids）を投稿 API に含め、いいね済みはアイコン塗りつぶし・アクセント色・aria-pressed で明示します。",
+        "いいね・絵文字リアクションのトグル対応: いいね済みでもう一度押すと取り消し、絵文字ピル／ピッカーも同じ絵文字を再クリックで取り消せます。API に DELETE /api/v1/posts/{id}/like、DELETE /api/v1/posts/{id}/react?emoji=…、DELETE /api/v1/posts/{id}/repost を追加しました。",
+        "取消の連携: ActivityPub は元の Like / EmojiReact / Announce を包んだ Undo を送信、KNP は元のアクティビティ ID を指定した Undo を送信、Nostr はブラウザーで NIP-09 kind 5 削除イベントを署名・配信します。Concrnt の受信リアクションは次回同期で照合・削除します。",
+        "ActivityPub の受信リアクション拡張: Akkoma/Pleroma の EmojiReact（content）に加え、Misskey の Like 拡張（_misskey_reaction / content）を絵文字リアクションとして取り込みます。tag の Emoji オブジェクト（icon.url）からカスタム絵文字画像 URL を取得します。Undo（埋め込みアクティビティ／裸の IRI）で取り消しにも対応しました。",
+        "Concrnt の受信リアクション: net.concrnt.core.associations を読み、a/like.json をいいね、a/reaction.json（shortcode・imageUrl）を絵文字リアクションとして保存します。直近20件の Concrnt 投稿を毎同期で照合し、削除されたアソシエーションをローカルから除去します。",
+        "Nostr のリアクション拡張: グローバル同期でも直近投稿の kind 7 / kind 6 を取得し、NIP-30 emoji タグの画像 URL を emoji_url として保持します。ブラウザー署名の kind 7 / kind 6 / kind 5 はサーバー側で即座にローカルへ反映するため、再読み込みを待たずに viewer 状態と件数が更新されます。",
+        "絵文字リアクションのピルはプラットフォーム別件数をツールチップに表示し、カスタム絵文字は画像で描画します。"
+      ]
+    },
+    {
+      "title": "タイムライン・投稿 UI",
+      "items": [
+        "ホームのタイムライン上部にあったプロトコル絞り込みチップ（タイムライン表示）を削除し、設定 → プロトコル・配信 → タイムライン表示 へ移動しました。選択は localStorage に保存され、次回起動時も適用されます。",
+        "トレンド（右サイドバー）は上位5件のみ取得・表示するようにしました。",
+        "投稿画面をホームのインライン表示からモーダルダイアログへ移動しました。サイドバーの投稿ボタン、モバイルメニューの「投稿する」、FAB（ホームを含む全画面）、引用操作から開きます。",
+        "投稿結果の表示を失敗時のみに変更しました。成功した投稿先の一覧や成功件数は表示せず、全成功時は「投稿しました」の短い通知のみ、失敗時は失敗した投稿先と理由（および失敗した配信）のみを表示します。"
+      ]
+    },
+    {
+      "title": "テスト・確認",
+      "items": [
+        "API テスト: プラットフォーム別いいね集計・viewer 状態・いいね/絵文字のトグルと二重取消の冪等性。",
+        "ActivityPub テスト: Misskey Like（_misskey_reaction）・Akkoma EmojiReact（カスタム絵文字タグ）の受信、埋め込み/IRI の Undo、送信側 Unlike の Undo アクティビティ。",
+        "Nostr API テスト: クライアント署名 kind 7 / kind 5 の即時ローカル反映と viewer 状態更新。",
+        "Concrnt テスト: associations 取得・プロフィール/カスタム絵文字付きリアクション保存・削除時の照合。",
+        "全 Go テスト / go vet / Svelte チェック / フロントエンド本番ビルドを実行。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "Misskey と Akkoma のリアクションは ActivityPub として取り込むため、プラットフォーム別集計では activitypub にまとまります。",
+        "Concrnt へのリアクション投稿（クライアント署名 association の書き込み）は未対応です。表示・受信の取り込みと削除の照合のみ対応します。",
+        "Nostr のいいね取消はリレーが NIP-09 削除イベントを尊重するかどうかに依存します。",
+        "タイムライン表示の設定はブラウザー（localStorage）ごとに保存されます。",
+        "バージョンを 0.8.34 に更新しました。"
+      ]
+    }
+  ]
+}

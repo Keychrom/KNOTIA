@@ -40,7 +40,7 @@ Connect KNOTIA with Nostr relays while keeping public-key identity primary.
 | kind 1 with `e` tag (root/reply) | Reply (`in_reply_to`) |
 | kind 6 repost | Reaction `repost` |
 | kind 7 `+` / empty | Reaction `like` |
-| kind 7 other content | Reaction `emoji` |
+| kind 7 other content | Reaction `emoji` (NIP-30 `emoji` tag URL → `emoji_url`) |
 | kind 5 deletion request | Delete (best-effort) |
 | kind 3 contact list | Follow set |
 
@@ -98,3 +98,19 @@ NIP-01 (events), NIP-02 (contact list), NIP-07 / NIP-46 (signer integration), NI
   attribution in content), not by a per-user Nostr identity. Some relays
   enforce their own event size/policy limits; bridge content is capped at
   32 KiB and the result reports accepted/total relays.
+
+## 8. Reaction display and toggling (v0.8.34)
+
+- The sync service refreshes kind 7 reactions and kind 6 reposts for the newest
+  cached Nostr notes during both global sync and per-account sync. Reactions
+  authored by a local account's verified linked pubkey are attributed to the
+  `knotia` platform; other authors are attributed to `nostr`.
+- Client-signed kind 7 reactions and kind 6 reposts published through
+  `POST /api/v1/nostr/events` are mirrored into the local store immediately so
+  viewer state (`viewer_liked`, `viewer_emojis`, `viewer_like_event_id`,
+  `viewer_emoji_event_ids`) and counts update without waiting for the next
+  relay sync.
+- Toggling off a reaction signs a NIP-09 kind 5 deletion event in the browser
+  targeting the original reaction event ID (`e` tag with `k` tag `7`/`6`); the
+  API applies the deletion to the local store when the event is accepted by
+  the relays.

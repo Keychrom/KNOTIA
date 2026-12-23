@@ -77,17 +77,28 @@ type NoteAttachment struct {
 	Height    int      `json:"height,omitempty"`
 }
 
+// ActivityTag is an ActivityStreams tag (used for custom emoji metadata).
+type ActivityTag struct {
+	Type string `json:"type,omitempty"`
+	Name string `json:"name,omitempty"`
+	Icon *struct {
+		URL string `json:"url"`
+	} `json:"icon,omitempty"`
+}
+
 // Activity is an ActivityStreams activity envelope.
 type Activity struct {
-	Context   any             `json:"@context,omitempty"`
-	ID        string          `json:"id"`
-	Type      string          `json:"type"`
-	Actor     string          `json:"actor,omitempty"`
-	Object    json.RawMessage `json:"object,omitempty"`
-	To        []string        `json:"to,omitempty"`
-	CC        []string        `json:"cc,omitempty"`
-	Published *time.Time      `json:"published,omitempty"`
-	Content   string          `json:"content,omitempty"` // EmojiReact payload where used
+	Context         any             `json:"@context,omitempty"`
+	ID              string          `json:"id"`
+	Type            string          `json:"type"`
+	Actor           string          `json:"actor,omitempty"`
+	Object          json.RawMessage `json:"object,omitempty"`
+	To              []string        `json:"to,omitempty"`
+	CC              []string        `json:"cc,omitempty"`
+	Published       *time.Time      `json:"published,omitempty"`
+	Content         string          `json:"content,omitempty"` // EmojiReact payload where used
+	MisskeyReaction string          `json:"_misskey_reaction,omitempty"`
+	Tag             []ActivityTag   `json:"tag,omitempty"`
 }
 
 // QuestionOption is one choice of an ActivityStreams Question (poll).

@@ -486,6 +486,82 @@ func (s *Service) DeliverReaction(ctx context.Context, account *model.Account, t
 	return d
 }
 
+// DeliverReactionUndo sends an Undo activity retracting a Like, EmojiReact or
+// Announce previously delivered to a remote ActivityPub inbox.
+func (s *Service) DeliverReactionUndo(ctx context.Context, account *model.Account, target model.Post, kind, emoji, activityID string) *model.Delivery {
+	now := s.clock()
+	innerType := "Like"
+	capability := "unlike"
+	switch kind {
+	case model.ReactionKindEmoji:
+		innerType = "EmojiReact"
+		capability = "undo_emoji_react"
+	case model.ReactionKindRepost:
+		innerType = "Announce"
+		capability = "undo_announce"
+	}
+	objectID := target.Source.SourceObjectID
+	if objectID == "" {
+		objectID = target.ID
+	}
+	d := &model.Delivery{
+		ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolActivityPub,
+		Capability: capability, Target: HostFromURL(target.Author.ID), CreatedAt: now,
+	}
+	if !s.store.IsInstanceAllowed(HostFromURL(target.Author.ID)) {
+		d.Status = model.DeliveryRefused
+		d.Reason = "instance is blocked by federation policy"
+		s.store.AddDelivery(*d)
+		return d
+	}
+	remote, err := s.fetchActor(ctx, target.Author.ID)
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		s.store.AddDelivery(*d)
+		return d
+	}
+	innerID := strings.TrimSpace(activityID)
+	if innerID == "" {
+		innerID = s.instanceURL + "/ap/activities/" + innerType + "/" + model.RandomToken(8)
+	}
+	rawObject, _ := json.Marshal(objectID)
+	inner := Activity{
+		ID:     innerID,
+		Type:   innerType,
+		Actor:  s.actorURL(account),
+		Object: rawObject,
+	}
+	if kind == model.ReactionKindEmoji {
+		inner.Content = emoji
+	}
+	rawInner, _ := json.Marshal(inner)
+	activity := Activity{
+		Context: []any{ASContext, SecurityContext},
+		ID:      s.instanceURL + "/ap/activities/undo/" + model.RandomToken(8),
+		Type:    "Undo",
+		Actor:   s.actorURL(account),
+		Object:  rawInner,
+		To:      []string{target.Author.ID},
+	}
+	inbox := preferredInbox(remote)
+	if inbox == "" {
+		d.Status = model.DeliveryFailed
+		d.Reason = "remote actor has no inbox"
+		s.store.AddDelivery(*d)
+		return d
+	}
+	if err := s.deliverActivity(ctx, account, inbox, activity); err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+	} else {
+		d.Status = model.DeliveryDelivered
+		d.RemoteObjectID = activity.ID
+	}
+	s.recordDelivery(account.ID, inbox, activity, d)
+	return d
+}
+
 func rawString(v string) json.RawMessage {
 	b, _ := json.Marshal(v)
 	return b
@@ -995,6 +1071,17 @@ func (s *Service) applyFollow(ctx context.Context, act *Activity, remote *Actor)
 
 func (s *Service) applyUndo(act *Activity, remote *Actor) error {
 	refType := ObjectString(act.Object, "type")
+	if refType == "Like" || refType == "EmojiReact" || refType == "Announce" {
+		return s.applyUndoReaction(act, remote)
+	}
+	// Object may be a bare activity IRI (for example an Undo of a Misskey Like).
+	if refType == "" {
+		if objectID := ObjectID(act.Object); objectID != "" {
+			if rec := s.store.RemoveReactionBySourceIDAndActor(objectID, remote.ID); rec != nil {
+				return nil
+			}
+		}
+	}
 	if refType == "" || refType == "Follow" {
 		for _, account := range s.store.ListAccounts() {
 			if s.store.IsFollowing(remote.ID, account.ID) {
@@ -1002,6 +1089,53 @@ func (s *Service) applyUndo(act *Activity, remote *Actor) error {
 			}
 		}
 	}
+	return nil
+}
+
+func (s *Service) applyUndoReaction(act *Activity, remote *Actor) error {
+	innerType := ObjectString(act.Object, "type")
+	innerID := ObjectString(act.Object, "id")
+	if innerID != "" {
+		if rec := s.store.RemoveReactionBySourceIDAndActor(innerID, remote.ID); rec != nil {
+			return nil
+		}
+	}
+	postURL := ObjectString(act.Object, "object")
+	if postURL == "" {
+		return nil
+	}
+	var (
+		post *model.Post
+		err  error
+	)
+	if localID, ok := s.localPostIDFromObjectURL(postURL); ok {
+		post, err = s.store.GetPost(localID)
+	} else {
+		post, err = s.store.GetPost(interop.CanonicalRemoteID(model.ProtocolActivityPub, postURL))
+	}
+	if err != nil || post.Deleted {
+		return nil
+	}
+	innerContent := ObjectString(act.Object, "content")
+	if innerContent == "" {
+		innerContent = ObjectString(act.Object, "_misskey_reaction")
+	}
+	var kind, emoji string
+	switch innerType {
+	case "Like":
+		if strings.TrimSpace(innerContent) != "" && strings.TrimSpace(innerContent) != "+" {
+			kind, emoji = model.ReactionKindEmoji, strings.TrimSpace(innerContent)
+		} else {
+			kind = model.ReactionKindLike
+		}
+	case "EmojiReact":
+		kind, emoji = model.ReactionKindEmoji, strings.TrimSpace(innerContent)
+	case "Announce":
+		kind = model.ReactionKindRepost
+	default:
+		return nil
+	}
+	s.store.RemoveReactionMatching(post.ID, remote.ID, kind, emoji)
 	return nil
 }
 
@@ -1183,24 +1317,9 @@ func (s *Service) applyReaction(act *Activity, remote *Actor) error {
 	if err != nil || post.Deleted {
 		return nil
 	}
-	var kind, emoji string
-	switch act.Type {
-	case "Like":
-		kind = model.ReactionKindLike
-	case "Announce":
-		kind = model.ReactionKindRepost
-	case "EmojiReact":
-		kind = model.ReactionKindEmoji
-		emoji = strings.TrimSpace(act.Content)
-		if emoji == "" {
-			emoji = strings.TrimSpace(ObjectString(act.Object, "content"))
-		}
-		if emoji == "" {
-			emoji = strings.TrimSpace(ObjectString(act.Object, "emoji"))
-		}
-		if emoji == "" {
-			return nil
-		}
+	kind, emoji, emojiURL := reactionFromActivity(act)
+	if kind == "" {
+		return nil
 	}
 	now := s.clock()
 	actor := s.remoteAuthor(remote)
@@ -1210,7 +1329,8 @@ func (s *Service) applyReaction(act *Activity, remote *Actor) error {
 	}
 	rec := model.Reaction{
 		ID: model.NewID("reaction"), PostID: post.ID, Actor: actor, Kind: kind, Emoji: emoji,
-		OriginalKind: originalKind, Protocol: model.ProtocolActivityPub, SourceObjectID: act.ID, CreatedAt: now,
+		EmojiURL: emojiURL, OriginalKind: originalKind, Protocol: model.ProtocolActivityPub,
+		SourceObjectID: act.ID, CreatedAt: now,
 	}
 	if _, created := s.store.AddReaction(&rec); created && post.Author.LocalAccountID != "" {
 		notifType := model.NotificationLike
@@ -1229,6 +1349,56 @@ func (s *Service) applyReaction(act *Activity, remote *Actor) error {
 		})
 	}
 	return nil
+}
+
+// reactionFromActivity maps ActivityPub Like / EmojiReact / Announce to a
+// unified reaction. It understands Akkoma/Pleroma EmojiReact (content) and
+// Misskey's Like extension (_misskey_reaction / content) including custom
+// emoji tags.
+func reactionFromActivity(act *Activity) (kind, emoji, emojiURL string) {
+	switch act.Type {
+	case "Like":
+		raw := strings.TrimSpace(act.MisskeyReaction)
+		if raw == "" {
+			raw = strings.TrimSpace(act.Content)
+		}
+		if raw == "" || raw == "+" {
+			return model.ReactionKindLike, "", ""
+		}
+		return model.ReactionKindEmoji, raw, emojiURLFromTags(act.Tag, raw)
+	case "EmojiReact":
+		raw := strings.TrimSpace(act.Content)
+		if raw == "" {
+			raw = strings.TrimSpace(act.MisskeyReaction)
+		}
+		if raw == "" {
+			raw = strings.TrimSpace(ObjectString(act.Object, "content"))
+		}
+		if raw == "" {
+			raw = strings.TrimSpace(ObjectString(act.Object, "emoji"))
+		}
+		if raw == "" {
+			return "", "", ""
+		}
+		return model.ReactionKindEmoji, raw, emojiURLFromTags(act.Tag, raw)
+	case "Announce":
+		return model.ReactionKindRepost, "", ""
+	}
+	return "", "", ""
+}
+
+func emojiURLFromTags(tags []ActivityTag, emoji string) string {
+	want := strings.Trim(emoji, ":")
+	for _, tag := range tags {
+		if tag.Icon == nil || strings.TrimSpace(tag.Icon.URL) == "" {
+			continue
+		}
+		name := strings.TrimSpace(tag.Name)
+		if name == emoji || strings.Trim(name, ":") == want {
+			return strings.TrimSpace(tag.Icon.URL)
+		}
+	}
+	return ""
 }
 
 func (s *Service) alreadyProcessed(id string) bool {

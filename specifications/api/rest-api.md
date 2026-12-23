@@ -80,7 +80,12 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
 - **Timeline:** home/local/global timelines with `protocol`, `community` and
   `limit`; saved custom timeline views and reorder; SSE stream.
 - **Posts & interactions:** create/update/delete, replies, threads, revisions,
-  likes, emoji reactions, reposts, polls, bookmarks, crossposts.
+  likes, emoji reactions, reposts, polls, bookmarks, crossposts. Reactions can
+  be removed with `DELETE /api/v1/posts/{id}/like`,
+  `DELETE /api/v1/posts/{id}/react?emoji=…` and
+  `DELETE /api/v1/posts/{id}/repost` (v0.8.34). Post reaction summaries include
+  `by_protocol` breakdowns, `emoji_urls` for custom emoji, and `viewer_*`
+  fields for the authenticated viewer.
 - **Media:** multipart upload (`file`, max 25 MiB, JPEG/PNG/GIF/WebP,
   MP4/WebM, MP3), owner library list/delete, public `/media/{id}` serving.
 - **Social:** search, trends, notifications (mark read / individual read),

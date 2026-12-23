@@ -34,7 +34,9 @@ const (
 	entityCacheTTL   = 10 * time.Minute
 	profileCacheTTL  = 10 * time.Minute
 
-	schemaCommunityTimeline = "https://schema.concrnt.world/t/community.json"
+	schemaCommunityTimeline   = "https://schema.concrnt.world/t/community.json"
+	schemaLikeAssociation     = "https://schema.concrnt.world/a/like.json"
+	schemaReactionAssociation = "https://schema.concrnt.world/a/reaction.json"
 )
 
 var (
@@ -125,6 +127,22 @@ type TimelineEntry struct {
 	Href      string    `json:"href"`
 	Timestamp time.Time `json:"timestamp"`
 	Source    string    `json:"source"`
+}
+
+// Association is a Concrnt association document (like or emoji reaction)
+// targeting a message. KNOTIA displays these as reactions on ingested posts.
+type Association struct {
+	CCFS        string    `json:"ccfs,omitempty"`
+	Author      string    `json:"author"`
+	Handle      string    `json:"handle,omitempty"`
+	DisplayName string    `json:"display_name,omitempty"`
+	AvatarURL   string    `json:"avatar_url,omitempty"`
+	Instance    string    `json:"instance,omitempty"`
+	Schema      string    `json:"schema"`
+	Target      string    `json:"associate"`
+	Shortcode   string    `json:"shortcode,omitempty"`
+	ImageURL    string    `json:"image_url,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // Adapter implements read-only Concrnt federation.
@@ -578,6 +596,129 @@ func (a *Adapter) FetchPost(ctx context.Context, objectID string) (*adapter.Remo
 // CommittedPost maps a client-signed Concrnt commit envelope to a RemotePost
 // immediately, so posts committed from KNOTIA appear in its timelines without
 // waiting for the community timeline ingestion cycle.
+// FetchAssociations returns like and emoji reaction associations attached to
+// a Concrnt message URI through the server's net.concrnt.core.associations
+// endpoint.
+func (a *Adapter) FetchAssociations(ctx context.Context, targetURI string) ([]Association, error) {
+	targetURI = strings.TrimSpace(targetURI)
+	if !strings.HasPrefix(strings.ToLower(targetURI), "cckv://") {
+		return nil, fmt.Errorf("%w: association target must be a cckv URI", adapter.ErrInvalidInput)
+	}
+	owner := ownerOfURI(targetURI)
+	candidates := make([]string, 0, 2)
+	addCandidate := func(base string) {
+		base = strings.TrimRight(strings.TrimSpace(base), "/")
+		if base == "" {
+			return
+		}
+		for _, c := range candidates {
+			if c == base {
+				return
+			}
+		}
+		candidates = append(candidates, base)
+	}
+	if owner != "" {
+		if domain, _, err := a.entityDomain(ctx, owner); err == nil {
+			addCandidate(serverBaseForHost(domain))
+		}
+	}
+	for _, base := range a.BaseURLs() {
+		addCandidate(base)
+	}
+	var (
+		items   []associationItem
+		lastErr error
+	)
+	for _, base := range candidates {
+		server, err := a.getServer(ctx, base)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		endpoint, err := endpointURL(base, server, "net.concrnt.core.associations", map[string]string{
+			"uri":   targetURI,
+			"limit": "100",
+		})
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		var resp struct {
+			Items []associationItem `json:"items"`
+		}
+		if _, err := a.getJSON(ctx, endpoint, &resp); err != nil {
+			lastErr = err
+			continue
+		}
+		items = resp.Items
+		lastErr = nil
+		break
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	out := make([]Association, 0, len(items))
+	for _, item := range items {
+		rawDoc := strings.TrimSpace(item.Document)
+		if rawDoc == "" {
+			continue
+		}
+		var doc concrntDocument
+		if json.Unmarshal([]byte(rawDoc), &doc) != nil {
+			continue
+		}
+		schema := strings.ToLower(strings.TrimSpace(doc.Schema))
+		if schema != schemaLikeAssociation && schema != schemaReactionAssociation {
+			continue
+		}
+		author := strings.TrimSpace(doc.Author)
+		if author == "" {
+			continue
+		}
+		assoc := Association{
+			CCFS:      strings.TrimSpace(item.CCFS),
+			Author:    author,
+			Handle:    "@" + author,
+			Schema:    schema,
+			Target:    strings.TrimSpace(doc.Associate),
+			CreatedAt: doc.CreatedAt,
+		}
+		if schema == schemaReactionAssociation {
+			var val struct {
+				ImageURL  string `json:"imageUrl"`
+				Shortcode string `json:"shortcode"`
+			}
+			if json.Unmarshal(doc.Value, &val) == nil {
+				assoc.ImageURL = strings.TrimSpace(val.ImageURL)
+				assoc.Shortcode = strings.TrimSpace(val.Shortcode)
+			}
+			if assoc.Shortcode == "" {
+				assoc.Shortcode = assoc.ImageURL
+			}
+			if assoc.Shortcode == "" {
+				continue
+			}
+		}
+		if profile, err := a.profileFor(ctx, author); err == nil && profile != nil {
+			assoc.Handle = profile.Handle
+			assoc.DisplayName = profile.DisplayName
+			assoc.AvatarURL = profile.AvatarURL
+			assoc.Instance = profile.Instance
+		}
+		if assoc.DisplayName == "" {
+			assoc.DisplayName = author
+		}
+		out = append(out, assoc)
+	}
+	return out, nil
+}
+
+type associationItem struct {
+	CCFS     string `json:"ccfs"`
+	Document string `json:"document"`
+}
+
 func (a *Adapter) CommittedPost(ctx context.Context, rawSigned []byte) (*adapter.RemotePost, error) {
 	var envelope struct {
 		Document string          `json:"document"`

@@ -467,7 +467,18 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.33 — Runtime custom protocol plugins (admin UI, live reload & deletion) (current)
+## v0.8.34 — Per-platform reactions, like toggle, and feed/composer UI cleanup (current)
+
+- [x] Reaction summary `by_protocol` breakdown (knotia/activitypub/nostr/concrnt/matrix/atproto), `emoji_urls`, viewer state (`viewer_liked`, `viewer_reposted`, `viewer_emojis`, event IDs)
+- [x] Like button defaults to KNOTIA likes; hover/focus/tap shows per-platform like counts; active liked styling with `aria-pressed`
+- [x] Like and emoji reaction toggle + removal API (`DELETE /posts/{id}/like`, `/react?emoji=`, `/repost`) with Undo for ActivityPub/KNP and NIP-09 kind 5 for Nostr
+- [x] Inbound emoji reactions: ActivityPub EmojiReact + Misskey `_misskey_reaction` + custom emoji tags + Undo; Concrnt `associations` sync/reconcile; Nostr global engagement + immediate local mirror of client-signed events + NIP-30 emoji URLs
+- [x] Home timeline protocol filter chips moved to Settings → プロトコル・配信 → タイムライン表示 (localStorage)
+- [x] Trends limited to top 5; composer results show failures only
+- [x] Inline home composer moved to a global compose modal (sidebar button, drawer, FAB on all views, quote)
+- [x] Tests (API, AP inbound/Undo, Nostr signed events, Concrnt reconciliation), specs, READMEs and release notes `server/release/releases/0.8.34.json`
+
+## v0.8.33 — Runtime custom protocol plugins (admin UI, live reload & deletion)
 
 - [x] Runtime plugin manager (`server/plugins`): loads `var/adapter-plugins.json` by default, validates/protects built-in protocols, atomically writes configs (0600), swaps plugin adapters in the live registry, updates KNP protocol list via callback
 - [x] Admin API: `GET /api/v1/admin/plugins` (token-masked list + path), `PUT /api/v1/admin/plugins` (validated save, live reload, token preservation / `clear_token`, audit `plugins.update`, SSE topic `plugins`)

@@ -528,6 +528,65 @@ func (s *Service) DeliverReaction(ctx context.Context, account *model.Account, t
 	return d
 }
 
+// DeliverReactionUndo sends an Undo activity retracting a previously
+// delivered Like / EmojiReact / Announce on a remote KNOTIA post.
+func (s *Service) DeliverReactionUndo(ctx context.Context, account *model.Account, target model.Post, kind, emoji, activityID string) *model.Delivery {
+	now := s.clock()
+	capability := "unlike"
+	activityType := ActivityLike
+	switch kind {
+	case model.ReactionKindEmoji:
+		capability = "undo_emoji_react"
+		activityType = ActivityEmojiReact
+	case model.ReactionKindRepost:
+		capability = "undo_announce"
+		activityType = ActivityAnnounce
+	}
+	domain := target.Source.SourceInstance
+	d := &model.Delivery{
+		ID: model.NewID("delivery"), AccountID: account.ID, Protocol: model.ProtocolKnotia,
+		Capability: capability, Target: strings.TrimSpace(activityID), CreatedAt: now,
+	}
+	if domain == "" || domain == s.domain {
+		d.Status = model.DeliveryFailed
+		d.Reason = "target is not a remote KNOTIA post"
+		s.store.AddDelivery(*d)
+		return d
+	}
+	if strings.TrimSpace(activityID) == "" {
+		d.Status = model.DeliveryFailed
+		d.Reason = "original reaction activity ID is unknown"
+		s.store.AddDelivery(*d)
+		return d
+	}
+	if !s.store.IsInstanceAllowed(domain) {
+		d.Status = model.DeliveryRefused
+		d.Reason = "instance is blocked by federation policy"
+		s.store.AddDelivery(*d)
+		return d
+	}
+	act, err := NewActivity(ActivityUndo, account.ID, ObjectRef{ID: activityID, Type: activityType}, []string{target.Author.ID}, now)
+	if err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+		s.store.AddDelivery(*d)
+		return d
+	}
+	act.Emoji = emoji
+	if err := s.client.SendActivity(ctx, domain, act); err != nil {
+		d.Status = model.DeliveryFailed
+		d.Reason = err.Error()
+	} else {
+		d.Status = model.DeliveryDelivered
+		d.RemoteObjectID = act.ID
+	}
+	s.store.AddDelivery(*d)
+	if d.Status == model.DeliveryFailed {
+		s.scheduleRetry(d, domain, act)
+	}
+	return d
+}
+
 // FollowRemote resolves a remote KNOTIA handle and sends a Follow activity to
 // its instance.
 func (s *Service) FollowRemote(ctx context.Context, account *model.Account, handle, domain string) (*model.Follow, *model.Delivery, error) {
@@ -627,6 +686,8 @@ func (s *Service) apply(ctx context.Context, a *Activity, fromDomain string) err
 		return nil
 	case ActivityLike, ActivityEmojiReact, ActivityAnnounce:
 		return s.applyReaction(ctx, a, fromDomain)
+	case ActivityUndo:
+		return s.applyUndoReaction(a)
 	case ActivityVote:
 		return s.applyVote(ctx, a, fromDomain)
 	case ActivityMove:
@@ -937,6 +998,15 @@ func (s *Service) applyFollow(ctx context.Context, a *Activity, fromDomain strin
 	if d.Status == model.DeliveryFailed && act != nil {
 		s.scheduleRetry(&d, fromDomain, act)
 	}
+	return nil
+}
+
+func (s *Service) applyUndoReaction(a *Activity) error {
+	sourceID := a.ObjectID()
+	if sourceID == "" || strings.TrimSpace(a.Actor) == "" {
+		return nil
+	}
+	s.store.RemoveReactionBySourceIDAndActor(sourceID, a.Actor)
 	return nil
 }
 

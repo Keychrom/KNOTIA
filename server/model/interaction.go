@@ -16,6 +16,7 @@ type Reaction struct {
 	Actor          Author    `json:"actor"`
 	Kind           string    `json:"kind"`
 	Emoji          string    `json:"emoji,omitempty"`
+	EmojiURL       string    `json:"emoji_url,omitempty"`
 	OriginalKind   string    `json:"original_kind,omitempty"`
 	Protocol       Protocol  `json:"protocol"`
 	SourceObjectID string    `json:"source_object_id,omitempty"`
@@ -24,11 +25,29 @@ type Reaction struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
-// ReactionSummary aggregates reactions for a post.
-type ReactionSummary struct {
+// ReactionProtocolSummary aggregates reactions attributed to one platform
+// (the platform where the reacting actor lives, not the delivery target).
+type ReactionProtocolSummary struct {
 	Likes   int            `json:"likes"`
 	Emojis  map[string]int `json:"emojis,omitempty"`
 	Reposts int            `json:"reposts"`
+}
+
+// ReactionSummary aggregates reactions for a post. ByProtocol splits the
+// counts by platform so clients can show KNOTIA's own counts by default and
+// reveal each platform's counts on hover. Viewer* fields are populated for
+// the authenticated viewer on API responses.
+type ReactionSummary struct {
+	Likes               int                                `json:"likes"`
+	Emojis              map[string]int                     `json:"emojis,omitempty"`
+	EmojiURLs           map[string]string                  `json:"emoji_urls,omitempty"`
+	Reposts             int                                `json:"reposts"`
+	ByProtocol          map[string]ReactionProtocolSummary `json:"by_protocol,omitempty"`
+	ViewerLiked         bool                               `json:"viewer_liked,omitempty"`
+	ViewerReposted      bool                               `json:"viewer_reposted,omitempty"`
+	ViewerEmojis        []string                           `json:"viewer_emojis,omitempty"`
+	ViewerLikeEventID   string                             `json:"viewer_like_event_id,omitempty"`
+	ViewerEmojiEventIDs map[string]string                  `json:"viewer_emoji_event_ids,omitempty"`
 }
 
 // Follow is a directed follow edge.

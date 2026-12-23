@@ -242,6 +242,29 @@ func TestOutboundActivityPubFollowReplyLikeRepost(t *testing.T) {
 	if summary.Likes != 1 || summary.Reposts != 1 || summary.Emojis["🔥"] != 1 {
 		t.Errorf("local reaction summary on remote post = %+v", summary)
 	}
+
+	// Pressing like again removes it locally and sends an Undo activity.
+	status, res := callJSON(t, local.handler, http.MethodDelete, "/api/v1/posts/"+remotePostID+"/like", nil, localToken)
+	if status != http.StatusOK || res["removed"] != true {
+		t.Fatalf("unlike: status=%d body=%v", status, res)
+	}
+	if summary := local.store.SummarizeReactions(remotePostID); summary.Likes != 0 {
+		t.Errorf("after unlike summary = %+v", summary)
+	}
+	all := remote.allDeliveries()
+	undoDelivery := all[len(all)-1]
+	verifyRecorded(t, undoDelivery, localKeyID, localPub, local.now)
+	var undoAct apub.Activity
+	_ = json.Unmarshal(undoDelivery.Body, &undoAct)
+	if undoAct.Type != "Undo" || undoAct.Actor != localActorURL {
+		t.Fatalf("undo activity = %+v", undoAct)
+	}
+	if innerType := apub.ObjectString(undoAct.Object, "type"); innerType != "Like" {
+		t.Errorf("undo inner type = %q, want Like", innerType)
+	}
+	if innerObj := apub.ObjectString(undoAct.Object, "object"); innerObj != remoteNoteID {
+		t.Errorf("undo inner object = %q, want %q", innerObj, remoteNoteID)
+	}
 }
 
 func TestInboundMediaAttachmentAndProxy(t *testing.T) {

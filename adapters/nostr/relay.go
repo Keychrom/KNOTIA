@@ -644,6 +644,7 @@ type Engagement struct {
 	EventID   string
 	AuthorID  string
 	Content   string
+	EmojiURL  string
 	CreatedAt time.Time
 }
 
@@ -665,10 +666,19 @@ func (a *Adapter) fetchEngagements(ctx context.Context, kind int, noteID string)
 	out := make([]Engagement, 0, len(events))
 	for _, ie := range events {
 		ev := ie.Event
+		emojiURL := ""
+		short := strings.Trim(strings.TrimSpace(ev.Content), ":")
+		for _, tag := range ev.Tags {
+			if len(tag) >= 3 && tag[0] == "emoji" && short != "" && strings.Trim(tag[1], ":") == short {
+				emojiURL = strings.TrimSpace(tag[2])
+				break
+			}
+		}
 		out = append(out, Engagement{
 			EventID:   ev.ID,
 			AuthorID:  ev.PubKey,
 			Content:   ev.Content,
+			EmojiURL:  emojiURL,
 			CreatedAt: time.Unix(int64(ev.CreatedAt), 0).UTC(),
 		})
 	}

@@ -48,7 +48,7 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"POST", "/api/v1/accounts/me/import", "Accounts", "required", "Import an account archive (posts, media, DMs, feeds, views, following)."},
 	{"POST", "/api/v1/accounts/me/import/remote", "Accounts", "required", "Fetch an account archive from another KNOTIA instance with an API token and import it."},
 	// Timeline
-	{"GET", "/api/v1/timeline", "Timeline", "optional", "Timeline posts. Query: scope=home|local|global, protocol, community, limit."},
+	{"GET", "/api/v1/timeline", "Timeline", "optional", "Timeline posts. Query: scope=home|local|global, protocol, community, limit, offset. Returns total and has_more."},
 	{"GET", "/api/v1/timeline/views", "Timeline", "required", "List saved custom timeline tabs."},
 	{"POST", "/api/v1/timeline/views", "Timeline", "required", "Create a custom timeline tab."},
 	{"PATCH", "/api/v1/timeline/views/{id}", "Timeline", "required", "Update a custom timeline tab."},

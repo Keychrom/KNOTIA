@@ -979,13 +979,20 @@ export const api = {
 	},
 
 	// ---- Timeline & posts ----
-	timeline: (scope?: string, protocol?: string, protocols?: string[], community?: string) => {
-		const params = new URLSearchParams({ limit: '50' });
+	timeline: (
+		scope?: string,
+		protocol?: string,
+		protocols?: string[],
+		community?: string,
+		opts: { offset?: number; limit?: number } = {}
+	) => {
+		const params = new URLSearchParams({ limit: String(opts.limit ?? 50) });
 		if (scope) params.set('scope', scope);
 		if (protocol) params.set('protocol', protocol);
 		if (protocols && protocols.length > 0) params.set('protocols', protocols.join(','));
 		if (community) params.set('community', community);
-		return request<{ posts: PostView[]; count: number; scope: string }>(
+		if (opts.offset && opts.offset > 0) params.set('offset', String(opts.offset));
+		return request<{ posts: PostView[]; count: number; scope: string; total?: number; has_more?: boolean }>(
 			`/api/v1/timeline?${params.toString()}`
 		);
 	},

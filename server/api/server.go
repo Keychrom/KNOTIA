@@ -685,11 +685,20 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		posts = filtered
 	}
 	posts = s.filterPostsForViewer(posts, viewerID)
+	total := len(posts)
+	offset := queryInt(r, "offset", 0, 0, 100000)
+	if offset > len(posts) {
+		offset = len(posts)
+	}
+	posts = posts[offset:]
 	if len(posts) > limit {
 		posts = posts[:limit]
 	}
 	views := s.postViewsFor(posts, viewerID)
-	writeJSON(w, http.StatusOK, map[string]any{"posts": views, "count": len(views), "scope": scope})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"posts": views, "count": len(views), "scope": scope,
+		"total": total, "has_more": offset+len(views) < total,
+	})
 }
 
 func (s *Server) handleAccountPosts(w http.ResponseWriter, r *http.Request) {

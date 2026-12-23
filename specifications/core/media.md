@@ -68,3 +68,11 @@ state snapshot; object bytes live in the configured backend.
   action. Deleting media referenced by a post or profile leaves those
   references pointing to a missing object (the confirm dialog warns about
   this).
+
+## 4. Web media viewer (v0.8.40)
+
+- Post attachments open in a fullscreen lightbox (images via click, videos via
+  the expand button) with keyboard/button navigation, caption/alt text,
+  download link and audio/video playback.
+- Profile pages expose a メディア tab listing image/video thumbnails from the
+  loaded posts; each cell opens the lightbox for the whole profile media list.

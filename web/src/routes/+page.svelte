@@ -3,6 +3,11 @@
 		prompt: () => Promise<void>;
 		userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 	}
+	interface LightboxItem {
+		url: string;
+		media_type?: string;
+		description?: string;
+	}
 
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
@@ -154,6 +159,50 @@
 	};
 	const VISIBILITIES = ['public', 'unlisted', 'followers', 'mentioned', 'private'];
 	const EMOJIS = ['👏', '🔥', '🎉', '❤️', '👍', '😊'];
+	const ACCENT_PRESETS: { id: string; label: string; accent: string; accent2: string }[] = [
+		{ id: 'violet', label: 'バイオレット', accent: '#7c5cff', accent2: '#4f8cff' },
+		{ id: 'blue', label: 'ブルー', accent: '#3b82f6', accent2: '#22d3ee' },
+		{ id: 'pink', label: 'ピンク', accent: '#ec4899', accent2: '#f97316' },
+		{ id: 'green', label: 'グリーン', accent: '#10b981', accent2: '#84cc16' },
+		{ id: 'orange', label: 'オレンジ', accent: '#f97316', accent2: '#f43f5e' },
+		{ id: 'cyan', label: 'シアン', accent: '#06b6d4', accent2: '#6366f1' }
+	];
+	const FONT_SIZES: { id: string; label: string; scale: string }[] = [
+		{ id: 'small', label: '小', scale: '0.92' },
+		{ id: 'normal', label: '標準', scale: '1' },
+		{ id: 'large', label: '大', scale: '1.12' }
+	];
+	const COMPOSER_EMOJI_GROUPS: { id: string; label: string; emojis: string[] }[] = [
+		{
+			id: 'faces',
+			label: '顔・気持ち',
+			emojis: ['😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣', '😊', '😇', '🙂', '🙃', '😉', '😍', '🥰', '😘', '😋', '😜', '🤩', '🥳', '😎', '🤔', '🫡', '😴', '😭', '😡', '🤯', '🥺']
+		},
+		{
+			id: 'hands',
+			label: '手・人',
+			emojis: ['👍', '👎', '👏', '🙌', '🙏', '🤝', '✌️', '🤞', '🤟', '👌', '🫶', '💪', '👀', '🫂', '👋', '🤙', '☝️', '👆', '👇', '👈', '👉']
+		},
+		{
+			id: 'nature',
+			label: '動物・自然',
+			emojis: ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵', '🐔', '🐧', '🐦', '🌸', '🌼', '🌻', '🌙', '⭐', '✨', '🔥', '🌈', '☀️', '🌧️']
+		},
+		{
+			id: 'food',
+			label: '食べ物',
+			emojis: ['🍎', '🍊', '🍋', '🍉', '🍇', '🍓', '🍒', '🥝', '🍞', '🥐', '🍕', '🍔', '🍟', '🍣', '🍜', '🍙', '🍰', '🍩', '🍪', '☕', '🍵', '🍺', '🍻', '🥂']
+		},
+		{
+			id: 'symbols',
+			label: '記号・活動',
+			emojis: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '💯', '💢', '💤', '💬', '🎉', '🎊', '🎁', '🎂', '⚽', '🎮', '🎵', '🎨', '📷', '💻', '📱', '🚀', '✅', '❌', '⚠️', '❓']
+		}
+	];
+	const MEDIA_OPEN_TYPES = new Set([
+		'image/png', 'image/jpeg', 'image/gif', 'image/webp',
+		'video/mp4', 'video/webm', 'audio/mpeg'
+	]);
 	interface NostrSignedEvent {
 		id: string;
 		pubkey: string;
@@ -389,6 +438,9 @@
 	let viewBusy = $state(false);
 	let filterProtocol = $state('');
 	let timeline = $state<PostView[]>([]);
+	let pendingTimeline = $state<PostView[] | null>(null);
+	let hasMoreTimeline = $state(false);
+	let timelineLoadingMore = $state(false);
 	let expandedPosts = $state<Record<string, boolean>>({});
 	let concrntCommunities = $state<CommunityInfo[]>([]);
 	let concrntLoading = $state(false);
@@ -465,6 +517,11 @@
 	let searchAccounts = $state<Account[]>([]);
 	let notifFilter = $state('');
 	let profilePosts = $state<PostView[]>([]);
+	let profileTab = $state<'posts' | 'media'>('posts');
+	let userProfileTab = $state<'posts' | 'media'>('posts');
+	let lightbox = $state<{ items: LightboxItem[]; index: number } | null>(null);
+	let accentPreset = $state('violet');
+	let fontSizeChoice = $state('normal');
 	let tokens = $state<APITokenInfo[]>([]);
 	let tokenName = $state('');
 	let newToken = $state('');
@@ -572,6 +629,9 @@
 
 	let composerOpen = $state(false);
 	let likeBreakdownFor = $state<string | null>(null);
+	let composerEmojiOpen = $state(false);
+	let composerEmojiGroup = $state('faces');
+	let composerDragOver = $state(false);
 	let composerText = $state('');
 	let composerVisibility = $state('public');
 	let composerDeliveries = $state<Delivery[]>([]);
@@ -691,6 +751,32 @@
 		availableDestinationValues.length > 0 &&
 			availableDestinationValues.every((value) => composerDestinations.includes(value))
 	);
+	let profileMedia = $derived(collectProfileMedia(profilePosts));
+	let userProfileMedia = $derived(collectProfileMedia(userProfilePosts));
+	let pendingNewCount = $derived.by(() => {
+		if (!pendingTimeline) return 0;
+		const seen = new Set(timeline.map((post) => post.id));
+		return pendingTimeline.filter((post) => !seen.has(post.id)).length;
+	});
+	let composerEmojiList = $derived(
+		COMPOSER_EMOJI_GROUPS.find((group) => group.id === composerEmojiGroup)?.emojis ?? []
+	);
+	let composerTextStats = $derived(textStats(composerText));
+	let composerLimitMessages = $derived.by(() => {
+		const messages: string[] = [];
+		const targets = selectedDestinationOptions.map((option) => option.value);
+		if (targets.includes('atproto')) {
+			if (composerTextStats.graphemes > 300 || composerTextStats.bytes > 3000) {
+				messages.push(
+					`AT Protocol の上限を超えています（${composerTextStats.graphemes}/300 graphemes・${composerTextStats.bytes}/3000 bytes）`
+				);
+			}
+		}
+		if (targets.includes('nostr') && composerTextStats.bytes > 32 * 1024) {
+			messages.push(`Nostr の上限を超えています（${composerTextStats.bytes}/32768 bytes）`);
+		}
+		return messages;
+	});
 	$effect(() => {
 		const available = availableDestinationValues;
 		if (!destinationsLoaded) return;
@@ -752,6 +838,10 @@
 		applyTheme(theme);
 		const savedFilter = localStorage.getItem('knotia-timeline-filter') ?? '';
 		if (FILTERS.some((f) => f.value === savedFilter)) filterProtocol = savedFilter;
+		const savedAccent = localStorage.getItem('knotia-accent') ?? 'violet';
+		applyAccent(ACCENT_PRESETS.some((preset) => preset.id === savedAccent) ? savedAccent : 'violet');
+		const savedFontSize = localStorage.getItem('knotia-font-size') ?? 'normal';
+		applyFontSize(FONT_SIZES.some((size) => size.id === savedFontSize) ? savedFontSize : 'normal');
 		try {
 			const rawDismissed = localStorage.getItem('knotia-dismissed-announcements');
 			if (rawDismissed) {
@@ -788,6 +878,62 @@
 	function applyTheme(t: 'dark' | 'light') {
 		document.documentElement.dataset.theme = t;
 		localStorage.setItem('knotia-theme', t);
+	}
+
+	function hexToRgba(hex: string, alpha: number): string {
+		const clean = hex.replace('#', '');
+		const value = clean.length === 3
+			? clean.split('').map((ch) => ch + ch).join('')
+			: clean.padEnd(6, '0').slice(0, 6);
+		const r = parseInt(value.slice(0, 2), 16);
+		const g = parseInt(value.slice(2, 4), 16);
+		const b = parseInt(value.slice(4, 6), 16);
+		return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+	}
+
+	function applyAccent(id: string) {
+		const preset = ACCENT_PRESETS.find((item) => item.id === id) ?? ACCENT_PRESETS[0];
+		accentPreset = preset.id;
+		const root = document.documentElement;
+		root.style.setProperty('--accent', preset.accent);
+		root.style.setProperty('--accent-2', preset.accent2);
+		root.style.setProperty('--accent-soft', hexToRgba(preset.accent, 0.16));
+		root.style.setProperty('--cover', `linear-gradient(135deg, ${preset.accent} 0%, ${preset.accent2} 60%, ${preset.accent2} 100%)`);
+		try {
+			localStorage.setItem('knotia-accent', preset.id);
+		} catch {
+			// ignore storage errors
+		}
+	}
+
+	function applyFontSize(id: string) {
+		const choice = FONT_SIZES.find((item) => item.id === id) ?? FONT_SIZES[1];
+		fontSizeChoice = choice.id;
+		document.documentElement.style.setProperty('--font-scale', choice.scale);
+		document.documentElement.dataset.fontSize = choice.id;
+		try {
+			localStorage.setItem('knotia-font-size', choice.id);
+		} catch {
+			// ignore storage errors
+		}
+	}
+
+	function textStats(text: string): { chars: number; graphemes: number; bytes: number } {
+		let graphemes = Array.from(text).length;
+		try {
+			const Segmenter = (Intl as unknown as {
+				Segmenter?: new (locales?: string, options?: { granularity: string }) => {
+					segment: (input: string) => Iterable<{ segment: string }>;
+				};
+			}).Segmenter;
+			if (Segmenter) {
+				graphemes = Array.from(new Segmenter('ja', { granularity: 'grapheme' }).segment(text)).length;
+			}
+		} catch {
+			// fallback to code points
+		}
+		const bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(text).length : text.length;
+		return { chars: text.length, graphemes, bytes };
 	}
 
 	function handleBeforeInstallPrompt(event: Event) {
@@ -1515,14 +1661,11 @@
 		}
 	}
 
-	async function onComposerFiles(event: Event) {
-		const input = event.currentTarget as HTMLInputElement;
-		const files = Array.from(input.files ?? []);
-		input.value = '';
+	async function uploadComposerFiles(files: File[]) {
 		if (files.length === 0 || composerUploading) return;
 		const remaining = 4 - composerAttachments.length;
 		if (remaining <= 0) {
-			error = '画像は1投稿につき4枚までです。';
+			error = 'メディアは1投稿につき4件までです。';
 			return;
 		}
 		composerUploading = true;
@@ -1536,13 +1679,67 @@
 				];
 			}
 			if (files.length > remaining) {
-				notice = '画像は1投稿につき4枚までです。超過分は追加されませんでした。';
+				notice = 'メディアは1投稿につき4件までです。超過分は追加されませんでした。';
 			}
 		} catch (e) {
 			error = describeError(e);
 		} finally {
 			composerUploading = false;
 		}
+	}
+
+	async function onComposerFiles(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const files = Array.from(input.files ?? []);
+		input.value = '';
+		await uploadComposerFiles(files);
+	}
+
+	function composerMediaFiles(list: FileList | File[] | null | undefined): File[] {
+		return Array.from(list ?? []).filter((file) => MEDIA_OPEN_TYPES.has(file.type));
+	}
+
+	function onComposerDragOver(event: DragEvent) {
+		if (event.dataTransfer?.types?.includes('Files')) {
+			event.preventDefault();
+			composerDragOver = true;
+		}
+	}
+
+	function onComposerDragLeave(event: DragEvent) {
+		if (event.currentTarget === event.target) composerDragOver = false;
+	}
+
+	function onComposerDrop(event: DragEvent) {
+		event.preventDefault();
+		composerDragOver = false;
+		const files = composerMediaFiles(event.dataTransfer?.files);
+		if (files.length > 0) void uploadComposerFiles(files);
+	}
+
+	function onComposerPaste(event: ClipboardEvent) {
+		const files = composerMediaFiles(event.clipboardData?.files);
+		if (files.length === 0) return;
+		event.preventDefault();
+		void uploadComposerFiles(files);
+	}
+
+	function toggleComposerEmoji() {
+		composerEmojiOpen = !composerEmojiOpen;
+	}
+
+	function insertComposerEmoji(emoji: string) {
+		const el = composerEl;
+		const text = composerText;
+		const start = el?.selectionStart ?? text.length;
+		const end = el?.selectionEnd ?? text.length;
+		composerText = text.slice(0, start) + emoji + text.slice(end);
+		const cursor = start + emoji.length;
+		void tick().then(() => {
+			if (!composerEl) return;
+			composerEl.focus();
+			composerEl.setSelectionRange(cursor, cursor);
+		});
 	}
 
 	function removeComposerAttachment(url: string) {
@@ -1960,7 +2157,13 @@
 		try {
 			await loadNotifications();
 			await loadTrends();
-			if (view === 'home') await loadTimeline();
+			if (view === 'home') {
+				if (typeof window !== 'undefined' && window.scrollY > 140 && !composerOpen) {
+					await loadPendingTimeline();
+				} else {
+					await loadTimeline();
+				}
+			}
 			if (view === 'profile') await loadProfilePosts();
 			if (view === 'notifications') await loadNotifications();
 			if (view === 'messages') {
@@ -2000,12 +2203,50 @@
 		}
 	}
 
-	async function loadTimeline() {
+	async function fetchTimelinePosts(offset = 0) {
 		const active = activeTimelineView;
-		const res = active
-			? await api.timeline('global', undefined, active.protocols)
-			: await api.timeline(scope, filterProtocol || undefined);
+		return active
+			? await api.timeline('global', undefined, active.protocols, undefined, { offset, limit: 50 })
+			: await api.timeline(scope, filterProtocol || undefined, undefined, undefined, { offset, limit: 50 });
+	}
+
+	async function loadTimeline() {
+		const res = await fetchTimelinePosts(0);
 		timeline = res.posts ?? [];
+		hasMoreTimeline = !!res.has_more;
+		pendingTimeline = null;
+	}
+
+	async function loadPendingTimeline() {
+		try {
+			const res = await fetchTimelinePosts(0);
+			pendingTimeline = res.posts ?? [];
+		} catch {
+			// keep current timeline
+		}
+	}
+
+	function applyPendingTimeline() {
+		if (!pendingTimeline) return;
+		timeline = pendingTimeline;
+		pendingTimeline = null;
+		if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+	}
+
+	async function loadMoreTimeline() {
+		if (timelineLoadingMore || !hasMoreTimeline) return;
+		timelineLoadingMore = true;
+		try {
+			const res = await fetchTimelinePosts(timeline.length);
+			const seen = new Set(timeline.map((post) => post.id));
+			const next = (res.posts ?? []).filter((post) => !seen.has(post.id));
+			timeline = [...timeline, ...next];
+			hasMoreTimeline = !!res.has_more;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			timelineLoadingMore = false;
+		}
 	}
 
 	function openViewForm() {
@@ -2175,7 +2416,7 @@
 
 	async function loadProfilePosts() {
 		if (!me) return;
-		const res = await api.accountPosts(me.id, 50);
+		const res = await api.accountPosts(me.id, 100);
 		profilePosts = res.posts ?? [];
 	}
 
@@ -3303,6 +3544,16 @@
 	}
 
 	function handleWindowKeydown(e: KeyboardEvent) {
+		if (lightbox) {
+			if (e.key === 'Escape') {
+				closeLightbox();
+			} else if (e.key === 'ArrowLeft') {
+				stepLightbox(-1);
+			} else if (e.key === 'ArrowRight') {
+				stepLightbox(1);
+			}
+			return;
+		}
 		if (e.key !== 'Escape') return;
 		if (followListModal) {
 			closeFollowList();
@@ -3750,6 +4001,8 @@
 	}
 
 	function resetComposer() {
+		composerEmojiOpen = false;
+		composerDragOver = false;
 		composerText = '';
 		composerAttachments = [];
 		composerPollEnabled = false;
@@ -4546,6 +4799,7 @@
 		error = '';
 		notice = '';
 		userProfileLoading = true;
+		userProfileTab = 'posts';
 		userProfilePosts = [];
 		if (author.local_account_id) {
 			userProfile = {
@@ -5177,6 +5431,40 @@
 		return entries;
 	}
 
+	function collectProfileMedia(posts: PostView[]): LightboxItem[] {
+		const items: LightboxItem[] = [];
+		for (const post of posts) {
+			for (const att of post.attachments ?? []) {
+				const type = att.media_type ?? '';
+				if (type.startsWith('video/') || (!type && /\.(mp4|webm)(\?|$)/i.test(att.url))) {
+					items.push({ url: att.url, media_type: type || 'video/mp4', description: att.description });
+				} else if (type.startsWith('audio/')) {
+					continue;
+				} else {
+					items.push({ url: att.url, media_type: type || 'image/*', description: att.description });
+				}
+			}
+		}
+		return items;
+	}
+
+	function openLightbox(items: LightboxItem[], index = 0) {
+		if (items.length === 0) return;
+		const safeIndex = Math.max(0, Math.min(index, items.length - 1));
+		lightbox = { items, index: safeIndex };
+	}
+
+	function closeLightbox() {
+		lightbox = null;
+	}
+
+	function stepLightbox(delta: number) {
+		if (!lightbox) return;
+		const count = lightbox.items.length;
+		if (count <= 1) return;
+		lightbox = { ...lightbox, index: (lightbox.index + delta + count) % count };
+	}
+
 	function toggleLikeBreakdown(postId: string) {
 		likeBreakdownFor = likeBreakdownFor === postId ? null : postId;
 	}
@@ -5527,17 +5815,30 @@
 				{/if}
 					{#if post.attachments && post.attachments.length > 0}
 						<div class="media-grid">
-							{#each post.attachments as att (att.url)}
+							{#each post.attachments as att, attIndex (att.url)}
 								<div class="media-item">
 									{#if att.media_type?.startsWith('video/')}
 										<!-- svelte-ignore a11y_media_has_caption -->
 										<video controls preload="metadata" src={att.url}></video>
+										<button
+											class="media-expand"
+											type="button"
+											onclick={() => openLightbox(post.attachments ?? [], attIndex)}
+											title="拡大表示"
+											aria-label="拡大表示">
+											<Icon name="search" size={15} />
+										</button>
 									{:else if att.media_type?.startsWith('audio/')}
 										<audio controls src={att.url}></audio>
 									{:else}
-										<a href={att.url} target="_blank" rel="noreferrer">
+										<button
+											class="media-open"
+											type="button"
+											onclick={() => openLightbox(post.attachments ?? [], attIndex)}
+											title="拡大表示"
+											aria-label="拡大表示">
 											<img src={att.url} alt={att.description ?? ''} loading="lazy" />
-										</a>
+										</button>
 									{/if}
 								</div>
 							{/each}
@@ -6379,12 +6680,24 @@
 
 			{#if view === 'home'}
 				<section class="timeline">
+					{#if pendingNewCount > 0 && pendingTimeline}
+						<button class="new-posts-pill" type="button" onclick={applyPendingTimeline}>
+							新着 {pendingNewCount} 件
+						</button>
+					{/if}
 					{#if loading}<p class="empty">読み込み中…</p>{/if}
 					{#each timeline as post (post.id)}
 						{@render postCard(post)}
 					{/each}
 					{#if !loading && timeline.length === 0}
 						<p class="empty">まだ投稿がありません。</p>
+					{/if}
+					{#if hasMoreTimeline}
+						<div class="timeline-more">
+							<button class="ghost sm" type="button" onclick={loadMoreTimeline} disabled={timelineLoadingMore}>
+								{timelineLoadingMore ? '読み込み中…' : 'もっと読み込む'}
+							</button>
+						</div>
 					{/if}
 				</section>
 			{:else if view === 'notifications'}
@@ -7220,19 +7533,55 @@
 							</div>
 						</div>
 					{/if}
-					<div class="section-bar">
-						<span>投稿</span>
-						<span class="spacer"></span>
-						<span>{userProfilePosts.length} 件</span>
+					<div class="profile-tabs" role="tablist" aria-label="プロフィール表示">
+						<button
+							class="profile-tab {userProfileTab === 'posts' ? 'active' : ''}"
+							role="tab"
+							aria-selected={userProfileTab === 'posts'}
+							onclick={() => (userProfileTab = 'posts')}>
+							投稿 {userProfilePosts.length}
+						</button>
+						<button
+							class="profile-tab {userProfileTab === 'media' ? 'active' : ''}"
+							role="tab"
+							aria-selected={userProfileTab === 'media'}
+							onclick={() => (userProfileTab = 'media')}>
+							メディア {userProfileMedia.length}
+						</button>
 					</div>
-					{#if userProfileLoading}
-						<p class="empty">読み込み中…</p>
-					{/if}
-					{#each userProfilePosts as post (post.id)}
-						{@render postCard(post)}
-					{/each}
-					{#if !userProfileLoading && userProfilePosts.length === 0}
-						<p class="empty">まだ投稿がありません。</p>
+					{#if userProfileTab === 'posts'}
+						{#if userProfileLoading}
+							<p class="empty">読み込み中…</p>
+						{/if}
+						{#each userProfilePosts as post (post.id)}
+							{@render postCard(post)}
+						{/each}
+						{#if !userProfileLoading && userProfilePosts.length === 0}
+							<p class="empty">まだ投稿がありません。</p>
+						{/if}
+					{:else}
+						<section class="profile-media-section">
+							{#if userProfileMedia.length === 0}
+								<p class="empty">メディア付きの投稿はまだありません。</p>
+							{/if}
+							<div class="profile-media-grid">
+								{#each userProfileMedia as item, index (item.url + ':' + index)}
+									<button
+										class="profile-media-cell"
+										type="button"
+										onclick={() => openLightbox(userProfileMedia, index)}
+										title="拡大表示"
+										aria-label="拡大表示">
+										{#if item.media_type?.startsWith('video/')}
+											<video src={item.url} muted preload="metadata"></video>
+											<span class="media-play-badge">▶</span>
+										{:else}
+											<img src={item.url} alt={item.description ?? ''} loading="lazy" />
+										{/if}
+									</button>
+								{/each}
+							</div>
+						</section>
 					{/if}
 				</section>
 			{:else if view === 'profile'}
@@ -7267,14 +7616,56 @@
 						</div>
 					</div>
 				</section>
-				<section class="timeline">
-					{#each profilePosts as post (post.id)}
-						{@render postCard(post)}
-					{/each}
-					{#if profilePosts.length === 0}
-						<p class="empty">まだ投稿がありません。</p>
-					{/if}
-				</section>
+				<div class="profile-tabs" role="tablist" aria-label="プロフィール表示">
+					<button
+						class="profile-tab {profileTab === 'posts' ? 'active' : ''}"
+						role="tab"
+						aria-selected={profileTab === 'posts'}
+						onclick={() => (profileTab = 'posts')}>
+						投稿
+					</button>
+					<button
+						class="profile-tab {profileTab === 'media' ? 'active' : ''}"
+						role="tab"
+						aria-selected={profileTab === 'media'}
+						onclick={() => (profileTab = 'media')}>
+						メディア
+						{#if profileMedia.length > 0}<span class="tab-count">{profileMedia.length}</span>{/if}
+					</button>
+				</div>
+				{#if profileTab === 'posts'}
+					<section class="timeline">
+						{#each profilePosts as post (post.id)}
+							{@render postCard(post)}
+						{/each}
+						{#if profilePosts.length === 0}
+							<p class="empty">まだ投稿がありません。</p>
+						{/if}
+					</section>
+				{:else}
+					<section class="profile-media-section">
+						{#if profileMedia.length === 0}
+							<p class="empty">メディア付きの投稿はまだありません。</p>
+						{/if}
+						<div class="profile-media-grid">
+							{#each profileMedia as item, index (item.url + ':' + index)}
+								<button
+									class="profile-media-cell"
+									type="button"
+									onclick={() => openLightbox(profileMedia, index)}
+									title="拡大表示"
+									aria-label="拡大表示">
+									{#if item.media_type?.startsWith('video/')}
+										<video src={item.url} muted preload="metadata"></video>
+										<span class="media-play-badge">▶</span>
+									{:else}
+										<img src={item.url} alt={item.description ?? ''} loading="lazy" />
+									{/if}
+								</button>
+							{/each}
+						</div>
+					</section>
+				{/if}
 			{:else if view === 'updates'}
 				<section class="list-page updates-page">
 					{#if updatesError}<div class="banner error" role="alert">{updatesError}</div>{/if}
@@ -7564,6 +7955,62 @@
 			</button>
 		{/if}
 	</div>
+	{#if lightbox}
+		<div
+			class="lightbox-backdrop"
+			role="presentation"
+			onclick={(e) => {
+				if (e.target === e.currentTarget) closeLightbox();
+			}}>
+			<div class="lightbox-viewer" role="dialog" aria-modal="true" aria-label="メディアビューア">
+				<div class="lightbox-top">
+					<span class="lightbox-counter">{lightbox.index + 1} / {lightbox.items.length}</span>
+					<span class="spacer"></span>
+					{#if lightbox.items[lightbox.index].description}
+						<span class="lightbox-top-desc">{lightbox.items[lightbox.index].description}</span>
+					{/if}
+					<a
+						class="icon-btn"
+						href={lightbox.items[lightbox.index].url}
+						target="_blank"
+						rel="noreferrer"
+						download
+						title="ダウンロード"
+						aria-label="ダウンロード">
+						<Icon name="download" size={18} />
+					</a>
+					<button class="icon-btn" onclick={closeLightbox} title="閉じる" aria-label="閉じる">
+						<Icon name="close" size={20} />
+					</button>
+				</div>
+				<div class="lightbox-stage">
+					{#if lightbox.items.length > 1}
+						<button class="lightbox-nav prev" type="button" onclick={() => stepLightbox(-1)} aria-label="前へ" title="前へ">
+							<Icon name="chevronRight" size={26} />
+						</button>
+					{/if}
+					{#if lightbox.items[lightbox.index].media_type?.startsWith('video/')}
+						<!-- svelte-ignore a11y_media_has_caption -->
+						<video src={lightbox.items[lightbox.index].url} controls></video>
+					{:else if lightbox.items[lightbox.index].media_type?.startsWith('audio/')}
+						<audio src={lightbox.items[lightbox.index].url} controls></audio>
+					{:else}
+						<img
+							src={lightbox.items[lightbox.index].url}
+							alt={lightbox.items[lightbox.index].description ?? ''} />
+					{/if}
+					{#if lightbox.items.length > 1}
+						<button class="lightbox-nav next" type="button" onclick={() => stepLightbox(1)} aria-label="次へ" title="次へ">
+							<Icon name="chevronRight" size={26} />
+						</button>
+					{/if}
+				</div>
+				{#if lightbox.items[lightbox.index].description}
+					<div class="lightbox-caption">{lightbox.items[lightbox.index].description}</div>
+				{/if}
+			</div>
+		</div>
+	{/if}
 	{#if composerOpen}
 		<div
 			class="modal-backdrop composer-backdrop"
@@ -7571,7 +8018,18 @@
 			onclick={(e) => {
 				if (e.target === e.currentTarget) closeComposer();
 			}}>
-			<div class="modal-card composer-modal" role="dialog" aria-modal="true" aria-label="投稿">
+			<div
+				class="modal-card composer-modal {composerDragOver ? 'dragging' : ''}"
+				role="dialog"
+				tabindex="-1"
+				aria-modal="true"
+				aria-label="投稿"
+				ondragover={onComposerDragOver}
+				ondragleave={onComposerDragLeave}
+				ondrop={onComposerDrop}>
+				{#if composerDragOver}
+					<div class="composer-drop-overlay">ここにドロップしてメディアを追加</div>
+				{/if}
 				<div class="composer-modal-head">
 					<h2>投稿</h2>
 					<button class="icon-btn" onclick={closeComposer} aria-label="閉じる" title="閉じる">
@@ -7585,9 +8043,31 @@
 							bind:this={composerEl}
 							bind:value={composerText}
 							rows="2"
-							placeholder="いまどうしてる？">
+							placeholder="いまどうしてる？"
+							onpaste={onComposerPaste}>
 						</textarea>
 					</div>
+					{#if composerEmojiOpen}
+						<div class="composer-emoji-panel">
+							<div class="composer-emoji-tabs">
+								{#each COMPOSER_EMOJI_GROUPS as group (group.id)}
+									<button
+										class="chip mini {composerEmojiGroup === group.id ? 'active' : ''}"
+										type="button"
+										onclick={() => (composerEmojiGroup = group.id)}>
+										{group.label}
+									</button>
+								{/each}
+							</div>
+							<div class="composer-emoji-grid">
+								{#each composerEmojiList as emoji}
+									<button class="emoji-choice" type="button" onclick={() => insertComposerEmoji(emoji)}>
+										{emoji}
+									</button>
+								{/each}
+							</div>
+						</div>
+					{/if}
 					{#if quotedPost}
 						<div class="quote-preview">
 							<div class="quote-head">
@@ -7721,8 +8201,35 @@
 							{/if}
 						</div>
 					{/if}
+					<div class="composer-stats-row">
+						<span class="muted small">{composerTextStats.graphemes} 文字 · {composerTextStats.bytes} bytes</span>
+						<span class="muted small">画像・動画はドラッグ＆ドロップ／貼り付けでも追加できます</span>
+						{#if selectedDestinationOptions.some((option) => option.value === 'atproto')}
+							<span class="small {composerTextStats.graphemes > 300 || composerTextStats.bytes > 3000 ? 'limit-warn' : 'muted'}">
+								AT Protocol: {composerTextStats.graphemes}/300 graphemes · {composerTextStats.bytes}/3000 bytes
+							</span>
+						{/if}
+						{#if selectedDestinationOptions.some((option) => option.value === 'nostr')}
+							<span class="small {composerTextStats.bytes > 32768 ? 'limit-warn' : 'muted'}">
+								Nostr: {composerTextStats.bytes}/32768 bytes
+							</span>
+						{/if}
+						{#if selectedDestinationOptions.some((option) => option.value === 'concrnt')}
+							<span class="muted small">Concrnt: {composerTextStats.graphemes} 文字</span>
+						{/if}
+					</div>
+					{#each composerLimitMessages as message}
+						<div class="limit-warn small">⚠ {message}</div>
+					{/each}
 					<div class="composer-actions">
 						<div class="spacer"></div>
+						<button
+							class="ghost sm {composerEmojiOpen ? 'active' : ''}"
+							type="button"
+							onclick={toggleComposerEmoji}
+							title="絵文字を挿入">
+							<Icon name="smile" size={15} /> 絵文字
+						</button>
 						<button class="ghost sm" type="button" onclick={toggleComposerPoll}>
 							{composerPollEnabled ? '投票を解除' : '投票'}
 						</button>
@@ -7945,6 +8452,64 @@
 										<button class="primary sm" onclick={saveProfile} disabled={profileSaving || profileUploading}>
 											{profileSaving ? '保存中…' : 'プロフィールを保存'}
 										</button>
+									</div>
+								</div>
+								<div class="settings-card">
+									<h2><Icon name="image" size={16} /> 外観（テーマ・アクセント・文字サイズ）</h2>
+									<p class="muted small">表示設定はこのブラウザー（localStorage）に保存されます。</p>
+									<div class="field">
+										テーマ
+										<div class="chips">
+											<button
+												class="chip mini {theme === 'dark' ? 'active' : ''}"
+												type="button"
+												onclick={() => {
+													theme = 'dark';
+													applyTheme('dark');
+												}}>
+												ダーク
+											</button>
+											<button
+												class="chip mini {theme === 'light' ? 'active' : ''}"
+												type="button"
+												onclick={() => {
+													theme = 'light';
+													applyTheme('light');
+												}}>
+												ライト
+											</button>
+										</div>
+									</div>
+									<div class="field">
+										アクセントカラー
+										<div class="accent-swatches">
+											{#each ACCENT_PRESETS as preset (preset.id)}
+												<button
+													class="accent-swatch {accentPreset === preset.id ? 'active' : ''}"
+													type="button"
+													style="--swatch: {preset.accent}; --swatch2: {preset.accent2}"
+													title={preset.label}
+													aria-label={preset.label}
+													aria-pressed={accentPreset === preset.id}
+													onclick={() => applyAccent(preset.id)}></button>
+											{/each}
+										</div>
+										<span class="muted small">
+											現在: {ACCENT_PRESETS.find((preset) => preset.id === accentPreset)?.label ?? accentPreset}
+										</span>
+									</div>
+									<div class="field">
+										文字サイズ
+										<div class="chips">
+											{#each FONT_SIZES as size (size.id)}
+												<button
+													class="chip mini {fontSizeChoice === size.id ? 'active' : ''}"
+													type="button"
+													onclick={() => applyFontSize(size.id)}>
+													{size.label}
+												</button>
+											{/each}
+										</div>
 									</div>
 								</div>
 						</div>

@@ -82,3 +82,30 @@ For viewports `<= 760px`:
 - The sidebar trends card requests and displays at most 5 tags.
 - The composer's per-target result list shows only failures; successful
   targets collapse to a short 「投稿しました」 notice.
+
+## 5. Media, composer, appearance & timeline (v0.8.40)
+
+- **Media lightbox:** clicking an image attachment (or the expand button on
+  video) opens a fullscreen viewer with previous/next navigation (buttons and
+  ←/→ keys), Esc/backdrop close, position counter, description, download link,
+  and image/video/audio rendering.
+- **Profile media tab:** own and remote profile pages have 「投稿 / メディア」
+  tabs; the media tab renders a thumbnail grid from the loaded posts and opens
+  the same lightbox across all profile media. The own profile loads up to 100
+  posts.
+- **Composer:** supports dragging files onto the compose modal and pasting
+  media from the clipboard (same allowed types as the file picker, max 4),
+  shows a drop overlay, provides a 5-category emoji picker (~80 emoji) that
+  inserts at the cursor, and shows grapheme/byte counts with selected-target
+  limits (AT Protocol 300 graphemes/3000 bytes, Nostr 32768 bytes, Concrnt
+  grapheme count) plus warnings when exceeded.
+- **Appearance (Settings → プロフィール → 外観):** dark/light buttons, six
+  accent color presets applied via CSS variables (`--accent`, `--accent-2`,
+  `--accent-soft`, `--cover`), and font size small/normal/large applied via
+  `--font-scale` to body/post/composer/settings text. Persisted in
+  `localStorage` (`knotia-accent`, `knotia-font-size`).
+- **Timeline new-posts UX:** SSE refresh while scrolled (`scrollY > 140`) keeps
+  the current feed and stores a pending timeline; a sticky 「新着 N 件」 pill
+  applies it and scrolls to top. Near the top the timeline refreshes directly.
+  `GET /api/v1/timeline` accepts `offset` and returns `total` / `has_more`; the
+  Home feed shows 「もっと読み込む」 to append the next page with deduplication.

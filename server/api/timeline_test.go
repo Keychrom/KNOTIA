@@ -53,6 +53,16 @@ func TestTimelineScopesTrendsAndStats(t *testing.T) {
 		t.Errorf("local timeline: status=%d count=%v", rec.Code, out["count"])
 	}
 
+	// Offset pagination returns has_more/total for load-more UI.
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/timeline?scope=local&limit=2&offset=0", nil)
+	if rec.Code != http.StatusOK || out["count"].(float64) != 2 || out["total"].(float64) != 3 || out["has_more"] != true {
+		t.Errorf("timeline page 1: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/timeline?scope=local&limit=2&offset=2", nil)
+	if rec.Code != http.StatusOK || out["count"].(float64) != 1 || out["has_more"] != false {
+		t.Errorf("timeline page 2: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
 	// Unknown scope is rejected.
 	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/timeline?scope=nope", nil)
 	if rec.Code != http.StatusBadRequest || errorCode(t, out) != "invalid_input" {

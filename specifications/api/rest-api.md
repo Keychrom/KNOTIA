@@ -81,8 +81,9 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
 - **Authentication:** register/login/logout/me, API tokens.
 - **Accounts:** list/get profiles, profile update, posts, following/followers,
   follows, linked identities, account archive import/export, Move migration.
-- **Timeline:** home/local/global timelines with `protocol`, `community` and
-  `limit`; saved custom timeline views and reorder; SSE stream.
+- **Timeline:** home/local/global timelines with `protocol`, `community`,
+  `limit` (1–200) and `offset`; responses include `total` and `has_more`
+  (v0.8.40). Saved custom timeline views and reorder; SSE stream.
 - **Posts & interactions:** create/update/delete, replies, threads, revisions,
   likes, emoji reactions, reposts, polls, bookmarks, crossposts. Reactions can
   be removed with `DELETE /api/v1/posts/{id}/like`,

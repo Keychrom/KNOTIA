@@ -467,7 +467,17 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.39 — Plugin sandboxing, rate limiting, circuit breaker & health observability (current)
+## v0.8.40 — Major update: media viewer, composer upgrades, appearance settings & timeline new-posts UX (current)
+
+- [x] Fullscreen media lightbox (prev/next buttons + arrow keys, Esc/backdrop close, captions, download, image/video/audio)
+- [x] Profile / user-profile tabs with media gallery grid + lightbox; profile post fetch raised to 100
+- [x] Composer drag & drop + clipboard paste media upload, category emoji picker (~80 emoji) with cursor insertion
+- [x] Composer text stats and per-target limits (AT Protocol 300 graphemes / 3000 bytes, Nostr 32 KiB, Concrnt)
+- [x] Appearance settings: dark/light theme buttons, 6 accent color presets, font size small/normal/large (localStorage)
+- [x] Home timeline 「新着 N 件」 sticky pill via SSE + load-more pagination (`offset`/`total`/`has_more` API)
+- [x] Tests (timeline pagination), specs (`core/web-pwa.md`, `core/media.md`, `api/rest-api.md`), READMEs, release notes `server/release/releases/0.8.40.json`
+
+## v0.8.39 — Plugin sandboxing, rate limiting, circuit breaker & health observability
 
 - [x] Plugin transport sandbox: pinned IP resolution + private/loopback/link-local/multicast/CGNAT blocking (opt-in `allow_private_network` or `KNOTIA_PLUGIN_ALLOW_PRIVATE=1`), no env proxy, same-host redirects only
 - [x] `allowed_capabilities` allowlist clamping, per-plugin `max_requests_per_minute` token bucket (default 120, max 6000)

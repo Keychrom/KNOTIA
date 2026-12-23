@@ -467,7 +467,17 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.42 — Matrix browser live sync (/sync), unread badges, read receipts & auto-reconnect (current)
+## v0.8.43 — Lightbox zoom/swipe, emoji history/custom emoji, MFM preview, Concrnt selector, auto infinite scroll/pull-to-refresh/read position, ALT editor (current)
+
+- [x] Lightbox: 100–400% zoom (buttons, wheel, double-click, pinch, +/-/0 keys) + touch swipe navigation and swipe-down close
+- [x] Emoji picker: recent history (24, localStorage), local custom emoji manager in Settings → 外観, custom tab with images, `:shortcode:` insertion
+- [x] Composer preview: MFM subset ($[x2..x4], spin/flip/shake/jump/tada/jelly/twitch/blur, fg/bg color, font) + custom emoji image rendering + Markdown-style formatting
+- [x] Concrnt: community dropdown in home composer, target banner/clear, search count/clear, redesigned cards with selected state + quick select/open
+- [x] Timeline: IntersectionObserver auto load-more sentinel, pull-to-refresh touch gesture, per-scope/filter/view scroll position memory and restore
+- [x] Composer attachment ALT editor: labeled ALT field, character counter, 2-row textarea
+- [x] Specs (`core/web-pwa.md`, `core/media.md`), READMEs, release notes `server/release/releases/0.8.43.json`; Svelte check/build + Go/SDK checks
+
+## v0.8.42 — Matrix browser live sync (/sync), unread badges, read receipts & auto-reconnect
 
 - [x] `MatrixClient.sync` long-polling with filter, `since` batch token and AbortSignal support; `markRead` via `read_markers`
 - [x] MatrixView live sync loop with status indicator, last-sync time, exponential backoff reconnect, session-change abort and persisted toggle

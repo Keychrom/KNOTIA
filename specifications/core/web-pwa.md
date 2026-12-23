@@ -146,3 +146,26 @@ For viewports `<= 760px`:
   `knotia-onboarded-v1:<accountId>`) shows a 3-step modal: protocol/destination
   selection, suggested local accounts to follow, and optional external-service
   setup links.
+
+## 7. Lightbox zoom, emoji tools, MFM preview, Concrnt selector, timeline gestures & ALT (v0.8.43)
+
+- **Lightbox:** zoom 100–400% via top controls, mouse wheel, double-click, two-finger
+  pinch, or `+`/`-`/`0` keys; swipe left/right at 1x navigates, swipe down closes.
+- **Emoji picker:** recent emoji history (max 24, `knotia-emoji-history`), custom
+  emoji definitions (`knotia-custom-emojis`, shortcode + image URL managed in
+  Settings → プロフィール → 外観), a 「最近」/「カスタム」 tab, and `:shortcode:`
+  insertion. The composer preview renders custom emoji images and an MFM subset
+  (`$[x2..x4]`, `$[spin|flip|shake|jump|tada|jelly|twitch|blur]`,
+  `$[fg.color=hex]`, `$[bg.color=hex]`, `$[font.serif|monospace|cursive]`) plus
+  Markdown-style emphasis/code/links/tags, always HTML-escaped.
+- **Concrnt selector:** the home composer shows a community dropdown when a
+  Concrnt key exists; the Concrnt page shows the current target banner with a
+  clear button, search result counts/clear, and redesigned cards highlighting the
+  selected target with direct 「投稿先にする」/「開く」 actions.
+- **Timeline:** an IntersectionObserver sentinel auto-loads the next page near
+  the bottom (load-more button remains); touch pull-to-refresh at scroll top
+  triggers `refreshData` after a 55px threshold; the top visible post ID and
+  viewport offset are saved per scope/filter/custom tab in
+  `knotia-timeline-pos:*` and restored when returning Home.
+- **ALT editor:** composer attachments show a labeled ALT field with a 0/300
+  counter and a 2-row textarea.

@@ -72,7 +72,8 @@ state snapshot; object bytes live in the configured backend.
 ## 4. Web media viewer (v0.8.40)
 
 - Post attachments open in a fullscreen lightbox (images via click, videos via
-  the expand button) with keyboard/button navigation, caption/alt text,
-  download link and audio/video playback.
+  the expand button) with keyboard/button/swipe navigation, zoom (100–400% via
+  controls, wheel, double-click, pinch, +/-/0), caption/alt text, download link
+  and audio/video playback (v0.8.43).
 - Profile pages expose a メディア tab listing image/video thumbnails from the
   loaded posts; each cell opens the lightbox for the whole profile media list.

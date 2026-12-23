@@ -461,6 +461,13 @@
 	let pendingTimeline = $state<PostView[] | null>(null);
 	let hasMoreTimeline = $state(false);
 	let timelineLoadingMore = $state(false);
+	let timelineSentinel: HTMLDivElement | undefined = $state();
+	let timelineScrollTimer: ReturnType<typeof setTimeout> | undefined;
+	let restoreTimelineOnLoad = false;
+	let pullStartY = 0;
+	let pullDistance = $state(0);
+	let pullRefreshing = $state(false);
+	let pullTracking = false;
 	let expandedPosts = $state<Record<string, boolean>>({});
 	let concrntCommunities = $state<CommunityInfo[]>([]);
 	let concrntLoading = $state(false);
@@ -567,6 +574,11 @@
 	let profileTab = $state<'posts' | 'media'>('posts');
 	let userProfileTab = $state<'posts' | 'media'>('posts');
 	let lightbox = $state<{ items: LightboxItem[]; index: number } | null>(null);
+	let lightboxZoom = $state(1);
+	let lightboxPinchStartDist = 0;
+	let lightboxPinchStartZoom = 1;
+	let lightboxTouchStartX = 0;
+	let lightboxTouchStartY = 0;
 	let accentPreset = $state('violet');
 	let fontSizeChoice = $state('normal');
 	let tokens = $state<APITokenInfo[]>([]);
@@ -678,6 +690,10 @@
 	let likeBreakdownFor = $state<string | null>(null);
 	let composerEmojiOpen = $state(false);
 	let composerEmojiGroup = $state('faces');
+	let composerRecentEmojis = $state<string[]>([]);
+	let customEmojis = $state<{ shortcode: string; url: string }[]>([]);
+	let newCustomEmojiCode = $state('');
+	let newCustomEmojiUrl = $state('');
 	let composerDragOver = $state(false);
 	let composerPreviewOpen = $state(false);
 	let composerDraftSavedAt = $state('');
@@ -809,9 +825,16 @@
 		const seen = new Set(timeline.map((post) => post.id));
 		return pendingTimeline.filter((post) => !seen.has(post.id)).length;
 	});
-	let composerEmojiList = $derived(
-		COMPOSER_EMOJI_GROUPS.find((group) => group.id === composerEmojiGroup)?.emojis ?? []
-	);
+	let composerEmojiTabs = $derived([
+		...(composerRecentEmojis.length > 0 ? [{ id: 'recent', label: '最近' }] : []),
+		...COMPOSER_EMOJI_GROUPS.map((group) => ({ id: group.id, label: group.label })),
+		...(customEmojis.length > 0 ? [{ id: 'custom', label: 'カスタム' }] : [])
+	]);
+	let composerEmojiList = $derived.by(() => {
+		if (composerEmojiGroup === 'recent') return composerRecentEmojis;
+		if (composerEmojiGroup === 'custom') return [];
+		return COMPOSER_EMOJI_GROUPS.find((group) => group.id === composerEmojiGroup)?.emojis ?? [];
+	});
 	let composerTextStats = $derived(textStats(composerText));
 	let composerLimitMessages = $derived.by(() => {
 		const messages: string[] = [];
@@ -914,6 +937,8 @@
 		applyAccent(ACCENT_PRESETS.some((preset) => preset.id === savedAccent) ? savedAccent : 'violet');
 		const savedFontSize = localStorage.getItem('knotia-font-size') ?? 'normal';
 		applyFontSize(FONT_SIZES.some((size) => size.id === savedFontSize) ? savedFontSize : 'normal');
+		loadEmojiPreferences();
+		window.addEventListener('scroll', handleTimelineScroll, { passive: true });
 		try {
 			const rawDismissed = localStorage.getItem('knotia-dismissed-announcements');
 			if (rawDismissed) {
@@ -946,8 +971,66 @@
 		window.removeEventListener('popstate', handlePopState);
 		window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
 		window.removeEventListener('appinstalled', handleAppInstalled);
+		window.removeEventListener('scroll', handleTimelineScroll);
+		if (timelineScrollTimer) clearTimeout(timelineScrollTimer);
 		if (clockTimer) clearInterval(clockTimer);
 	});
+
+	function loadEmojiPreferences() {
+		try {
+			const rawRecent = localStorage.getItem('knotia-emoji-history');
+			if (rawRecent) {
+				const parsed = JSON.parse(rawRecent);
+				if (Array.isArray(parsed)) {
+					composerRecentEmojis = parsed.filter((item): item is string => typeof item === 'string').slice(0, 24);
+				}
+			}
+			const rawCustom = localStorage.getItem('knotia-custom-emojis');
+			if (rawCustom) {
+				const parsed = JSON.parse(rawCustom);
+				if (Array.isArray(parsed)) {
+					customEmojis = parsed
+						.filter((item) => item && typeof item.shortcode === 'string' && typeof item.url === 'string')
+						.map((item) => ({ shortcode: item.shortcode, url: item.url }))
+						.slice(0, 60);
+				}
+			}
+		} catch {
+			// ignore malformed local emoji preferences
+		}
+	}
+
+	function saveEmojiPreferences() {
+		try {
+			localStorage.setItem('knotia-emoji-history', JSON.stringify(composerRecentEmojis));
+			localStorage.setItem('knotia-custom-emojis', JSON.stringify(customEmojis));
+		} catch {
+			// ignore storage errors
+		}
+	}
+
+	function addCustomEmoji() {
+		const code = newCustomEmojiCode.trim().replace(/^:+|:+$/g, '');
+		const url = newCustomEmojiUrl.trim();
+		if (!/^[\p{L}\p{N}_+-]{1,32}$/u.test(code)) {
+			error = 'カスタム絵文字のショートコードは1〜32文字の文字・数字・_・+・-で入力してください。';
+			return;
+		}
+		if (!url || !(url.startsWith('https://') || url.startsWith('http://') || url.startsWith('/media/'))) {
+			error = 'カスタム絵文字の画像 URL は http(s) または /media/ を指定してください。';
+			return;
+		}
+		customEmojis = [...customEmojis.filter((item) => item.shortcode !== code), { shortcode: code, url }].slice(0, 60);
+		newCustomEmojiCode = '';
+		newCustomEmojiUrl = '';
+		error = '';
+		saveEmojiPreferences();
+	}
+
+	function removeCustomEmoji(shortcode: string) {
+		customEmojis = customEmojis.filter((item) => item.shortcode !== shortcode);
+		saveEmojiPreferences();
+	}
 
 	function handleSystemThemeChange() {
 		if (themeMode === 'auto') applyThemeMode('auto');
@@ -1665,6 +1748,7 @@
 		loading = true;
 		try {
 			syncProfileForm();
+			restoreTimelineOnLoad = true;
 			await Promise.all([
 				loadTimelineViews(),
 				loadTimeline(),
@@ -2081,14 +2165,78 @@
 			.replace(/'/g, '&#39;');
 	}
 
+	function renderMfmToken(token: string, content: string): string {
+		const parts = token.split('.');
+		const type = parts[0];
+		const attr = parts[1] ?? '';
+		const eq = attr.indexOf('=');
+		const attrName = eq >= 0 ? attr.slice(0, eq) : attr;
+		const attrValue = eq >= 0 ? attr.slice(eq + 1) : '';
+		switch (type) {
+			case 'x2':
+				return `<span class="mfm-x2">${content}</span>`;
+			case 'x3':
+				return `<span class="mfm-x3">${content}</span>`;
+			case 'x4':
+				return `<span class="mfm-x4">${content}</span>`;
+			case 'spin':
+				return `<span class="mfm-spin">${content}</span>`;
+			case 'flip':
+				return `<span class="mfm-flip">${content}</span>`;
+			case 'shake':
+				return `<span class="mfm-shake">${content}</span>`;
+			case 'jump':
+				return `<span class="mfm-jump">${content}</span>`;
+			case 'tada':
+				return `<span class="mfm-tada">${content}</span>`;
+			case 'jelly':
+				return `<span class="mfm-jelly">${content}</span>`;
+			case 'twitch':
+				return `<span class="mfm-twitch">${content}</span>`;
+			case 'blur':
+				return `<span class="mfm-blur">${content}</span>`;
+			case 'fg':
+				return attrName === 'color' && /^[0-9a-fA-F]{3,8}$/.test(attrValue)
+					? `<span style="color: #${attrValue}">${content}</span>`
+					: content;
+			case 'bg':
+				return attrName === 'color' && /^[0-9a-fA-F]{3,8}$/.test(attrValue)
+					? `<span style="background: #${attrValue}; border-radius: 4px; padding: 0 3px">${content}</span>`
+					: content;
+			case 'font':
+				if (attrName === 'serif') return `<span style="font-family: Georgia, serif">${content}</span>`;
+				if (attrName === 'monospace') return `<span style="font-family: ui-monospace, monospace">${content}</span>`;
+				if (attrName === 'cursive') return `<span style="font-family: cursive">${content}</span>`;
+				return content;
+			default:
+				return content;
+		}
+	}
+
 	function renderComposerPreview(text: string): string {
 		let html = escapePreviewHtml(text);
 		html = html.replace(/```([\s\S]*?)```/g, '<pre class="preview-code">$1</pre>');
 		html = html.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+		html = html.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
 		html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
 		html = html.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
 		html = html.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noreferrer">$1</a>');
 		html = html.replace(/(^|\s)(#[\p{L}\p{N}_]+)/gu, '$1<span class="preview-tag">$2</span>');
+		// MFM function syntax: $[type.attr=value content]
+		html = html.replace(/\$\[([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+(?:=[^\s\]]+)?)?)\s+([^\]]+)\]/g, (_m, token: string, content: string) =>
+			renderMfmToken(token, content)
+		);
+		// Custom emoji shortcodes (:name:).
+		for (const custom of customEmojis) {
+			const token = `:${custom.shortcode}:`;
+			if (html.includes(token) && /^(https?:\/\/|\/media\/)/.test(custom.url)) {
+				html = html
+					.split(token)
+					.join(
+						`<img class="preview-emoji" src="${escapePreviewHtml(custom.url)}" alt="${escapePreviewHtml(token)}" />`
+					);
+			}
+		}
 		html = html.replace(/\n/g, '<br />');
 		return html;
 	}
@@ -2097,18 +2245,30 @@
 		composerEmojiOpen = !composerEmojiOpen;
 	}
 
-	function insertComposerEmoji(emoji: string) {
+	function insertComposerText(value: string) {
 		const el = composerEl;
 		const text = composerText;
 		const start = el?.selectionStart ?? text.length;
 		const end = el?.selectionEnd ?? text.length;
-		composerText = text.slice(0, start) + emoji + text.slice(end);
-		const cursor = start + emoji.length;
+		composerText = text.slice(0, start) + value + text.slice(end);
+		const cursor = start + value.length;
 		void tick().then(() => {
 			if (!composerEl) return;
 			composerEl.focus();
 			composerEl.setSelectionRange(cursor, cursor);
 		});
+	}
+
+	function insertComposerEmoji(emoji: string) {
+		insertComposerText(emoji);
+		if (!emoji.startsWith(':')) {
+			composerRecentEmojis = [emoji, ...composerRecentEmojis.filter((item) => item !== emoji)].slice(0, 24);
+			saveEmojiPreferences();
+		}
+	}
+
+	function insertCustomEmoji(shortcode: string) {
+		insertComposerText(`:${shortcode}:`);
 	}
 
 	function removeComposerAttachment(url: string) {
@@ -2584,6 +2744,100 @@
 		timeline = res.posts ?? [];
 		hasMoreTimeline = !!res.has_more;
 		pendingTimeline = null;
+		if (restoreTimelineOnLoad) {
+			restoreTimelineOnLoad = false;
+			void tick().then(() => requestAnimationFrame(() => restoreTimelinePosition()));
+		}
+	}
+
+	function timelinePositionKey(): string {
+		return `knotia-timeline-pos:${scope}:${filterProtocol || 'all'}:${activeViewId || 'default'}`;
+	}
+
+	function saveTimelinePosition() {
+		if (typeof window === 'undefined' || view !== 'home' || timeline.length === 0) return;
+		const elements = Array.from(document.querySelectorAll<HTMLElement>('.timeline .post[data-post-id]'));
+		if (elements.length === 0) return;
+		let anchor = elements[0];
+		for (const element of elements) {
+			const rect = element.getBoundingClientRect();
+			if (rect.bottom > 80) {
+				anchor = element;
+				break;
+			}
+		}
+		const postId = anchor.dataset.postId || '';
+		if (!postId) return;
+		try {
+			localStorage.setItem(
+				timelinePositionKey(),
+				JSON.stringify({ postId, offset: Math.round(anchor.getBoundingClientRect().top), savedAt: Date.now() })
+			);
+		} catch {
+			// ignore storage errors
+		}
+	}
+
+	function restoreTimelinePosition() {
+		if (typeof window === 'undefined') return;
+		try {
+			const raw = localStorage.getItem(timelinePositionKey());
+			if (!raw) return;
+			const saved = JSON.parse(raw) as { postId?: string; offset?: number };
+			if (!saved.postId) return;
+			const target = document.querySelector<HTMLElement>(`.timeline .post[data-post-id="${CSS.escape(saved.postId)}"]`);
+			if (!target) return;
+			const rect = target.getBoundingClientRect();
+			const offset = typeof saved.offset === 'number' ? saved.offset : 0;
+			const top = rect.top + window.scrollY - offset;
+			if (top > 4) window.scrollTo({ top });
+		} catch {
+			// ignore invalid saved position
+		}
+	}
+
+	function handleTimelineScroll() {
+		if (view !== 'home') return;
+		if (timelineScrollTimer) clearTimeout(timelineScrollTimer);
+		timelineScrollTimer = setTimeout(() => saveTimelinePosition(), 250);
+	}
+
+	function onTimelineTouchStart(event: TouchEvent) {
+		if (view !== 'home' || pullRefreshing || event.touches.length !== 1) return;
+		if (typeof window === 'undefined' || window.scrollY > 4) return;
+		pullStartY = event.touches[0].clientY;
+		pullTracking = true;
+		pullDistance = 0;
+	}
+
+	function onTimelineTouchMove(event: TouchEvent) {
+		if (!pullTracking || event.touches.length !== 1) return;
+		const dy = event.touches[0].clientY - pullStartY;
+		if (dy > 0 && typeof window !== 'undefined' && window.scrollY <= 0) {
+			pullDistance = Math.min(90, dy * 0.45);
+			if (pullDistance > 6 && event.cancelable) event.preventDefault();
+		} else {
+			pullDistance = 0;
+		}
+	}
+
+	async function onTimelineTouchEnd() {
+		if (!pullTracking) return;
+		pullTracking = false;
+		const trigger = pullDistance >= 55;
+		pullDistance = 0;
+		if (!trigger) return;
+		pullRefreshing = true;
+		try {
+			await refreshData();
+		} finally {
+			pullRefreshing = false;
+		}
+	}
+
+	function onTimelineTouchCancel() {
+		pullTracking = false;
+		pullDistance = 0;
 	}
 
 	async function loadPendingTimeline() {
@@ -2599,7 +2853,14 @@
 		if (!pendingTimeline) return;
 		timeline = pendingTimeline;
 		pendingTimeline = null;
-		if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+		if (typeof window !== 'undefined') {
+			window.scrollTo({ top: 0, behavior: 'smooth' });
+			try {
+				localStorage.removeItem(timelinePositionKey());
+			} catch {
+				// ignore storage errors
+			}
+		}
 	}
 
 	async function loadMoreTimeline() {
@@ -2740,6 +3001,7 @@
 		filterProtocol = '';
 		view = 'home';
 		error = '';
+		restoreTimelineOnLoad = true;
 		try {
 			await loadTimeline();
 		} catch (e) {
@@ -3106,6 +3368,22 @@
 		concrntTargetURI = community.uri;
 		localStorage.setItem('knotia-concrnt-community', community.uri);
 		concrntNotice = `「${community.name || community.shortname || community.uri}」を投稿先に設定しました。ホームの投稿欄からもこのコミュニティへ投稿できます。`;
+	}
+
+	function setConcrntTargetByURI(uri: string) {
+		if (!uri) {
+			concrntTargetURI = '';
+			localStorage.removeItem('knotia-concrnt-community');
+			return;
+		}
+		const community = concrntCommunities.find((item) => item.uri === uri) ?? { uri, protocol: 'concrnt' };
+		selectConcrntCommunity(community);
+	}
+
+	function clearConcrntTarget() {
+		concrntTargetURI = '';
+		localStorage.removeItem('knotia-concrnt-community');
+		concrntNotice = 'Concrnt の投稿先を解除しました。';
 	}
 
 	async function commitConcrntText(text: string, communityURI: string) {
@@ -3647,6 +3925,7 @@
 		notice = '';
 		try {
 			if (target === 'home') {
+				restoreTimelineOnLoad = true;
 				await loadTimeline();
 			} else if (target === 'notifications') {
 				await loadNotifications();
@@ -3926,6 +4205,12 @@
 				stepLightbox(-1);
 			} else if (e.key === 'ArrowRight') {
 				stepLightbox(1);
+			} else if (e.key === '+' || e.key === '=') {
+				zoomLightbox(0.25);
+			} else if (e.key === '-') {
+				zoomLightbox(-0.25);
+			} else if (e.key === '0') {
+				setLightboxZoom(1);
 			}
 			return;
 		}
@@ -4328,6 +4613,7 @@
 		view = 'home';
 		searchResults = null;
 		error = '';
+		restoreTimelineOnLoad = true;
 		try {
 			await loadTimeline();
 		} catch (e) {
@@ -4344,6 +4630,7 @@
 		}
 		activeViewId = null;
 		error = '';
+		restoreTimelineOnLoad = true;
 		try {
 			await loadTimeline();
 		} catch (e) {
@@ -4375,6 +4662,7 @@
 		restoreComposerAutoDraft();
 		composerOpen = true;
 		error = '';
+		if (concrntReady && concrntCommunities.length === 0) void loadConcrntCommunities();
 		void tick().then(() => composerEl?.focus());
 	}
 
@@ -5926,10 +6214,12 @@
 	function openLightbox(items: LightboxItem[], index = 0) {
 		if (items.length === 0) return;
 		const safeIndex = Math.max(0, Math.min(index, items.length - 1));
+		lightboxZoom = 1;
 		lightbox = { items, index: safeIndex };
 	}
 
 	function closeLightbox() {
+		lightboxZoom = 1;
 		lightbox = null;
 	}
 
@@ -5937,7 +6227,68 @@
 		if (!lightbox) return;
 		const count = lightbox.items.length;
 		if (count <= 1) return;
+		lightboxZoom = 1;
 		lightbox = { ...lightbox, index: (lightbox.index + delta + count) % count };
+	}
+
+	function setLightboxZoom(next: number) {
+		lightboxZoom = Math.max(1, Math.min(4, Math.round(next * 100) / 100));
+	}
+
+	function zoomLightbox(delta: number) {
+		setLightboxZoom(lightboxZoom + delta);
+	}
+
+	function toggleLightboxZoom() {
+		setLightboxZoom(lightboxZoom > 1.05 ? 1 : 2);
+	}
+
+	function handleLightboxWheel(event: WheelEvent) {
+		if (!lightbox) return;
+		event.preventDefault();
+		if (event.deltaY < 0) setLightboxZoom(lightboxZoom + 0.15);
+		else setLightboxZoom(lightboxZoom - 0.15);
+	}
+
+	function onLightboxTouchStart(event: TouchEvent) {
+		if (!lightbox) return;
+		if (event.touches.length === 2) {
+			const [a, b] = [event.touches[0], event.touches[1]];
+			lightboxPinchStartDist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+			lightboxPinchStartZoom = lightboxZoom;
+		} else if (event.touches.length === 1) {
+			lightboxPinchStartDist = 0;
+			lightboxTouchStartX = event.touches[0].clientX;
+			lightboxTouchStartY = event.touches[0].clientY;
+		}
+	}
+
+	function onLightboxTouchMove(event: TouchEvent) {
+		if (!lightbox || event.touches.length !== 2 || lightboxPinchStartDist <= 0) return;
+		const [a, b] = [event.touches[0], event.touches[1]];
+		const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+		if (dist > 0) setLightboxZoom(lightboxPinchStartZoom * (dist / lightboxPinchStartDist));
+	}
+
+	function onLightboxTouchEnd(event: TouchEvent) {
+		if (!lightbox) return;
+		if (lightboxPinchStartDist > 0) {
+			if (event.touches.length < 2) lightboxPinchStartDist = 0;
+			return;
+		}
+		const touch = event.changedTouches[0];
+		if (!touch || lightboxZoom > 1.05) return;
+		const dx = touch.clientX - lightboxTouchStartX;
+		const dy = touch.clientY - lightboxTouchStartY;
+		if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+			stepLightbox(dx < 0 ? 1 : -1);
+		} else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) {
+			closeLightbox();
+		}
+	}
+
+	function onLightboxTouchCancel() {
+		lightboxPinchStartDist = 0;
 	}
 
 	function toggleLikeBreakdown(postId: string) {
@@ -6200,6 +6551,20 @@
 		return handle || identifier || '';
 	}
 	$effect(() => {
+		const sentinel = timelineSentinel;
+		if (!sentinel || view !== 'home' || !hasMoreTimeline) return;
+		if (typeof IntersectionObserver === 'undefined') return;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting)) void loadMoreTimeline();
+			},
+			{ rootMargin: '320px 0px' }
+		);
+		observer.observe(sentinel);
+		return () => observer.disconnect();
+	});
+
+	$effect(() => {
 		// Auto-save the composer content to localStorage for offline/reload recovery.
 		const open = composerOpen;
 		const text = composerText;
@@ -6242,7 +6607,7 @@
 {/snippet}
 
 {#snippet postCard(post: PostView)}
-	<article class="post">
+	<article class="post" data-post-id={post.id}>
 		<button
 			class="avatar-btn"
 			onclick={() => openUserProfile(post.author)}
@@ -7212,7 +7577,21 @@
 			{/if}
 
 			{#if view === 'home'}
-				<section class="timeline">
+				<section
+					class="timeline"
+					role="feed"
+					aria-label="タイムライン"
+					ontouchstart={onTimelineTouchStart}
+					ontouchmove={onTimelineTouchMove}
+					ontouchend={onTimelineTouchEnd}
+					ontouchcancel={onTimelineTouchCancel}>
+					{#if pullDistance > 0 || pullRefreshing}
+						<div
+							class="pull-refresh-indicator"
+							style="height: {pullRefreshing ? 34 : Math.round(pullDistance)}px">
+							{pullRefreshing ? '更新中…' : pullDistance >= 55 ? '離して更新' : '引っ張って更新'}
+						</div>
+					{/if}
 					{#if pendingNewCount > 0 && pendingTimeline}
 						<button class="new-posts-pill" type="button" onclick={applyPendingTimeline}>
 							新着 {pendingNewCount} 件
@@ -7226,7 +7605,7 @@
 						<p class="empty">まだ投稿がありません。</p>
 					{/if}
 					{#if hasMoreTimeline}
-						<div class="timeline-more">
+						<div class="timeline-more" bind:this={timelineSentinel}>
 							<button class="ghost sm" type="button" onclick={loadMoreTimeline} disabled={timelineLoadingMore}>
 								{timelineLoadingMore ? '読み込み中…' : 'もっと読み込む'}
 							</button>
@@ -7905,6 +8284,16 @@
 			{:else if view === 'concrnt'}
 				<section class="list-page">
 					{#if concrntNotice}<div class="banner info">{concrntNotice}</div>{/if}
+					{#if concrntTargetCommunity}
+						<div class="settings-card concrnt-target-banner">
+							<div class="composer-row">
+								<span class="proto-pill proto-concrnt">現在の投稿先</span>
+								<strong>{concrntTargetCommunity.name || concrntTargetCommunity.shortname || concrntTargetCommunity.uri}</strong>
+								<span class="spacer"></span>
+								<button class="ghost sm" type="button" onclick={clearConcrntTarget}>投稿先を解除</button>
+							</div>
+						</div>
+					{/if}
 					{#if !concrntSelected}
 						<div class="settings-card">
 							<h2><Icon name="hash" size={16} /> Concrnt コミュニティ</h2>
@@ -7912,48 +8301,58 @@
 								接続中の Concrnt サーバーで公開されているコミュニティです。投稿は選んだコミュニティのタイムラインへ配信されます。
 								プロトコル仕様: <a href="https://square.concrnt.net/protocol/" target="_blank" rel="noopener">Concrnt Protocol (CIP)</a>。
 							</p>
-							<div class="composer-row" style="margin-bottom: 10px">
+							<div class="composer-row concrnt-search-row" style="margin-bottom: 10px; flex-wrap: wrap; gap: 8px">
 								<input
 									bind:value={concrntQuery}
 									placeholder="コミュニティを検索（例: arrival lounge）"
 									autocomplete="off" />
+								{#if concrntQuery}
+									<button class="ghost sm" type="button" onclick={() => (concrntQuery = '')}>クリア</button>
+								{/if}
 								<button class="ghost sm" onclick={() => void loadConcrntCommunities()} disabled={concrntLoading}>
 									{concrntLoading ? '読み込み中…' : '更新'}
 								</button>
+								<span class="muted small">{concrntFilteredCommunities.length} / {concrntCommunities.length} 件</span>
 							</div>
 							{#if concrntLoading && concrntCommunities.length === 0}
 								<p class="muted small">コミュニティを取得中…</p>
 							{/if}
-							<div
-								style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 10px">
+							<div class="concrnt-community-grid">
 								{#each concrntFilteredCommunities as c (c.uri)}
-									<button
-										onclick={() => void openConcrntCommunity(c)}
-										style="text-align: left; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface); color: inherit; padding: 0; cursor: pointer; display: block">
-										{#if c.banner}
-											<img
-												src={c.banner}
-												alt=""
-												loading="lazy"
-												style="width: 100%; height: 96px; object-fit: cover; display: block" />
-										{/if}
-										<div style="padding: 10px">
-											<div style="display: flex; align-items: center; gap: 8px">
-												{#if c.icon}
-													<img
-														src={c.icon}
-														alt=""
-														style="width: 28px; height: 28px; border-radius: 8px; object-fit: cover" />
-												{/if}
-												<strong>{c.name || c.shortname || c.uri}</strong>
-											</div>
-											{#if c.shortname}<div class="muted small">#{c.shortname}</div>{/if}
-											{#if c.description}
-												<div class="muted small" style="margin-top: 4px">{c.description}</div>
+									<div class="concrnt-community-card {concrntTargetURI === c.uri ? 'selected' : ''}">
+										<button class="concrnt-community-open" type="button" onclick={() => void openConcrntCommunity(c)}>
+											{#if c.banner}
+												<img class="concrnt-community-banner" src={c.banner} alt="" loading="lazy" />
 											{/if}
-											<div class="muted small" style="margin-top: 6px">{c.server || ''}</div>
+											<div class="concrnt-community-body">
+												<div class="concrnt-community-title">
+													{#if c.icon}
+														<img class="concrnt-community-icon" src={c.icon} alt="" loading="lazy" />
+													{/if}
+													<strong>{c.name || c.shortname || c.uri}</strong>
+													{#if concrntTargetURI === c.uri}<span class="vis-tag concrnt-selected-badge">投稿先</span>{/if}
+												</div>
+												{#if c.shortname}<div class="muted small">#{c.shortname}</div>{/if}
+												{#if c.description}
+													<div class="muted small" style="margin-top: 4px">{c.description}</div>
+												{/if}
+												<div class="muted small" style="margin-top: 6px">{c.server || ''}</div>
+											</div>
+										</button>
+										<div class="concrnt-community-actions">
+											{#if concrntTargetURI === c.uri}
+												<span class="vis-tag">投稿先に設定済み</span>
+											{:else}
+												<button class="ghost sm" type="button" onclick={() => selectConcrntCommunity(c)}>
+													投稿先にする
+												</button>
+											{/if}
+											<span class="spacer"></span>
+											<button class="ghost sm" type="button" onclick={() => void openConcrntCommunity(c)}>
+												開く
+											</button>
 										</div>
-									</button>
+									</div>
 								{/each}
 							</div>
 							{#if !concrntLoading && concrntFilteredCommunities.length === 0}
@@ -8791,6 +9190,17 @@
 			<div class="lightbox-viewer" role="dialog" aria-modal="true" aria-label="メディアビューア">
 				<div class="lightbox-top">
 					<span class="lightbox-counter">{lightbox.index + 1} / {lightbox.items.length}</span>
+					<span class="lightbox-zoom-controls">
+						<button class="icon-btn" type="button" onclick={() => zoomLightbox(-0.25)} title="縮小" aria-label="縮小">−</button>
+						<button
+							class="lightbox-zoom-label"
+							type="button"
+							onclick={() => setLightboxZoom(1)}
+							title="100% に戻す">
+							{Math.round(lightboxZoom * 100)}%
+						</button>
+						<button class="icon-btn" type="button" onclick={() => zoomLightbox(0.25)} title="拡大" aria-label="拡大">＋</button>
+					</span>
 					<span class="spacer"></span>
 					{#if lightbox.items[lightbox.index].description}
 						<span class="lightbox-top-desc">{lightbox.items[lightbox.index].description}</span>
@@ -8809,7 +9219,16 @@
 						<Icon name="close" size={20} />
 					</button>
 				</div>
-				<div class="lightbox-stage">
+				<div
+					class="lightbox-stage"
+					role="application"
+					aria-label="メディア表示（拡大・移動）"
+					onwheel={handleLightboxWheel}
+					ondblclick={toggleLightboxZoom}
+					ontouchstart={onLightboxTouchStart}
+					ontouchmove={onLightboxTouchMove}
+					ontouchend={onLightboxTouchEnd}
+					ontouchcancel={onLightboxTouchCancel}>
 					{#if lightbox.items.length > 1}
 						<button class="lightbox-nav prev" type="button" onclick={() => stepLightbox(-1)} aria-label="前へ" title="前へ">
 							<Icon name="chevronRight" size={26} />
@@ -8817,13 +9236,18 @@
 					{/if}
 					{#if lightbox.items[lightbox.index].media_type?.startsWith('video/')}
 						<!-- svelte-ignore a11y_media_has_caption -->
-						<video src={lightbox.items[lightbox.index].url} controls></video>
+						<video
+							src={lightbox.items[lightbox.index].url}
+							controls
+							style={lightboxZoom > 1 ? `transform: scale(${lightboxZoom});` : ''}></video>
 					{:else if lightbox.items[lightbox.index].media_type?.startsWith('audio/')}
 						<audio src={lightbox.items[lightbox.index].url} controls></audio>
 					{:else}
 						<img
+							class="lightbox-image {lightboxZoom > 1 ? 'zoomed' : ''}"
 							src={lightbox.items[lightbox.index].url}
-							alt={lightbox.items[lightbox.index].description ?? ''} />
+							alt={lightbox.items[lightbox.index].description ?? ''}
+							style={lightboxZoom > 1 ? `transform: scale(${lightboxZoom});` : ''} />
 					{/if}
 					{#if lightbox.items.length > 1}
 						<button class="lightbox-nav next" type="button" onclick={() => stepLightbox(1)} aria-label="次へ" title="次へ">
@@ -8834,6 +9258,9 @@
 				{#if lightbox.items[lightbox.index].description}
 					<div class="lightbox-caption">{lightbox.items[lightbox.index].description}</div>
 				{/if}
+				<div class="lightbox-help muted tiny">
+					ピンチ／ホイール／ダブルクリックで拡大、スワイプで移動・下方向で閉じる
+				</div>
 			</div>
 		</div>
 	{/if}
@@ -8876,7 +9303,7 @@
 					{#if composerEmojiOpen}
 						<div class="composer-emoji-panel">
 							<div class="composer-emoji-tabs">
-								{#each COMPOSER_EMOJI_GROUPS as group (group.id)}
+								{#each composerEmojiTabs as group (group.id)}
 									<button
 										class="chip mini {composerEmojiGroup === group.id ? 'active' : ''}"
 										type="button"
@@ -8885,18 +9312,35 @@
 									</button>
 								{/each}
 							</div>
-							<div class="composer-emoji-grid">
-								{#each composerEmojiList as emoji}
-									<button class="emoji-choice" type="button" onclick={() => insertComposerEmoji(emoji)}>
-										{emoji}
-									</button>
-								{/each}
-							</div>
+							{#if composerEmojiGroup === 'custom'}
+								{#if customEmojis.length === 0}
+									<p class="muted small">カスタム絵文字がありません。設定 → プロフィール → 外観 から追加できます。</p>
+								{/if}
+								<div class="composer-emoji-grid">
+									{#each customEmojis as custom (custom.shortcode)}
+										<button
+											class="emoji-choice emoji-custom"
+											type="button"
+											title=":{custom.shortcode}:"
+											onclick={() => insertCustomEmoji(custom.shortcode)}>
+											<img src={custom.url} alt=":{custom.shortcode}:" loading="lazy" />
+										</button>
+									{/each}
+								</div>
+							{:else}
+								<div class="composer-emoji-grid">
+									{#each composerEmojiList as emoji}
+										<button class="emoji-choice" type="button" onclick={() => insertComposerEmoji(emoji)}>
+											{emoji}
+										</button>
+									{/each}
+								</div>
+							{/if}
 						</div>
 					{/if}
 					{#if composerPreviewOpen}
 						<div class="composer-preview">
-							<div class="muted tiny">プレビュー</div>
+							<div class="muted tiny">プレビュー（Markdown / MFM）</div>
 							{#if composerText.trim()}
 								<div class="preview-body">{@html renderComposerPreview(composerText)}</div>
 							{:else}
@@ -8969,15 +9413,23 @@
 									{:else}
 										<img src={att.url} alt={att.description ?? ''} />
 									{/if}
-									<input
-										value={att.description ?? ''}
-										placeholder="説明（任意）"
-										maxlength="300"
-										oninput={(e) =>
-											updateComposerAttachmentDescription(
-												att.url,
-												(e.currentTarget as HTMLInputElement).value
-											)} />
+										<div class="media-alt-field">
+											<div class="media-alt-head">
+												<span class="media-alt-label">ALT</span>
+												<span class="muted tiny">{(att.description ?? '').length}/300</span>
+											</div>
+											<textarea
+												value={att.description ?? ''}
+												rows="2"
+												placeholder="画像の説明（スクリーンリーダーや代替テキスト）"
+												maxlength="300"
+												aria-label="メディアの代替テキスト"
+												oninput={(e) =>
+													updateComposerAttachmentDescription(
+														att.url,
+														(e.currentTarget as HTMLTextAreaElement).value
+													)}></textarea>
+										</div>
 									<button
 										class="ghost sm"
 										type="button"
@@ -9013,7 +9465,20 @@
 								</button>
 							{/each}
 						</div>
-						{#if concrntTargetCommunity}
+						{#if concrntReady}
+							<label class="composer-community-select">
+								<span class="muted small">Concrnt:</span>
+								<select
+									value={concrntTargetURI}
+									onchange={(e) => setConcrntTargetByURI((e.currentTarget as HTMLSelectElement).value)}
+									aria-label="Concrnt 投稿先コミュニティ">
+									<option value="">コミュニティを選択…</option>
+									{#each concrntCommunities as c (c.uri)}
+										<option value={c.uri}>{c.name || c.shortname || c.uri}</option>
+									{/each}
+								</select>
+							</label>
+						{:else if concrntTargetCommunity}
 							<span class="muted small">
 								Concrnt: {concrntTargetCommunity.name || concrntTargetCommunity.shortname || concrntTargetCommunity.uri}
 							</span>
@@ -9382,6 +9847,44 @@
 												</button>
 											{/each}
 										</div>
+									</div>
+									<div class="field">
+										カスタム絵文字（絵文字ピッカーの「カスタム」とプレビューに表示）
+										<div class="custom-emoji-add">
+											<input
+												bind:value={newCustomEmojiCode}
+												placeholder="shortcode（例: blobcat）"
+												maxlength="32"
+												autocomplete="off" />
+											<input
+												bind:value={newCustomEmojiUrl}
+												placeholder="画像 URL（https://... または /media/...）"
+												autocomplete="off" />
+											<button
+												class="ghost sm"
+												type="button"
+												onclick={addCustomEmoji}
+												disabled={!newCustomEmojiCode.trim() || !newCustomEmojiUrl.trim()}>
+												追加
+											</button>
+										</div>
+										{#if customEmojis.length > 0}
+											<div class="custom-emoji-list">
+												{#each customEmojis as custom (custom.shortcode)}
+													<span class="custom-emoji-chip">
+														<img src={custom.url} alt="" loading="lazy" />
+														:{custom.shortcode}:
+														<button
+															class="link-btn"
+															type="button"
+															onclick={() => removeCustomEmoji(custom.shortcode)}
+															aria-label="{custom.shortcode} を削除">
+															×
+														</button>
+													</span>
+												{/each}
+											</div>
+										{/if}
 									</div>
 								</div>
 						</div>

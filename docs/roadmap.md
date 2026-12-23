@@ -450,13 +450,22 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] SDK runtime tests with mocked fetch (token header, timeline query, post targets, crosspost registration, delete results, FormData upload, error mapping) and TypeScript typecheck
 - [x] API meta/docs/OpenAPI tests; spec (`api/rest-api.md`), READMEs and release notes `server/release/releases/0.8.30.json`
 
-## v0.8.31 — Settings sub-navigation (Discord / Stella style) (current)
+## v0.8.31 — Settings sub-navigation (Discord / Stella style)
 
 - [x] Nested settings sidebar: active multi-card sections expand indented sub-items under the parent tab (vertical guide line), matching Discord/Stella-style settings navigation
 - [x] Sub-sections added: 連携・Identity (リンク済み Identity / Nostr / AT Protocol / Concrnt / Matrix), 認証・API (パスキー / API トークン), ミュート・ブロック (キーワード / アカウント / ブロック), プロトコル・配信 (対応プロトコル / 最近の配信), データ・移行 (アカウント移行 / エクスポート / インポート)
 - [x] Each settings sub-page renders only its own card; matching chip tabs above content on all widths, nested sidebar hidden on narrow mobile layout
 - [x] Deep links from Concrnt key setup and Matrix connection open the matching sub-item directly
 - [x] Spec (`core/settings.md`), READMEs and release notes `server/release/releases/0.8.31.json`; Svelte check/build verified
+
+## v0.8.32 — PWA support & mobile UI overhaul (current)
+
+- [x] PWA manifest (`manifest.webmanifest`, standalone display, theme/background colors, 192/512/maskable icons) + app.html manifest link, theme-color, Apple web-app metas and `viewport-fit=cover`
+- [x] Service worker (`sw.js`): app-shell precache, network-first navigation with offline SPA fallback, cache-first static assets, bypass for `/api`, `/knp`, `/.well-known`, `/media`, `/healthz`; registered from +layout; Go static handler serves `.webmanifest` / `.js` MIME and no-cache `Service-Worker-Allowed: /` for `/sw.js`
+- [x] Install flow: capture `beforeinstallprompt` and show desktop/sidebar + mobile drawer "アプリを追加" action, handle `appinstalled`
+- [x] Mobile navigation redesign: bottom bar reduced to 5 primary items (ホーム / 通知 / メッセージ / 検索 / メニュー); all other destinations + account/settings/admin/updates/theme/logout/compose/install moved into a slide-in drawer; compose FAB on non-home views
+- [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
+- [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
 ## Later
 

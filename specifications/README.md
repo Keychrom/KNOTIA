@@ -24,6 +24,7 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [core/announcements.md](core/announcements.md) — admin-created instance announcements and user banners
 - [core/threads.md](core/threads.md) — conversation threads (ancestors, focused post, nested replies)
 - [core/follows.md](core/follows.md) — follow lists, unfollow, user profile pages and actor post lookup
+- [core/web-pwa.md](core/web-pwa.md) — installable PWA (manifest, icons, service worker) and mobile navigation layout
 
 ### API
 - [api/rest-api.md](api/rest-api.md) — public REST API v1, discovery, auth, OpenAPI/docs and SDK

@@ -28,6 +28,16 @@ func staticHandler(dir string) http.Handler {
 		clean := filepath.Clean("/" + r.URL.Path)
 		target := filepath.Join(dir, filepath.FromSlash(clean))
 		if info, err := os.Stat(target); err == nil && !info.IsDir() {
+			switch strings.ToLower(filepath.Ext(clean)) {
+			case ".webmanifest":
+				w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+			case ".js":
+				w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			}
+			if filepath.ToSlash(clean) == "/sw.js" {
+				w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+				w.Header().Set("Service-Worker-Allowed", "/")
+			}
 			files.ServeHTTP(w, r)
 			return
 		}

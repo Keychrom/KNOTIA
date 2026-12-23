@@ -1,4 +1,9 @@
 <script lang="ts">
+	interface BeforeInstallPromptEvent extends Event {
+		prompt: () => Promise<void>;
+		userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+	}
+
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
 	import { nip19 } from 'nostr-tools';
@@ -178,6 +183,8 @@
 	let error = $state('');
 	let notice = $state('');
 	let theme = $state<'dark' | 'light'>('dark');
+	let mobileMenuOpen = $state(false);
+	let installPrompt = $state<BeforeInstallPromptEvent | null>(null);
 
 	let authMode = $state<'login' | 'register'>('login');
 	let authUsername = $state('');
@@ -716,6 +723,8 @@
 		updateClock();
 		clockTimer = setInterval(updateClock, 20000);
 		window.addEventListener('popstate', handlePopState);
+		window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+		window.addEventListener('appinstalled', handleAppInstalled);
 		loadConcrntIdentity();
 		loadMatrixIdentity();
 		loadComposerDestinationPrefs();
@@ -728,12 +737,42 @@
 	onDestroy(() => {
 		closeStream();
 		window.removeEventListener('popstate', handlePopState);
+		window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+		window.removeEventListener('appinstalled', handleAppInstalled);
 		if (clockTimer) clearInterval(clockTimer);
 	});
 
 	function applyTheme(t: 'dark' | 'light') {
 		document.documentElement.dataset.theme = t;
 		localStorage.setItem('knotia-theme', t);
+	}
+
+	function handleBeforeInstallPrompt(event: Event) {
+		event.preventDefault();
+		installPrompt = event as BeforeInstallPromptEvent;
+	}
+
+	function handleAppInstalled() {
+		installPrompt = null;
+		notice = 'KNOTIA をアプリとして追加しました';
+	}
+
+	async function installPwa() {
+		const prompt = installPrompt;
+		if (!prompt) return;
+		try {
+			await prompt.prompt();
+			const choice = await prompt.userChoice;
+			installPrompt = null;
+			if (choice?.outcome === 'accepted') notice = 'KNOTIA をアプリとして追加しました';
+		} catch (e) {
+			error = e instanceof Error ? e.message : 'アプリのインストールを開始できませんでした';
+		}
+	}
+
+	function openMobileMenuView(target: Parameters<typeof switchView>[0]) {
+		mobileMenuOpen = false;
+		void switchView(target);
 	}
 
 	function toggleTheme() {
@@ -5473,63 +5512,72 @@
 				<span>KNOTIA</span>
 			</div>
 			<nav class="nav-list">
-				<button class="nav-item {view === 'home' ? 'active' : ''}" onclick={() => switchView('home')}>
+				<button class="nav-item mobile-primary {view === 'home' ? 'active' : ''}" onclick={() => switchView('home')}>
 					<Icon name="home" /><span>ホーム</span>
 				</button>
 				<button
-					class="nav-item {view === 'notifications' ? 'active' : ''}"
+					class="nav-item mobile-primary {view === 'notifications' ? 'active' : ''}"
 					onclick={() => switchView('notifications')}>
 					<Icon name="bell" /><span>通知</span>
 					{#if unreadCount > 0}<span class="nav-badge">{unreadCount}</span>{/if}
 				</button>
-				<button class="nav-item {view === 'messages' ? 'active' : ''}" onclick={() => switchView('messages')}>
+				<button class="nav-item mobile-primary {view === 'messages' ? 'active' : ''}" onclick={() => switchView('messages')}>
 					<Icon name="mail" /><span>メッセージ</span>
 					{#if dmUnreadCount > 0}<span class="nav-badge">{dmUnreadCount}</span>{/if}
 				</button>
-				<button class="nav-item {view === 'bookmarks' ? 'active' : ''}" onclick={() => switchView('bookmarks')}>
+				<button class="nav-item mobile-secondary {view === 'bookmarks' ? 'active' : ''}" onclick={() => switchView('bookmarks')}>
 					<Icon name="bookmark" /><span>ブックマーク</span>
 				</button>
-				<button class="nav-item {view === 'lists' ? 'active' : ''}" onclick={() => switchView('lists')}>
+				<button class="nav-item mobile-secondary {view === 'lists' ? 'active' : ''}" onclick={() => switchView('lists')}>
 					<Icon name="list" /><span>リスト</span>
 				</button>
-				<button class="nav-item {view === 'drafts' ? 'active' : ''}" onclick={() => switchView('drafts')}>
+				<button class="nav-item mobile-secondary {view === 'drafts' ? 'active' : ''}" onclick={() => switchView('drafts')}>
 					<Icon name="clock" /><span>下書き・予約</span>
 					{#if drafts.length > 0}<span class="nav-badge">{drafts.length}</span>{/if}
 				</button>
-				<button class="nav-item {view === 'feedback' ? 'active' : ''}" onclick={() => switchView('feedback')}>
+				<button class="nav-item mobile-secondary {view === 'feedback' ? 'active' : ''}" onclick={() => switchView('feedback')}>
 					<Icon name="feedback" /><span>フィードバック</span>
 				</button>
-				<button class="nav-item {view === 'search' ? 'active' : ''}" onclick={() => switchView('search')}>
+				<button class="nav-item mobile-primary {view === 'search' ? 'active' : ''}" onclick={() => switchView('search')}>
 					<Icon name="search" /><span>検索</span>
 				</button>
-				<button class="nav-item {view === 'feeds' ? 'active' : ''}" onclick={() => switchView('feeds')}>
+				<button class="nav-item mobile-secondary {view === 'feeds' ? 'active' : ''}" onclick={() => switchView('feeds')}>
 					<Icon name="globe" /><span>フィード</span>
 				</button>
-				<button class="nav-item {view === 'concrnt' ? 'active' : ''}" onclick={() => switchView('concrnt')}>
+				<button class="nav-item mobile-secondary {view === 'concrnt' ? 'active' : ''}" onclick={() => switchView('concrnt')}>
 					<Icon name="hash" /><span>Concrnt</span>
 				</button>
-				<button class="nav-item {view === 'matrix' ? 'active' : ''}" onclick={() => void switchView('matrix')}>
+				<button class="nav-item mobile-secondary {view === 'matrix' ? 'active' : ''}" onclick={() => void switchView('matrix')}>
 					<Icon name="grid" /><span>Matrix</span>
 				</button>
-				<button class="nav-item {view === 'updates' ? 'active' : ''}" onclick={() => openUpdates()}>
+				<button class="nav-item mobile-secondary {view === 'updates' ? 'active' : ''}" onclick={() => openUpdates()}>
 					<Icon name="history" /><span>更新履歴</span>
 				</button>
-				<button class="nav-item {view === 'profile' ? 'active' : ''}" onclick={() => switchView('profile')}>
+				<button class="nav-item mobile-secondary {view === 'profile' ? 'active' : ''}" onclick={() => switchView('profile')}>
 					<Icon name="user" /><span>プロフィール</span>
 				</button>
-				<button class="nav-item {settingsOpen ? 'active' : ''}" onclick={() => openSettings()}>
+				<button class="nav-item mobile-secondary {settingsOpen ? 'active' : ''}" onclick={() => openSettings()}>
 					<Icon name="settings" /><span>設定</span>
 				</button>
 				{#if me.role === 'admin'}
-					<button class="nav-item {adminOpen ? 'active' : ''}" onclick={() => openAdmin()}>
+					<button class="nav-item mobile-secondary {adminOpen ? 'active' : ''}" onclick={() => openAdmin()}>
 						<Icon name="shield" /><span>管理</span>
 					</button>
 				{/if}
+				<button class="nav-item mobile-only-menu" onclick={() => (mobileMenuOpen = true)} aria-label="メニューを開く">
+					<Icon name="menu" /><span>メニュー</span>
+				</button>
 			</nav>
 			<div class="nav-spacer"></div>
 			<button class="compose-btn" onclick={focusComposer}>
 				<Icon name="pen" size={18} /><span>投稿</span>
 			</button>
+			{#if installPrompt}
+				<button class="nav-item theme-toggle" onclick={() => void installPwa()} title="アプリとしてインストール">
+					<Icon name="download" size={18} />
+					<span>アプリを追加</span>
+				</button>
+			{/if}
 			<button class="nav-item theme-toggle" onclick={toggleTheme}>
 				<Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
 				<span>{theme === 'dark' ? 'ライトテーマ' : 'ダークテーマ'}</span>
@@ -7179,6 +7227,122 @@
 				<span>{apiBaseLabel()}</span>
 			</div>
 		</aside>
+		{#if mobileMenuOpen}
+			<div class="mobile-drawer-backdrop" role="presentation" onclick={() => (mobileMenuOpen = false)}></div>
+			<div class="mobile-drawer" role="dialog" aria-modal="true" aria-label="メニュー">
+				<div class="mobile-drawer-head">
+					<div class="nav-brand" style="padding: 0">
+						<div class="logo"><img src="/logo.png" alt="" /></div>
+						<span>KNOTIA</span>
+					</div>
+					<button class="icon-btn" onclick={() => (mobileMenuOpen = false)} aria-label="閉じる" title="閉じる">
+						<Icon name="close" size={18} />
+					</button>
+				</div>
+				<div class="mobile-drawer-scroll">
+					<div class="mobile-drawer-label">メニュー</div>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('home')}>
+						<Icon name="home" size={18} /><span>ホーム</span>
+					</button>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('notifications')}>
+						<Icon name="bell" size={18} /><span>通知</span>
+						{#if unreadCount > 0}<span class="nav-badge">{unreadCount}</span>{/if}
+					</button>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('messages')}>
+						<Icon name="mail" size={18} /><span>メッセージ</span>
+						{#if dmUnreadCount > 0}<span class="nav-badge">{dmUnreadCount}</span>{/if}
+					</button>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('search')}>
+						<Icon name="search" size={18} /><span>検索</span>
+					</button>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('bookmarks')}>
+						<Icon name="bookmark" size={18} /><span>ブックマーク</span>
+					</button>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('lists')}>
+						<Icon name="list" size={18} /><span>リスト</span>
+					</button>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('drafts')}>
+						<Icon name="clock" size={18} /><span>下書き・予約</span>
+						{#if drafts.length > 0}<span class="nav-badge">{drafts.length}</span>{/if}
+					</button>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('feeds')}>
+						<Icon name="globe" size={18} /><span>フィード</span>
+					</button>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('concrnt')}>
+						<Icon name="hash" size={18} /><span>Concrnt</span>
+					</button>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('matrix')}>
+						<Icon name="grid" size={18} /><span>Matrix</span>
+					</button>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('feedback')}>
+						<Icon name="feedback" size={18} /><span>フィードバック</span>
+					</button>
+					<div class="mobile-drawer-label">アカウント</div>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('profile')}>
+						<Icon name="user" size={18} /><span>プロフィール</span>
+					</button>
+					<button
+						class="mobile-drawer-item"
+						onclick={() => {
+							mobileMenuOpen = false;
+							void openSettings();
+						}}>
+						<Icon name="settings" size={18} /><span>設定</span>
+					</button>
+					{#if me.role === 'admin'}
+						<button
+							class="mobile-drawer-item"
+							onclick={() => {
+								mobileMenuOpen = false;
+								void openAdmin();
+							}}>
+							<Icon name="shield" size={18} /><span>管理</span>
+						</button>
+					{/if}
+					<button
+						class="mobile-drawer-item"
+						onclick={() => {
+							mobileMenuOpen = false;
+							openUpdates();
+						}}>
+						<Icon name="history" size={18} /><span>更新履歴</span>
+					</button>
+					{#if installPrompt}
+						<button class="mobile-drawer-item" onclick={() => void installPwa()}>
+							<Icon name="download" size={18} /><span>アプリとして追加</span>
+						</button>
+					{/if}
+				</div>
+				<div class="mobile-drawer-footer">
+					<button
+						class="primary mobile-drawer-compose"
+						onclick={() => {
+							mobileMenuOpen = false;
+							focusComposer();
+						}}>
+						<Icon name="pen" size={17} /> 投稿する
+					</button>
+					<div class="mobile-drawer-account">
+						{@render avatar(me, 'sm')}
+						<div class="nav-account-text">
+							<strong>{me.display_name}</strong>
+							<span>{me.handle}</span>
+						</div>
+						<button class="icon-btn" onclick={toggleTheme} title="テーマ切替" aria-label="テーマ切替">
+							<Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
+						</button>
+						<button class="icon-btn" onclick={logout} title="ログアウト" aria-label="ログアウト">
+							<Icon name="logout" size={18} />
+						</button>
+					</div>
+				</div>
+			</div>
+		{/if}
+		{#if view !== 'home' && !settingsOpen && !adminOpen}
+			<button class="mobile-fab" onclick={focusComposer} aria-label="投稿" title="投稿">
+				<Icon name="pen" size={20} />
+			</button>
+		{/if}
 	</div>
 	{#if settingsOpen}
 		<div

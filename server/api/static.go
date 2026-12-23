@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -25,7 +26,7 @@ func staticHandler(dir string) http.Handler {
 			writeJSON(w, http.StatusNotFound, errorResponse{Error: errorDetail{Code: "not_found", Message: "route not found"}})
 			return
 		}
-		clean := filepath.Clean("/" + r.URL.Path)
+		clean := path.Clean("/" + r.URL.Path)
 		target := filepath.Join(dir, filepath.FromSlash(clean))
 		if info, err := os.Stat(target); err == nil && !info.IsDir() {
 			switch strings.ToLower(filepath.Ext(clean)) {
@@ -34,7 +35,7 @@ func staticHandler(dir string) http.Handler {
 			case ".js":
 				w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			}
-			if filepath.ToSlash(clean) == "/sw.js" {
+			if clean == "/sw.js" {
 				w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 				w.Header().Set("Service-Worker-Allowed", "/")
 			}

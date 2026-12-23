@@ -7181,6 +7181,9 @@
 										ハンドルまたは DID を公開情報（DNS / DID ドキュメント）で双方向検証してリンクし、そのアカウントの PDS でセッションを作成してください。
 										KNOTIA は AT Protocol の標準レコード（app.bsky.feed.post など）を、DID ドキュメントが指すお使いの PDS へ書き込みます。
 										Bluesky の bsky.social に限らず、Blacksky や自前 PDS など任意の AT Protocol PDS で利用できます。
+										独自ドメインの Bluesky ハンドル（例: <code>alice.example.com</code>）も、AT Protocol の DNS TXT（<code>_atproto.example.com</code>）または
+										<code>https://example.com/.well-known/atproto-did</code> で DID が解決できればそのまま入力できます。
+										ハンドル解決がうまくいかない場合は DID（<code>did:plc:…</code> / <code>did:web:…</code>）を直接入力してください。
 										PDS セッション作成にはその PDS のパスワード（Bluesky ではアプリパスワード）を入力してください。
 										トークンはユーザーごとにサーバーメモリ内のみで保持され、再起動で消えます（パスワードは保存されません）。
 									</p>
@@ -7202,7 +7205,7 @@
 									<div class="token-form">
 										<input
 											bind:value={atprotoIdentifier}
-											placeholder="alice.bsky.social / alice.blacksky.community / did:plc:…"
+											placeholder="alice.bsky.social / alice.example.com（独自ドメイン） / did:plc:…"
 											autocomplete="off" />
 										<button class="primary sm" onclick={linkAtprotoIdentity} disabled={atprotoBusy}>Identity をリンク</button>
 									</div>

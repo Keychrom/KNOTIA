@@ -417,7 +417,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: archive v2 export/import with media data, media serving after import, post/DM attachment remap, DM idempotent re-import, existing v1-compatible export test updated to v2
 - [x] Spec (`core/account-export.md` v0.2), READMEs and release notes `server/release/releases/0.8.26.json`
 
-## v0.8.27 — AT Protocol per-user configuration (remove server-side bridge) (current)
+## v0.8.27 — AT Protocol per-user configuration (remove server-side bridge)
 
 - [x] Removed instance-level AT Protocol bridge: `atproto_bridge_identifier` / `atproto_bridge_app_password` / `atproto_bridge_pds` admin settings, env vars, router fallback, `/api/v1/bridges` atproto status, startup bridge login and bridge adapter code
 - [x] AT Protocol posting is now strictly per-user: verified linked Identity + per-account in-memory PDS session created via Settings → 連携・Identity; composer destination enabled only when both are active
@@ -425,6 +425,12 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Kept AT Protocol limits (public text-only, 300 graphemes / 3000 bytes; attachments/polls/quotes rejected) and arbitrary PDS support via DID discovery
 - [x] Tests: personal publish grapheme/byte limits and attachment rejection, session info, GET session status; removed bridge tests; full checks
 - [x] Specs/docs/env/READMEs and release notes `server/release/releases/0.8.27.json`
+
+## v0.8.28 — Custom-domain AT Protocol handle guidance (current)
+
+- [x] Confirmed custom-domain handles (e.g. `alice.example.com`) resolve through the standard AT Protocol handle resolution (`_atproto` DNS TXT / `/.well-known/atproto-did`) and the public AppView; link + PDS session flow works unchanged
+- [x] Settings → AT Protocol UI explains custom-domain handles and direct DID entry fallback (`did:plc:…` / `did:web:…`); placeholder includes a custom-domain example
+- [x] Atproto spec documents custom-domain handle resolution and DID fallback; release notes `server/release/releases/0.8.28.json`
 
 ## Later
 

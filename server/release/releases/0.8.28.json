@@ -1,0 +1,25 @@
+{
+  "version": "0.8.28",
+  "released_at": "2026-12-26T12:00:00+09:00",
+  "title": "案内改善: 独自ドメインの AT Protocol / Bluesky ハンドルについて",
+  "summary": "bsky.social 以外の独自ドメインを持つ Bluesky / AT Protocol ユーザーも、これまでと同じユーザー設定フロー（Identity リンク + PDS セッション作成）で利用できます。設定画面と仕様書に独自ドメインハンドルの解決方法と DID 直接入力のフォールバックを明記しました。",
+  "sections": [
+    {
+      "title": "確認・変更",
+      "items": [
+        "独自ドメインハンドル（例: alice.example.com）は AT Protocol の標準ハンドル解決（DNS TXT _atproto.example.com = did=… または https://example.com/.well-known/atproto-did）と公開 AppView の com.atproto.identity.resolveHandle により DID に解決されます。実際に jay.bsky.team が公開 AppView で DID に解決されることを確認しました。",
+        "設定 → 連携・Identity → AT Protocol に独自ドメインハンドルの説明を追加: ハンドルをそのまま入力して「Identity をリンク」→ PDS パスワード（Bluesky ではアプリパスワード）で「PDS セッション作成」。DID ドキュメントの #atproto_pds から PDS を解決するため、Bluesky の bsky.social に限らず Blacksky や自前 PDS でも動作します。",
+        "ハンドル解決がうまくいかない場合は DID（did:plc:… / did:web:…）を直接入力できる旨を UI と仕様書に明記しました。",
+        "入力欄のプレースホルダーに独自ドメインの例（alice.example.com）を追加しました。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "独自ドメイン側で AT Protocol のハンドル検証（DNS TXT _atproto または /.well-known/atproto-did）が正しく設定され、DID ドキュメントの alsoKnownAs にそのハンドルが含まれている必要があります。",
+        "PDS セッションはユーザーごとにサーバーメモリ内のみ保持され、サーバー再起動で消えます（再作成が必要です）。",
+        "バージョンを 0.8.28 に更新しました。"
+      ]
+    }
+  ]
+}

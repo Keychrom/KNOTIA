@@ -101,6 +101,11 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
   such as family emoji count as one grapheme, and the byte limit is enforced
   independently). Replies, likes, reposts and follows use existing AT
   Protocol records through the user's own PDS session.
+- **Deletion (v0.8.29):** deleting a native post deletes its linked
+  `app.bsky.feed.post` record via `com.atproto.repo.deleteRecord` using the
+  author's PDS session and the stored publish delivery URI. If the session is
+  absent or the request fails, the deletion failure is recorded/reported while
+  the local post is still deleted.
 - **Not yet:** full OAuth (DPoP/PKCE) flow, record replacement/editing,
   media uploads, and Blacksky/AppView-specific custom lexicons
   (`community.blacksky.feed.*`).

@@ -78,6 +78,7 @@ const (
 type Delivery struct {
 	ID             string     `json:"id"`
 	AccountID      string     `json:"account_id,omitempty"`
+	PostID         string     `json:"post_id,omitempty"`
 	Protocol       Protocol   `json:"protocol"`
 	Capability     string     `json:"capability"`
 	Target         string     `json:"target,omitempty"`

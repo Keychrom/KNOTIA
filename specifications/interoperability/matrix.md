@@ -94,6 +94,10 @@ browser to the Matrix homeserver (CORS is required by the Matrix specification).
 - Without a saved token, the Matrix page can still preview public rooms via
   the read-only KNOTIA API when the homeserver permits guest/world-readable
   reads.
+- Deleting the corresponding native KNOTIA post redacts the Matrix event via
+  `PUT /_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId}` using the
+  browser-held access token when the crosspost was registered from the home
+  composer.
 - From a joined room, 「ホームの投稿先にする」 stores a browser-only default room
   (`knotia-matrix-target`). It enables the Matrix destination in the home
   composer's multi-select 投稿先 control; public text posts are sent directly

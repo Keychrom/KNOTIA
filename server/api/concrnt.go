@@ -71,11 +71,20 @@ func (s *Server) handleConcrntCommit(w http.ResponseWriter, r *http.Request) {
 	ingestCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	var ingestedPost *model.Post
 	if s.concrntIngester != nil {
-		post, ingestErr := s.concrntIngester.IngestCommitted(ingestCtx, req.SignedDocument)
-		if ingestErr != nil {
-			s.logger.Debug("concrnt: committed post local ingest failed", "err", ingestErr)
+		if signedConcrntDocumentKind(req.SignedDocument) == "delete" {
+			removed, removeErr := s.concrntIngester.RemoveCommitted(ingestCtx, req.SignedDocument)
+			if removeErr != nil {
+				s.logger.Debug("concrnt: committed delete local cleanup failed", "err", removeErr)
+			} else {
+				ingestedPost = removed
+			}
 		} else {
-			ingestedPost = post
+			post, ingestErr := s.concrntIngester.IngestCommitted(ingestCtx, req.SignedDocument)
+			if ingestErr != nil {
+				s.logger.Debug("concrnt: committed post local ingest failed", "err", ingestErr)
+			} else {
+				ingestedPost = post
+			}
 		}
 	}
 	cancel()
@@ -86,7 +95,27 @@ func (s *Server) handleConcrntCommit(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := map[string]any{"signed_document": signed}
 	if ingestedPost != nil {
-		resp["post"] = s.postViewFor(*ingestedPost, current.ID)
+		if signedConcrntDocumentKind(req.SignedDocument) == "delete" {
+			resp["removed_post_id"] = ingestedPost.ID
+		} else {
+			resp["post"] = s.postViewFor(*ingestedPost, current.ID)
+		}
 	}
 	writeJSON(w, http.StatusAccepted, resp)
+}
+
+func signedConcrntDocumentKind(raw json.RawMessage) string {
+	var envelope struct {
+		Document string `json:"document"`
+	}
+	if json.Unmarshal(raw, &envelope) != nil || strings.TrimSpace(envelope.Document) == "" {
+		return ""
+	}
+	var doc struct {
+		Kind string `json:"kind"`
+	}
+	if json.Unmarshal([]byte(envelope.Document), &doc) != nil {
+		return ""
+	}
+	return strings.TrimSpace(doc.Kind)
 }

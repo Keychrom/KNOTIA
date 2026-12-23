@@ -128,6 +128,24 @@ func (s *Service) IngestCommitted(ctx context.Context, signedDocument []byte) (*
 	return &post, nil
 }
 
+// RemoveCommitted marks the locally mirrored Concrnt post deleted after a
+// client-signed delete document was accepted by the Concrnt server.
+func (s *Service) RemoveCommitted(ctx context.Context, signedDocument []byte) (*model.Post, error) {
+	target, err := s.adapter.CommittedDeletionTarget(signedDocument)
+	if err != nil {
+		return nil, err
+	}
+	canonical := interop.CanonicalRemoteID(model.ProtocolConcrnt, target)
+	post, err := s.store.GetPost(canonical)
+	if err != nil {
+		return nil, nil
+	}
+	if err := s.store.SoftDeletePost(canonical, s.clock()); err != nil {
+		return nil, err
+	}
+	return post, nil
+}
+
 // Run syncs immediately and then on a ticker until ctx is cancelled.
 func (s *Service) Run(ctx context.Context) {
 	s.syncWithTimeout(ctx)

@@ -426,15 +426,26 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: personal publish grapheme/byte limits and attachment rejection, session info, GET session status; removed bridge tests; full checks
 - [x] Specs/docs/env/READMEs and release notes `server/release/releases/0.8.27.json`
 
-## v0.8.28 — Custom-domain AT Protocol handle guidance (current)
+## v0.8.28 — Custom-domain AT Protocol handle guidance
 
 - [x] Confirmed custom-domain handles (e.g. `alice.example.com`) resolve through the standard AT Protocol handle resolution (`_atproto` DNS TXT / `/.well-known/atproto-did`) and the public AppView; link + PDS session flow works unchanged
 - [x] Settings → AT Protocol UI explains custom-domain handles and direct DID entry fallback (`did:plc:…` / `did:web:…`); placeholder includes a custom-domain example
 - [x] Atproto spec documents custom-domain handle resolution and DID fallback; release notes `server/release/releases/0.8.28.json`
 
+## v0.8.29 — Cross-service post deletion propagation (current)
+
+- [x] AT Protocol: deleting a native post calls `com.atproto.repo.deleteRecord` for linked `app.bsky.feed.post` publish deliveries using the author's PDS session; failures recorded in delete deliveries
+- [x] Nostr: bridge-signed notes receive a server-signed NIP-09 kind 5 deletion event; browser-signed personal notes are deleted by signing kind 5 with the user's Nostr signer and publishing via `/api/v1/nostr/events`
+- [x] Concrnt: client-signed `kind: delete` (`delete.json`) commit support (author target validation) + local mirrored copy soft-delete; browser signs deletion with Concrnt key
+- [x] Matrix: browser redacts the crossposted event via `/_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId}`
+- [x] Crosspost mapping: `Delivery.PostID` + `GET/POST /api/v1/posts/{id}/crossposts`; home composer registers Nostr/Concrnt/Matrix remote IDs after posting; `DELETE /api/v1/posts/{id}?results=1` returns delete deliveries; UI shows linked-service success/failure summary
+- [x] Tests: router ATProto/Nostr bridge delete propagation, Nostr bridge kind 5, Concrnt delete validation/cleanup, API crosspost register/list/delete results; full Go/Svelte checks
+- [x] Specs (`core/objects.md`, nostr/atproto/concrnt/matrix), READMEs and release notes `server/release/releases/0.8.29.json`
+
 ## Later
 
 - [ ] Cross-instance handover tooling (remote media import, DM peer mapping guidance)
+- [ ] Deleting standalone crosspost-only posts (posts created without a native KNOTIA post)
 - [ ] Matrix E2EE decryption and full incremental sync (browser room joining and writes shipped in v0.8.20)
 - [ ] Blacksky/AppView-specific custom lexicons and private community posts
 - [ ] Custom protocol support via external adapter plugins

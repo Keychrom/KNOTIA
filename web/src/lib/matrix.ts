@@ -420,6 +420,17 @@ export class MatrixClient {
 		return await this.sendEvent(roomId, content);
 	}
 
+	async redactEvent(roomId: string, eventId: string, reason = 'deleted from KNOTIA'): Promise<string> {
+		if (!roomId || !eventId) throw new MatrixError('ルーム ID またはイベント ID がありません', 'M_INVALID', 400);
+		const txnId = randomTxnId();
+		const res = await this.request<{ event_id?: string }>(
+			'PUT',
+			`/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(eventId)}/${encodeURIComponent(txnId)}`,
+			{ reason }
+		);
+		return res.event_id ?? '';
+	}
+
 	async uploadMedia(file: File): Promise<string> {
 		const encodedName = encodeURIComponent(file.name || 'upload');
 		let res: Response;

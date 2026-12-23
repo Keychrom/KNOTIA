@@ -66,6 +66,12 @@ NIP-01 (events), NIP-02 (contact list), NIP-07 / NIP-46 (signer integration), NI
 - **Sync service (`server/nostr`, v0.4, expanded v0.8.11):** on startup and every 60 seconds, the service ingests recent public kind 1 notes from the configured relay pool even when no Nostr identity is linked (24h initial lookback, incremental `since` cursor, up to 50 notes per pass, 60s sync timeout). Relay queries run in parallel with a 7-second per-relay timeout so one slow or unreachable relay does not block the others; kind 0 profiles for a batch of authors are fetched together and cached for that pass. Obvious encrypted JSON payloads and single-token Base64 blobs that appear as kind 1 spam are skipped. In addition, for each account with a verified linked Nostr identity, it reads the latest kind 3 contact list, fetches recent kind 1 notes from followed authors (24h initial lookback, incremental `since` afterwards), stores them via the Object Mapper with provenance, and refreshes kind 7 reactions and kind 6 reposts for up to 30 recent cached Nostr notes. `+`/empty/❤ reactions map to Like; other kind 7 content maps to an emoji reaction; duplicates are ignored by event ID.
 - **Client-signed interactions (Web UI, v0.4):** reactions (`kind 7`, `+` or emoji), reposts (`kind 6`) and replies (`kind 1` with NIP-10 `e`/`p` tags) on remote Nostr posts are signed in the browser and broadcast via `POST /api/v1/nostr/events`; the timeline updates optimistically and the sync service reconciles engagement on the next pass.
 - **NIP-46 remote signer:** Settings accepts a `bunker://` URL or NIP-05 identifier; the browser uses `nostr-tools` BunkerSigner with a locally generated client key (stored only in localStorage) for `connect` / `get_public_key` / `sign_event`, and treats it as another signing backend alongside NIP-07 and the browser-held nsec.
+- **Deletion (v0.8.29):** deleting a native post sends NIP-09 kind 5 deletion
+  events. Bridge-signed notes are deleted server-side with a kind 5 event
+  signed by the bridge key (`e` tags + `k=1`); personal-key notes are deleted
+  from the browser by signing a kind 5 event with the user's Nostr signer and
+  publishing it via `POST /api/v1/nostr/events`. Relay deletion is advisory and
+  may be ignored by some relays.
 - **Instance bridge (v0.8.22):** users can publish public text notes without
   configuring a personal Nostr key. `main` loads or auto-generates an
   operator-level bridge key in `KNOTIA_NOSTR_BRIDGE_KEY_FILE` (default

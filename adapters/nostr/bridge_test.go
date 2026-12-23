@@ -78,3 +78,52 @@ func TestNostrBridgeKeyAndPublish(t *testing.T) {
 		t.Errorf("event tags = %v", ev.Tags)
 	}
 }
+
+func TestNostrBridgeDeletion(t *testing.T) {
+	relay := newTestRelay(t)
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	a := nostr.NewWithOptions([]string{relay.wsURL()}, nil, func() time.Time { return now })
+	key, err := nostr.GenerateBridgeKey()
+	if err != nil {
+		t.Fatalf("GenerateBridgeKey: %v", err)
+	}
+	if err := a.SetBridgePrivateKey(key.PrivateKey); err != nil {
+		t.Fatalf("SetBridgePrivateKey: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	delID, accepted, total, err := a.PublishBridgeDeletion(ctx, []string{"event-1", "event-2"})
+	if err != nil {
+		t.Fatalf("PublishBridgeDeletion: %v", err)
+	}
+	if delID == "" || accepted != 1 || total != 1 {
+		t.Errorf("deletion report = id %q accepted %d total %d", delID, accepted, total)
+	}
+	relay.mu.Lock()
+	defer relay.mu.Unlock()
+	if len(relay.events) == 0 {
+		t.Fatalf("relay received no events")
+	}
+	ev := relay.events[len(relay.events)-1]
+	if ev.Kind != gonostr.KindDeletion || ev.PubKey != key.PublicKey {
+		t.Errorf("deletion event = %+v", ev)
+	}
+	if ok, _ := ev.CheckSignature(); !ok {
+		t.Errorf("deletion event signature invalid")
+	}
+	var hasE1, hasE2, hasK bool
+	for _, tag := range ev.Tags {
+		if len(tag) >= 2 && tag[0] == "e" && tag[1] == "event-1" {
+			hasE1 = true
+		}
+		if len(tag) >= 2 && tag[0] == "e" && tag[1] == "event-2" {
+			hasE2 = true
+		}
+		if len(tag) >= 2 && tag[0] == "k" && tag[1] == "1" {
+			hasK = true
+		}
+	}
+	if !hasE1 || !hasE2 || !hasK {
+		t.Errorf("deletion event tags = %v", ev.Tags)
+	}
+}

@@ -67,3 +67,36 @@ func TestCommittedPostRejectsMalformedEnvelope(t *testing.T) {
 		t.Errorf("document without key should fail")
 	}
 }
+
+func TestConcrntDeleteDocumentValidationAndTarget(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	a := concrnt.NewWithOptions(srv.Client(), srv.URL)
+	const ccid = "con1alicexxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+	target := "cckv://" + ccid + "/concrnt.world/profiles/main/posts/p1"
+	doc := map[string]any{
+		"kind": "delete", "author": ccid,
+		"schema": "https://schema.concrnt.net/delete.json", "value": target,
+	}
+	rawDoc, _ := json.Marshal(doc)
+	envelope, _ := json.Marshal(map[string]any{
+		"document": string(rawDoc),
+		"proof":    map[string]any{"type": "concrnt-ecrecover-direct", "signature": strings.Repeat("ab", 65)},
+	})
+	got, err := a.CommittedDeletionTarget(envelope)
+	if err != nil || got != target {
+		t.Fatalf("CommittedDeletionTarget = %q err=%v, want %q", got, err, target)
+	}
+	badDoc, _ := json.Marshal(map[string]any{
+		"kind": "delete", "author": ccid, "schema": "https://schema.concrnt.net/delete.json",
+		"value": "cckv://con1other/concrnt.world/profiles/main/posts/p1",
+	})
+	badEnv, _ := json.Marshal(map[string]any{
+		"document": string(badDoc),
+		"proof":    map[string]any{"type": "concrnt-ecrecover-direct", "signature": strings.Repeat("ab", 65)},
+	})
+	// Commit validation rejects deleting another author's document before forwarding.
+	if _, err := a.Commit(context.Background(), badEnv); err == nil {
+		t.Errorf("delete of foreign author target should be rejected")
+	}
+}

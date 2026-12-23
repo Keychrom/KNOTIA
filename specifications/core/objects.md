@@ -190,3 +190,36 @@ new post is delivered:
   Matrix), persists the selection in browser `localStorage`, and reports a
   per-target success/failure result list. The timeline protocol filter is a
   separate single-select control displayed above the timeline.
+
+
+## Post deletion propagation
+
+Deleting a native post (`DELETE /api/v1/posts/{id}`) propagates deletion to
+linked destinations:
+
+- KNOTIA/KNP and ActivityPub followers receive `Delete` activities (existing
+  behavior).
+- Linked AT Protocol posts (`app.bsky.feed.post` records recorded as publish
+  deliveries with the post ID) are deleted with
+  `com.atproto.repo.deleteRecord` using the author's in-memory PDS session.
+- Nostr notes published through the instance bridge (kind 1 signed by the
+  bridge key) receive a NIP-09 kind 5 deletion event signed by the bridge key
+  with `e` tags for the target event IDs.
+- Browser-held crossposts (personal Nostr notes, Concrnt delete documents,
+  Matrix messages) are tracked with authenticated post crosspost records:
+  - `POST /api/v1/posts/{id}/crossposts` registers `{protocol, remote_id,
+    target}` for `nostr`, `concrnt` or `matrix` (owner only; duplicate
+    registrations are idempotent).
+  - `GET /api/v1/posts/{id}/crossposts` lists them for the owner.
+  - On deletion the browser signs a NIP-09 kind 5 event with the user's Nostr
+    key for personal Nostr notes, a Concrnt delete document
+    (`https://schema.concrnt.net/delete.json`) with the user's Concrnt key, or
+    a Matrix redaction event with the browser-held Matrix token.
+- `DELETE /api/v1/posts/{id}?results=1` returns `200 {post_id, deleted,
+  deliveries}` with server-side delete delivery results; the default response
+  remains `204 No Content`. The Web UI shows linked-service success/failure
+  results after deleting.
+- Cross-service deletion is best-effort: relays, remote servers and Matrix
+  homeservers may reject or ignore deletion requests; failures are reported in
+  the result list and delivery log. Deleting a standalone Concrnt/Matrix/Nostr
+  post created without a native KNOTIA post is outside this flow.

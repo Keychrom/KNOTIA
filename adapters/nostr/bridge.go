@@ -141,6 +141,54 @@ func (a *Adapter) BridgeInfo() (configured bool, pubkey, npub string) {
 	return true, pub, npub
 }
 
+// PublishBridgeDeletion signs a NIP-09 kind 5 deletion event for eventIDs
+// with the instance bridge key and broadcasts it to the relay pool.
+func (a *Adapter) PublishBridgeDeletion(ctx context.Context, eventIDs []string) (eventID string, accepted, total int, err error) {
+	a.bridgeMu.RLock()
+	priv := a.bridgePriv
+	pub := a.bridgePub
+	a.bridgeMu.RUnlock()
+	if priv == "" || pub == "" {
+		return "", 0, 0, fmt.Errorf("%w: Nostr bridge key is not configured", adapter.ErrNotImplemented)
+	}
+	ids := make([]string, 0, len(eventIDs))
+	for _, id := range eventIDs {
+		id = strings.TrimSpace(id)
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return "", 0, 0, fmt.Errorf("%w: no event IDs to delete", adapter.ErrInvalidInput)
+	}
+	tags := make(gonostr.Tags, 0, len(ids)+1)
+	for _, id := range ids {
+		tags = append(tags, gonostr.Tag{"e", id})
+	}
+	tags = append(tags, gonostr.Tag{"k", "1"})
+	ev := gonostr.Event{
+		Kind:      gonostr.KindDeletion,
+		Content:   "deleted from KNOTIA",
+		CreatedAt: gonostr.Timestamp(a.now().Unix()),
+		Tags:      tags,
+		PubKey:    pub,
+	}
+	if err := ev.Sign(priv); err != nil {
+		return "", 0, 0, fmt.Errorf("nostr: sign bridge deletion: %w", err)
+	}
+	raw, err := json.Marshal(ev)
+	if err != nil {
+		return "", 0, 0, fmt.Errorf("nostr: encode bridge deletion: %w", err)
+	}
+	report, err := a.PublishSignedEvent(ctx, raw)
+	if report == nil {
+		return ev.ID, 0, 0, err
+	}
+	acceptedCount := len(report.AcceptedRelays)
+	totalCount := acceptedCount + len(report.RejectedRelays)
+	return ev.ID, acceptedCount, totalCount, err
+}
+
 // PublishBridgeNote signs a kind 1 note with the instance bridge key and
 // broadcasts it to the configured relays. It never uses or stores user keys.
 func (a *Adapter) PublishBridgeNote(ctx context.Context, content string, tags [][]string) (*PublishReport, error) {

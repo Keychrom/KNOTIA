@@ -602,6 +602,29 @@ func (a *Adapter) CommittedPost(ctx context.Context, rawSigned []byte) (*adapter
 	return a.mapResolvedPost(ctx, objectID, resolved)
 }
 
+// CommittedDeletionTarget extracts the target URI from a client-signed
+// Concrnt delete document.
+func (a *Adapter) CommittedDeletionTarget(rawSigned []byte) (string, error) {
+	var envelope struct {
+		Document string `json:"document"`
+	}
+	if err := json.Unmarshal(rawSigned, &envelope); err != nil || strings.TrimSpace(envelope.Document) == "" {
+		return "", fmt.Errorf("%w: signed document must contain a document string", adapter.ErrInvalidInput)
+	}
+	var doc concrntDocument
+	if err := json.Unmarshal([]byte(envelope.Document), &doc); err != nil {
+		return "", fmt.Errorf("%w: document is not valid JSON", adapter.ErrInvalidInput)
+	}
+	if doc.Kind != "delete" {
+		return "", fmt.Errorf("%w: document is not a delete operation", adapter.ErrInvalidInput)
+	}
+	var target string
+	if err := json.Unmarshal(doc.Value, &target); err != nil || strings.TrimSpace(target) == "" {
+		return "", fmt.Errorf("%w: delete document value must be a target URI", adapter.ErrInvalidInput)
+	}
+	return strings.TrimSpace(target), nil
+}
+
 func (a *Adapter) mapResolvedPost(ctx context.Context, objectID string, resolved *resolvedDocument) (*adapter.RemotePost, error) {
 	doc := resolved.Doc
 	var val messageValue
@@ -878,6 +901,11 @@ var allowedCommitSchemas = map[string]bool{
 	"https://schema.concrnt.world/m/reroute.json":   true,
 }
 
+var allowedDeleteSchemas = map[string]bool{
+	"https://schema.concrnt.net/delete.json":   true,
+	"https://schema.concrnt.world/delete.json": true,
+}
+
 // Commit forwards a client-signed Concrnt document to the author's home
 // server. KNOTIA never sees the signing key; the Concrnt server validates the
 // ECDSA signature and policy.
@@ -921,14 +949,31 @@ func (a *Adapter) Commit(ctx context.Context, signedDocument []byte) ([]byte, er
 	default:
 		return nil, fmt.Errorf("%w: proof type must be concrnt-ecrecover-direct or concrnt-ecrecover-subkey", adapter.ErrInvalidInput)
 	}
-	if doc.Kind != "record" || !allowedCommitSchemas[doc.Schema] {
-		return nil, fmt.Errorf("%w: unsupported Concrnt commit document kind/schema", adapter.ErrInvalidInput)
-	}
-	if !strings.HasPrefix(doc.Key, "cckv://"+doc.Author+"/concrnt.world/profiles/") {
-		return nil, fmt.Errorf("%w: document key must belong to the author's profile", adapter.ErrInvalidInput)
-	}
-	if len(doc.Distributes) == 0 {
-		return nil, fmt.Errorf("%w: document must specify at least one distribute timeline", adapter.ErrInvalidInput)
+	switch doc.Kind {
+	case "record":
+		if !allowedCommitSchemas[doc.Schema] {
+			return nil, fmt.Errorf("%w: unsupported Concrnt commit document kind/schema", adapter.ErrInvalidInput)
+		}
+		if !strings.HasPrefix(doc.Key, "cckv://"+doc.Author+"/concrnt.world/profiles/") {
+			return nil, fmt.Errorf("%w: document key must belong to the author's profile", adapter.ErrInvalidInput)
+		}
+		if len(doc.Distributes) == 0 {
+			return nil, fmt.Errorf("%w: document must specify at least one distribute timeline", adapter.ErrInvalidInput)
+		}
+	case "delete":
+		if !allowedDeleteSchemas[doc.Schema] {
+			return nil, fmt.Errorf("%w: unsupported Concrnt delete schema", adapter.ErrInvalidInput)
+		}
+		var target string
+		if err := json.Unmarshal(doc.Value, &target); err != nil || strings.TrimSpace(target) == "" {
+			return nil, fmt.Errorf("%w: delete document value must be a target URI", adapter.ErrInvalidInput)
+		}
+		target = strings.TrimSpace(target)
+		if !strings.HasPrefix(target, "cckv://"+doc.Author+"/") && !strings.HasPrefix(target, "ccfs://"+doc.Author+"/") {
+			return nil, fmt.Errorf("%w: delete target must belong to the author", adapter.ErrInvalidInput)
+		}
+	default:
+		return nil, fmt.Errorf("%w: unsupported Concrnt commit document kind", adapter.ErrInvalidInput)
 	}
 	candidates := make([]string, 0, 2)
 	addCandidate := func(base string) {

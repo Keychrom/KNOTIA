@@ -45,6 +45,7 @@
 		type BlockInfo,
 		type BridgeStatus,
 		type CapabilitySet,
+		type CrosspostInfo,
 		type Delivery,
 		type DirectMessage,
 		type DMConversation,
@@ -1006,10 +1007,13 @@
 		}
 	}
 
-	async function mirrorToNostr(content: string, target?: PostView): Promise<string> {
-		if (!me || !nostrReady || !linkedNostr || !nostrPubkey) return '';
+	async function mirrorToNostr(
+		content: string,
+		target?: PostView
+	): Promise<{ message: string; eventId: string; pubkey: string } | null> {
+		if (!me || !nostrReady || !linkedNostr || !nostrPubkey) return null;
 		const linkedPub = npubToHex(linkedNostr.identifier);
-		if (!linkedPub || linkedPub !== nostrPubkey.toLowerCase()) return '';
+		if (!linkedPub || linkedPub !== nostrPubkey.toLowerCase()) return null;
 		const tags: string[][] = [];
 		for (const m of content.matchAll(/#([\p{L}\p{N}_]+)/gu)) tags.push(['t', m[1].toLowerCase()]);
 		if (target && target.source.protocol === 'nostr' && target.source.source_object_id) {
@@ -1017,9 +1021,43 @@
 			tags.push(['p', target.author.id]);
 		}
 		const ev = await signNostrEvent(1, content, tags);
-		if (!ev) return '';
+		if (!ev) return null;
 		const res = await api.publishNostrEvent(ev as unknown as Record<string, unknown>);
-		return `Nostr: ${res.accepted_relays}/${res.total_relays} リレーに配信しました`;
+		return {
+			message: `Nostr: ${res.accepted_relays}/${res.total_relays} リレーに配信しました`,
+			eventId: res.event_id,
+			pubkey: res.pubkey || nostrPubkey.toLowerCase()
+		};
+	}
+
+	async function registerCrosspostForPost(
+		postId: string,
+		protocol: 'nostr' | 'concrnt' | 'matrix',
+		remoteId: string,
+		target: string
+	): Promise<string> {
+		if (!postId || !remoteId) return '';
+		try {
+			await api.registerCrosspost(postId, { protocol, remote_id: remoteId, target });
+			return '';
+		} catch (e) {
+			return `（削除連携の登録に失敗: ${describeError(e)}）`;
+		}
+	}
+
+	async function deleteNostrCrosspost(eventId: string, target: string): Promise<string> {
+		if (!nostrReady || !nostrPubkey) throw new Error('Nostr 署名鍵が設定されていません');
+		const expected = target.startsWith('personal:') ? target.slice('personal:'.length) : target;
+		if (expected && expected.toLowerCase() !== nostrPubkey.toLowerCase()) {
+			throw new Error('投稿時と同じ Nostr 署名鍵がこのブラウザーにありません');
+		}
+		const signed = await signNostrEvent(5, 'deleted from KNOTIA', [
+			['e', eventId],
+			['k', '1']
+		]);
+		if (!signed) throw new Error('Nostr 削除イベントに署名できませんでした');
+		const res = await api.publishNostrEvent(signed as unknown as Record<string, unknown>);
+		return `NIP-09 削除要求を配信 (${res.accepted_relays}/${res.total_relays} リレー)`;
 	}
 
 	// ---- Passkeys (WebAuthn) ----
@@ -2313,7 +2351,31 @@
 		};
 		const signed = signConcrntDocument(document, cred);
 		await api.concrntCommit(signed as unknown as Record<string, unknown>);
-		return postId;
+		return { postId, key: document.key };
+	}
+
+	async function commitConcrntDelete(targetKey: string) {
+		let cred: ConcrntCredential;
+		try {
+			cred = parseConcrntCredential(concrntIdentityKey);
+		} catch (e) {
+			throw new Error(e instanceof Error ? e.message : 'Concrnt のキーが無効です');
+		}
+		if (concrntIdentityCCID.trim() && concrntIdentityCCID.trim().toLowerCase() !== cred.ccid) {
+			throw new Error('Concrnt Identity の CCID とキーが一致しません');
+		}
+		if (!targetKey.startsWith(`cckv://${cred.ccid}/`)) {
+			throw new Error('この Concrnt 投稿は現在の Concrnt キーのアカウントのものではありません');
+		}
+		const document = {
+			kind: 'delete',
+			author: cred.ccid,
+			schema: 'https://schema.concrnt.net/delete.json',
+			value: targetKey,
+			createdAt: new Date().toISOString()
+		};
+		const signed = signConcrntDocument(document, cred);
+		await api.concrntCommit(signed as unknown as Record<string, unknown>);
 	}
 
 	function maybeSaveConcrntIdentity() {
@@ -2532,10 +2594,10 @@
 		}
 		concrntPostBusy = true;
 		try {
-			const postId = await commitConcrntText(text, community.uri);
+			const committed = await commitConcrntText(text, community.uri);
 			concrntComposerText = '';
 			await openConcrntCommunity(community);
-			concrntNotice = `「${community.name || community.shortname || community.uri}」に投稿しました（CDID: ${postId} / CCID: ${concrntIdentityCCID || '(不明)'}）。`;
+			concrntNotice = `「${community.name || community.shortname || community.uri}」に投稿しました（CDID: ${committed.postId} / CCID: ${concrntIdentityCCID || '(不明)'}）。`;
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -4360,6 +4422,7 @@
 		const wants = new Set(selectedTargets);
 		const hasRichContent = attachments.length > 0 || pollEnabled || !!quoted;
 		let anySuccess = false;
+		let nativePostId = '';
 		try {
 			const backendTargets = ['knotia', 'activitypub', 'atproto'].filter((value) => wants.has(value));
 			if (backendTargets.length > 0) {
@@ -4375,6 +4438,7 @@
 						targets: backendTargets
 					});
 					anySuccess = true;
+					nativePostId = res.post.id;
 					composerDeliveries = res.deliveries ?? [];
 					lastDeliveries = composerDeliveries;
 					for (const target of backendTargets) {
@@ -4445,10 +4509,16 @@
 					);
 				} else if (nostrReady && linkedNostr) {
 					try {
-						const msg = await mirrorToNostr(content);
-						if (msg) {
+						const mirror = await mirrorToNostr(content);
+						if (mirror) {
 							anySuccess = true;
-							addResult('Nostr', 'success', msg);
+							const registerNote = await registerCrosspostForPost(
+								nativePostId,
+								'nostr',
+								mirror.eventId,
+								`personal:${mirror.pubkey}`
+							);
+							addResult('Nostr', 'success', mirror.message + registerNote);
 						} else {
 							addResult('Nostr', 'error', '署名鍵がリンク済みの Nostr Identity と一致しません。');
 						}
@@ -4459,10 +4529,17 @@
 					try {
 						const res = await api.nostrBridgePost(content);
 						anySuccess = true;
+						const registerNote = await registerCrosspostForPost(
+							nativePostId,
+							'nostr',
+							res.event_id,
+							`bridge:${res.pubkey}`
+						);
 						addResult(
 							'Nostr',
 							'success',
-							`インスタンスの Nostr ブリッジ (${res.npub || res.pubkey}) から配信しました (${res.accepted_relays}/${res.total_relays} リレー・本文末尾に via KNOTIA 表記)`
+							`インスタンスの Nostr ブリッジ (${res.npub || res.pubkey}) から配信しました (${res.accepted_relays}/${res.total_relays} リレー・本文末尾に via KNOTIA 表記)` +
+								registerNote
 						);
 					} catch (e) {
 						addResult('Nostr', 'error', describeError(e));
@@ -4482,8 +4559,14 @@
 					addResult('Concrnt', 'error', '投稿先の Concrnt コミュニティが未選択です。Concrnt ページで選択してください。');
 				} else {
 					try {
-						const postId = await commitConcrntText(content, concrntTargetCommunity.uri);
+						const committed = await commitConcrntText(content, concrntTargetCommunity.uri);
 						anySuccess = true;
+						const registerNote = await registerCrosspostForPost(
+							nativePostId,
+							'concrnt',
+							committed.key,
+							concrntTargetCommunity.uri
+						);
 						const label =
 							concrntTargetCommunity.name ||
 							concrntTargetCommunity.shortname ||
@@ -4491,7 +4574,8 @@
 						addResult(
 							'Concrnt',
 							'success',
-							`「${label}」へ投稿しました（CDID: ${postId} / CCID: ${concrntIdentityCCID || '(不明)'}）`
+							`「${label}」へ投稿しました（CDID: ${committed.postId} / CCID: ${concrntIdentityCCID || '(不明)'}）` +
+								registerNote
 						);
 					} catch (e) {
 						addResult('Concrnt', 'error', describeError(e));
@@ -4512,12 +4596,18 @@
 				} else {
 					try {
 						const matrixClient = new MatrixClient(matrixSession);
-						await matrixClient.sendText(matrixTargetRoom.room_id, content);
+						const matrixEventId = await matrixClient.sendText(matrixTargetRoom.room_id, content);
 						anySuccess = true;
+						const registerNote = await registerCrosspostForPost(
+							nativePostId,
+							'matrix',
+							matrixEventId,
+							matrixTargetRoom.room_id
+						);
 						addResult(
 							'Matrix',
 							'success',
-							`「${matrixTargetRoom.name || matrixTargetRoom.room_id}」へ投稿しました`
+							`「${matrixTargetRoom.name || matrixTargetRoom.room_id}」へ投稿しました` + registerNote
 						);
 					} catch (e) {
 						addResult('Matrix', 'error', matrixErrorText(e));
@@ -4621,18 +4711,74 @@
 		if (!me || busy) return;
 		busy = true;
 		error = '';
+		notice = '';
 		try {
-			await api.deletePost(postId);
+			let crossposts: CrosspostInfo[] = [];
+			try {
+				crossposts = (await api.postCrossposts(postId)).crossposts ?? [];
+			} catch {
+				crossposts = [];
+			}
+			const res = await api.deletePost(postId);
+			const results: { target: string; ok: boolean; message: string }[] = [];
+			for (const d of res.deliveries ?? []) {
+				if (d.capability !== 'delete') continue;
+				const ok = d.status === 'delivered' || d.status === 'partial';
+				results.push({
+					target: protocolLabel(d.protocol),
+					ok,
+					message: ok ? d.reason || '削除しました' : d.reason || d.status
+				});
+			}
+			for (const cp of crossposts) {
+				if (cp.protocol === 'nostr') {
+					if (cp.target?.startsWith('bridge:')) continue;
+					try {
+						const m = await deleteNostrCrosspost(cp.remote_id, cp.target ?? '');
+						results.push({ target: 'Nostr', ok: true, message: m });
+					} catch (e) {
+						results.push({ target: 'Nostr', ok: false, message: describeError(e) });
+					}
+				} else if (cp.protocol === 'concrnt') {
+					try {
+						await commitConcrntDelete(cp.remote_id);
+						results.push({ target: 'Concrnt', ok: true, message: 'delete ドキュメントを送信しました' });
+					} catch (e) {
+						results.push({ target: 'Concrnt', ok: false, message: describeError(e) });
+					}
+				} else if (cp.protocol === 'matrix') {
+					if (!matrixSession) {
+						results.push({ target: 'Matrix', ok: false, message: 'Matrix セッションがありません' });
+						continue;
+					}
+					try {
+						const matrixClient = new MatrixClient(matrixSession);
+						await matrixClient.redactEvent(cp.target || '', cp.remote_id);
+						results.push({ target: 'Matrix', ok: true, message: 'redaction を送信しました' });
+					} catch (e) {
+						results.push({ target: 'Matrix', ok: false, message: matrixErrorText(e) });
+					}
+				}
+			}
 			await loadTimeline();
 			if (view === 'profile') await loadProfilePosts();
 			await refreshMe();
+			if (results.length > 0) {
+				const okCount = results.filter((r) => r.ok).length;
+				const failures = results.filter((r) => !r.ok);
+				notice = `投稿を削除しました（連携先: 成功 ${okCount} / 失敗 ${failures.length}）`;
+				if (failures.length > 0) {
+					notice += ` — ${failures.map((f) => `${f.target}: ${f.message}`).join(' / ')}`;
+				}
+			} else {
+				notice = '投稿を削除しました';
+			}
 		} catch (e) {
 			error = describeError(e);
 		} finally {
 			busy = false;
 		}
 	}
-
 	function toggleEmoji(postId: string) {
 		emojiPickerFor = emojiPickerFor === postId ? null : postId;
 	}

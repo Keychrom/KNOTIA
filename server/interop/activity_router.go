@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -13,6 +14,13 @@ import (
 	"github.com/knotia-project/knotia/server/model"
 	"github.com/knotia-project/knotia/server/store"
 )
+
+// BridgeNoteDeleter is implemented by adapters that can publish a Nostr NIP-09
+// kind 5 deletion event signed with the instance bridge key.
+type BridgeNoteDeleter interface {
+	BridgeInfo() (configured bool, pubkey, npub string)
+	PublishBridgeDeletion(ctx context.Context, eventIDs []string) (eventID string, accepted, total int, err error)
+}
 
 // Router routes user operations to local storage or to the appropriate
 // protocol adapter, enforcing capability and privacy rules and recording
@@ -432,6 +440,7 @@ func (r *Router) deliverPost(ctx context.Context, accountID string, p model.Prot
 	d := &model.Delivery{
 		ID:         model.NewID("delivery"),
 		AccountID:  accountID,
+		PostID:     post.ID,
 		Protocol:   p,
 		Capability: string(adapter.CapPublish),
 		Target:     p.DisplayName(),
@@ -1045,24 +1054,110 @@ func (r *Router) Follow(ctx context.Context, accountID, rawTarget string) (*Foll
 // DeletePost soft-deletes a native post owned by accountID and propagates the
 // deletion to remote KNOTIA instances over KNP.
 func (r *Router) DeletePost(ctx context.Context, accountID, postID string) error {
+	_, err := r.DeletePostWithDeliveries(ctx, accountID, postID)
+	return err
+}
+
+// DeletePostWithDeliveries soft-deletes a native post, propagates deletion to
+// KNP/ActivityPub plus linked external accounts (AT Protocol deleteRecord) and
+// the Nostr instance bridge (NIP-09 kind 5), and returns delete delivery
+// records. Browser-held identities (personal Nostr, Concrnt, Matrix) are
+// deleted by the client using the crosspost records linked to the post.
+func (r *Router) DeletePostWithDeliveries(ctx context.Context, accountID, postID string) ([]model.Delivery, error) {
 	account, err := r.account(accountID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	post, err := r.store.GetPost(postID)
 	if err != nil {
-		return mapStoreErr(err)
+		return nil, mapStoreErr(err)
 	}
+	linked := r.store.ListDeliveriesForPost(postID)
 	if err := r.store.DeletePost(postID, accountID, r.clock()); err != nil {
-		return mapStoreErr(err)
+		return nil, mapStoreErr(err)
 	}
+	results := make([]model.Delivery, 0)
 	if r.native != nil {
-		_ = r.native.DeliverDelete(ctx, account, *post)
+		results = append(results, r.native.DeliverDelete(ctx, account, *post)...)
 	}
 	if r.apub != nil {
-		_ = r.apub.DeliverDelete(ctx, account, *post)
+		results = append(results, r.apub.DeliverDelete(ctx, account, *post)...)
 	}
-	return nil
+	now := r.clock()
+	// AT Protocol linked-identity posts: delete the app.bsky.feed.post record.
+	if targetAdapter, ok := r.registry.Get(model.ProtocolATProto); ok {
+		for _, d := range linked {
+			if d.Protocol != model.ProtocolATProto || d.Capability != string(adapter.CapPublish) || d.RemoteObjectID == "" {
+				continue
+			}
+			nd := model.Delivery{
+				ID: model.NewID("delivery"), AccountID: accountID, PostID: postID,
+				Protocol: model.ProtocolATProto, Capability: string(adapter.CapDelete),
+				Target: "AT Protocol", RemoteObjectID: d.RemoteObjectID, CreatedAt: now,
+			}
+			res, derr := targetAdapter.Delete(ctx, adapter.DeleteRequest{
+				Actor: post.Author,
+				Target: adapter.ExternalRef{
+					Protocol: model.ProtocolATProto, Identifier: d.RemoteObjectID,
+				},
+			})
+			if derr != nil {
+				nd.Status = model.DeliveryFailed
+				nd.Reason = derr.Error()
+			} else {
+				applyDeliveryResult(&nd, res)
+			}
+			r.store.AddDelivery(nd)
+			results = append(results, nd)
+		}
+	}
+	// Nostr instance bridge notes: publish a NIP-09 kind 5 deletion signed by
+	// the bridge key. Personal-key notes are deleted by the browser signer.
+	if targetAdapter, ok := r.registry.Get(model.ProtocolNostr); ok {
+		if deleter, ok := targetAdapter.(BridgeNoteDeleter); ok {
+			groups := make(map[string][]string)
+			groupOrder := make([]string, 0)
+			for _, d := range linked {
+				if d.Protocol != model.ProtocolNostr || d.Capability != "crosspost" || d.RemoteObjectID == "" {
+					continue
+				}
+				if !strings.HasPrefix(d.Target, "bridge:") {
+					continue
+				}
+				pub := strings.TrimPrefix(d.Target, "bridge:")
+				if _, exists := groups[pub]; !exists {
+					groupOrder = append(groupOrder, pub)
+				}
+				groups[pub] = append(groups[pub], d.RemoteObjectID)
+			}
+			configured, currentPub, _ := deleter.BridgeInfo()
+			for _, pub := range groupOrder {
+				eventIDs := groups[pub]
+				nd := model.Delivery{
+					ID: model.NewID("delivery"), AccountID: accountID, PostID: postID,
+					Protocol: model.ProtocolNostr, Capability: string(adapter.CapDelete),
+					Target: "Nostr bridge", RemoteObjectID: strings.Join(eventIDs, ","), CreatedAt: now,
+				}
+				if !configured || !strings.EqualFold(currentPub, pub) {
+					nd.Status = model.DeliveryFailed
+					nd.Reason = "Nostr bridge key is not configured or has changed; cannot sign NIP-09 deletion"
+				} else if delEventID, accepted, total, perr := deleter.PublishBridgeDeletion(ctx, eventIDs); perr != nil || accepted == 0 {
+					nd.Status = model.DeliveryFailed
+					if perr != nil {
+						nd.Reason = perr.Error()
+					} else {
+						nd.Reason = "no relay accepted NIP-09 deletion event"
+					}
+				} else {
+					nd.Status = model.DeliveryDelivered
+					nd.Reason = "deletion event " + delEventID + " (" + strconv.Itoa(accepted) + "/" + strconv.Itoa(total) + " relays)"
+				}
+				r.store.AddDelivery(nd)
+				results = append(results, nd)
+			}
+		}
+	}
+	return results, nil
 }
 
 func (r *Router) account(accountID string) (*model.Account, error) {

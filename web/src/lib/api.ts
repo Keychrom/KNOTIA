@@ -607,6 +607,20 @@ export interface BridgeStatus {
 	nostr: { configured: boolean; pubkey?: string; npub?: string };
 }
 
+export interface CrosspostInfo {
+	id: string;
+	protocol: Protocol;
+	remote_id: string;
+	target?: string;
+	created_at: string;
+}
+
+export interface DeletePostResult {
+	post_id: string;
+	deleted: boolean;
+	deliveries?: Delivery[];
+}
+
 export interface ATProtoSessionStatus {
 	connected: boolean;
 	did?: string;
@@ -1220,7 +1234,18 @@ export const api = {
 			{ method: 'POST', body: JSON.stringify(body) }
 		),
 	deletePost: (postId: string) =>
-		request<void>(`/api/v1/posts/${encodeURIComponent(postId)}`, { method: 'DELETE' }),
+		request<DeletePostResult>(`/api/v1/posts/${encodeURIComponent(postId)}?results=1`, {
+			method: 'DELETE'
+		}),
+	postCrossposts: (postId: string) =>
+		request<{ crossposts: CrosspostInfo[]; count: number }>(
+			`/api/v1/posts/${encodeURIComponent(postId)}/crossposts`
+		),
+	registerCrosspost: (postId: string, body: { protocol: string; remote_id: string; target?: string }) =>
+		request<{ crosspost: CrosspostInfo; created: boolean }>(
+			`/api/v1/posts/${encodeURIComponent(postId)}/crossposts`,
+			{ method: 'POST', body: JSON.stringify(body) }
+		),
 	like: (postId: string) =>
 		request<{ reaction: unknown; delivery?: Delivery; summary: ReactionSummary }>(
 			`/api/v1/posts/${encodeURIComponent(postId)}/like`,

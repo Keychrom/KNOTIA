@@ -130,6 +130,12 @@ name. The handle is `@<alias>` when an alias exists, otherwise
   signing flow; selecting Concrnt alone does not create a native KNOTIA post or
   trigger ActivityPub delivery, and each destination reports its own result
   (including the Concrnt CDID) in the composer's 投稿結果 list.
+- **Deletion (v0.8.29):** the browser signs a Concrnt delete document
+  (`kind: delete`, `schema: https://schema.concrnt.net/delete.json`,
+  `value: cckv://<author>/...`) with the user's Concrnt key and submits it
+  through the same commit endpoint. KNOTIA validates that the target belongs to
+  the document author before forwarding; after the Concrnt server accepts it,
+  the locally ingested copy is soft-deleted from KNOTIA timelines.
 - `POST /api/v1/concrnt/commit` (authenticated) forwards a client-signed
   document to the author's home server and, after the Concrnt server accepts
   it, immediately maps the committed document into the local KNOTIA store

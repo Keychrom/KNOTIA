@@ -155,6 +155,7 @@ func (s *Server) SetMatrixService(service *matrixsync.Service) {
 // timeline immediately (implemented by server/concrnt.Service).
 type ConcrntIngester interface {
 	IngestCommitted(ctx context.Context, signedDocument []byte) (*model.Post, error)
+	RemoveCommitted(ctx context.Context, signedDocument []byte) (*model.Post, error)
 }
 
 // SetConcrntIngester enables immediate local ingestion of Concrnt commits.
@@ -347,6 +348,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/posts/{id}/revisions", s.handlePostRevisions)
 	mux.HandleFunc("PATCH /api/v1/posts/{id}", s.handleEditPost)
 	mux.HandleFunc("DELETE /api/v1/posts/{id}", s.handleDeletePost)
+	mux.HandleFunc("GET /api/v1/posts/{id}/crossposts", s.handleListPostCrossposts)
+	mux.HandleFunc("POST /api/v1/posts/{id}/crossposts", s.handleRegisterCrosspost)
 	mux.HandleFunc("POST /api/v1/posts/{id}/reply", s.handleReply)
 	mux.HandleFunc("POST /api/v1/posts/{id}/like", s.handleLike)
 	mux.HandleFunc("POST /api/v1/posts/{id}/react", s.handleReact)
@@ -839,7 +842,20 @@ func (s *Server) handleDeletePost(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, interop.ErrForbidden)
 		return
 	}
-	if err := s.router.DeletePost(r.Context(), req.AccountID, r.PathValue("id")); err != nil {
+	postID := r.PathValue("id")
+	if r.URL.Query().Get("results") == "1" {
+		deliveries, err := s.router.DeletePostWithDeliveries(r.Context(), req.AccountID, postID)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		s.hub.publish("refresh", map[string]any{"topic": "posts", "account_id": current.ID})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"post_id": postID, "deleted": true, "deliveries": deliveries,
+		})
+		return
+	}
+	if err := s.router.DeletePost(r.Context(), req.AccountID, postID); err != nil {
 		s.writeError(w, err)
 		return
 	}

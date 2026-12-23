@@ -1,0 +1,43 @@
+{
+  "version": "0.8.29",
+  "released_at": "2026-12-26T18:00:00+09:00",
+  "title": "アップデート: KNOTIA の投稿削除を他サービスへ連携（AT Protocol / Nostr / Concrnt / Matrix）",
+  "summary": "KNOTIA でネイティブ投稿を削除したとき、連携先の各サービスにも削除を伝播するようにしました。AT Protocol は PDS の deleteRecord、Nostr は NIP-09 kind 5（ブリッジ投稿はサーバー署名、個人鍵投稿はブラウザー署名）、Concrnt はクライアント署名の delete ドキュメント、Matrix は redaction を送信します。投稿時のクロスポスト ID を記録し、削除結果にサービスごとの成功／失敗を表示します。",
+  "sections": [
+    {
+      "title": "追加・変更",
+      "items": [
+        "AT Protocol: 投稿作成時に保存した publish 配信の remote_object_id（at://…/app.bsky.feed.post/…）を使い、削除時にユーザーの PDS セッションで com.atproto.repo.deleteRecord を呼び出します。PDS セッションがない場合や失敗時は delete 配信として失敗理由を記録・表示します。",
+        "Nostr（インスタンスブリッジ）: クロスポスト ID を記録したブリッジ投稿は、サーバーがブリッジ鍵で NIP-09 kind 5 削除イベント（e タグ＋k=1）を署名してリレーへ配信します。",
+        "Nostr（個人鍵）: ブラウザーが投稿時と同じ鍵で kind 5 イベントを署名し、POST /api/v1/nostr/events から配信します。投稿時と異なる鍵しかない場合はエラーとして報告します。",
+        "Concrnt: 投稿時のドキュメントキーを記録し、削除時にクライアントキーで kind: delete / schema: https://schema.concrnt.net/delete.json / value: 対象キー のドキュメントを署名してコミットします。サーバー側は対象が作者本人の URI であることを検証し、Concrnt サーバー受理後にローカルへ取り込んだコピーもタイムラインから削除します。",
+        "Matrix: ホーム投稿から送信したイベントの room_id / event_id を記録し、削除時にブラウザー保持のアクセストークンで PUT /_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId} を送信します。",
+        "クロスポスト登録 API: POST /api/v1/posts/{id}/crossposts（protocol: nostr/concrnt/matrix、remote_id、target）と GET /api/v1/posts/{id}/crossposts を追加。投稿作成後、Web UI が外部投稿の ID を自動登録します（重複登録は冪等）。",
+        "DELETE /api/v1/posts/{id}?results=1 で削除配信結果を含む JSON（{post_id, deleted, deliveries}）を返すようにしました。従来の DELETE /api/v1/posts/{id} は 204 No Content のまま維持します。",
+        "Web UI の投稿削除時に、連携先ごとの削除結果（成功件数／失敗理由）を通知バナーに表示します。",
+        "Delivery モデルに post_id を追加し、投稿に紐づく配信記録を検索できるようにしました。"
+      ]
+    },
+    {
+      "title": "テスト",
+      "items": [
+        "ルーター: AT Protocol の deleteRecord 呼び出しと Nostr ブリッジの kind 5 削除イベント（NIP-09）呼び出し・削除配信記録。",
+        "Nostr ブリッジ: kind 5 イベントの署名・e/k タグ・リレー配信。",
+        "Concrnt: delete ドキュメントの検証、他者 URI の削除拒否、ローカル取り込みコピーのソフト削除。",
+        "API: crossposts の登録・一覧・権限チェック・重複スキップ、DELETE ?results=1 の結果返却と通常 204 の互換性。",
+        "全 Go テスト / go vet / Svelte チェック / ビルドを実行。"
+      ]
+    },
+    {
+      "title": "制限・注意",
+      "items": [
+        "削除伝播はベストエフォートです。リレー・リモートサーバー・Matrix ホームサーバーが削除要求を拒否または無視する場合があります（結果一覧と配信ログに失敗理由を表示します）。",
+        "個人 Nostr 鍵での削除は、投稿時と同じ署名鍵がブラウザーで利用可能である必要があります。NIP-07 拡張が未接続などの場合は失敗として表示されます。",
+        "Concrnt の削除は Concrnt キーが設定されている場合のみ可能です。",
+        "Matrix の削除は Matrix セッション（ブラウザー保持のアクセストークン）が必要です。",
+        "KNOTIA ネイティブ投稿を作成せず Concrnt / Matrix / Nostr のみへ投稿した単独クロスポストは、この削除連携の対象外です。",
+        "バージョンを 0.8.29 に更新しました。"
+      ]
+    }
+  ]
+}

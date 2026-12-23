@@ -620,6 +620,37 @@ func (m *Memory) AddDelivery(d model.Delivery) {
 	m.deliveries = append(m.deliveries, d)
 }
 
+// ListDeliveriesForPost returns delivery records linked to postID, newest first.
+func (m *Memory) ListDeliveriesForPost(postID string) []model.Delivery {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]model.Delivery, 0)
+	if postID == "" {
+		return out
+	}
+	for i := len(m.deliveries) - 1; i >= 0; i-- {
+		if m.deliveries[i].PostID == postID {
+			out = append(out, m.deliveries[i])
+		}
+	}
+	return out
+}
+
+// SoftDeletePost marks a post deleted without an ownership check. It is used
+// for locally mirrored copies of posts deleted on external protocols.
+func (m *Memory) SoftDeletePost(id string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.posts[id]
+	if !ok {
+		return ErrNotFound
+	}
+	p.Deleted = true
+	t := at
+	p.DeletedAt = &t
+	return nil
+}
+
 // ListDeliveries returns deliveries, newest first. An empty accountID returns
 // all deliveries.
 func (m *Memory) ListDeliveries(accountID string) []model.Delivery {

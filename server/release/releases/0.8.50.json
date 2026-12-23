@@ -1,0 +1,48 @@
+{
+  "version": "0.8.50",
+  "released_at": "2026-12-24T01:40:00Z",
+  "title": "アップデート: Bluesky / AT Protocol のログインを簡単に（OAuth 対応）",
+  "summary": "Bluesky / AT Protocol のログインを OAuth（DPoP + PKCE + PAR）対応にし、ハンドルを入力して「Bluesky でログイン」を押すだけで Identity のリンクと PDS セッションの作成が完了するようにしました。アプリパスワードでのログインも1ステップ化し、ログアウトボタンを追加しました。",
+  "sections": [
+    {
+      "title": "Bluesky でログイン（AT Protocol OAuth）",
+      "items": [
+        "設定 → 連携・Identity → AT Protocol に「Bluesky でログイン」を追加しました。Bluesky ハンドル（例: alice.bsky.social）、独自ドメインハンドル、または DID を入力してボタンを押すと、Bluesky / AT Protocol の認可画面が開きます。",
+        "認可後は KNOTIA に自動で戻り、Identity のリンクと PDS セッションの作成が完了します。アプリパスワードを入力する必要はありません。",
+        "AT Protocol OAuth は公開クライアントとして実装し、PKCE（S256）、Pushed Authorization Requests（PAR）、DPoP（ES256、nonce リトライ対応）、状態の一回限り検証、issuer / sub / scope の検証を行います。",
+        "クライアントメタデータを GET /api/v1/atproto/oauth/client-metadata.json で公開し、POST /api/v1/atproto/oauth/start で認可を開始、GET /api/v1/atproto/oauth/callback で完了します。",
+        "PDS への書き込みは Authorization: DPoP トークンと DPoP 証明で行い、401 時はリフレッシュトークン（ローテーション対応）で更新して再試行します。",
+        "OAuth ログインは HTTPS の公開インスタンス URL（例: https://knotia.example）で利用できます。http://localhost では AT Protocol のローカルクライアント例外を利用し、127.0.0.1 などの HTTP 環境ではアプリパスワードログインを使用します。"
+      ]
+    },
+    {
+      "title": "アプリパスワードログインの改善とログアウト",
+      "items": [
+        "AT Protocol の設定画面を整理し、ログイン中はハンドル / DID・PDS・認証方式（Bluesky OAuth / アプリパスワード）を表示するカードにまとめました。",
+        "アプリパスワードでのログインは1回の操作で完了するようにしました。PDS ログイン成功時に Identity のリンクも自動で行います（従来の「Identity をリンク」→「PDS セッション作成」の2段階は不要）。",
+        "すでに別の AT Protocol Identity がリンクされている場合は、アカウントの取り違えを防ぐためエラーを表示してセッションを作成しません。",
+        "DELETE /api/v1/atproto/session と設定画面の「ログアウト」ボタンを追加しました。",
+        "GET /api/v1/atproto/session は認証方式（auth_method）と OAuth 利用可否（oauth_available）も返します。"
+      ]
+    },
+    {
+      "title": "確認",
+      "items": [
+        "Svelte チェック（0エラー/0警告）と本番ビルドを実行。",
+        "偽の OAuth / PDS サーバーを使い、DPoP 署名・PAR・PKCE・トークン交換・リフレッシュ・PDS 書き込みを検証する AT Protocol テストを追加。API 側もクライアントメタデータ、開始、コールバック、Identity 自動リンク、ログアウト、HTTP ループバックでの OAuth 無効化をテスト。",
+        "Go テスト全体を実行。",
+        "Service Worker のキャッシュ名を v0.8.50 に更新しました。",
+        "バージョンを 0.8.50 に更新しました。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "OAuth の認証情報（アクセストークン・リフレッシュトークン・DPoP 鍵）は現時点ではサーバーメモリ内のみに保持され、KNOTIA サーバーの再起動で消えます。再起動後は再度ログインしてください（パスワードは保存されません）。",
+        "OAuth のクライアントメタデータはインスタンス URL から生成する公開クライアント方式です。HTTPS の公開 URL で KNOTIA を利用している場合に有効になります。",
+        "AT Protocol の投稿は従来どおり公開テキストのみ（300 graphemes / 3000 bytes 上限、メディア・投票・引用は未対応）です。Bluesky 以外の PDS・AppView でも同じ仕組みを利用できます。",
+        "OAuth の認可画面・トークンエンドポイント・PDS の仕様は接続先サービスに依存します。接続できない場合はアプリパスワードでのログインも利用できます。"
+      ]
+    }
+  ]
+}

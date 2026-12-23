@@ -122,3 +122,13 @@ Fluxer, Zulip). The enabled list is persisted in `knotia-nav-config-v1` as
 prevents turning off the last enabled service. Disabling the active service
 switches to the first remaining service; opening a service from the chat
 integration settings automatically re-enables it.
+
+Settings → 連携・Identity → AT Protocol (v0.8.50) offers one-step login:
+enter a Bluesky handle / custom-domain handle / DID and click 「Bluesky で
+ログイン」 to use AT Protocol OAuth (DPoP + PKCE + PAR), or expand
+「アプリパスワードでログイン」 as a fallback. Successful login automatically
+links the verified AT Protocol Identity and creates an in-memory PDS session;
+the connected card shows DID, PDS, authentication method (Bluesky OAuth /
+アプリパスワード) and a 「ログアウト」 button. OAuth is available when the
+instance URL is HTTPS (or http://localhost with the virtual client metadata
+exception); other HTTP development URLs fall back to app-password login.

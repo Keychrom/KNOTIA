@@ -103,8 +103,14 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
 - **Direct messages:** local conversations, messages, read markers, delete.
 - **Drafts, lists, feeds, saved searches, feedback, announcements.**
 - **Protocol integrations:** bridges status, Nostr client-signed event and
-  bridge posting, AT Protocol per-user PDS session status/create, Concrnt
-  communities/commit, Matrix public room/message reads.
+  bridge posting, Concrnt communities/commit, Matrix public room/message reads.
+  AT Protocol (v0.8.50): `GET/POST/DELETE /api/v1/atproto/session` (status
+  with `auth_method` / `oauth_available`, one-step app-password login that
+  auto-links a verified identity, and logout),
+  `GET /api/v1/atproto/oauth/client-metadata.json` (public client metadata),
+  `POST /api/v1/atproto/oauth/start` (`{identifier}` → `authorize_url`,
+  accepts `@`-prefixed handles), and `GET /api/v1/atproto/oauth/callback`
+  (DPoP + PKCE + PAR completion, auto-link, redirect to `/?atproto=connected`).
 - **External chat integrations (v0.8.46; Fluxer/Zulip v0.8.48):**
   `GET /api/v1/integrations` lists providers (Linoa, Fluxer, Zulip available)
   and token-free connections. `POST /api/v1/integrations/{provider}/connect`

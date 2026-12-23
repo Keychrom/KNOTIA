@@ -39,6 +39,9 @@ type Adapter struct {
 
 	mu       sync.RWMutex
 	sessions map[string]*pdsSession // local accountID -> PDS session
+
+	oauthMu    sync.Mutex
+	oauthFlows map[string]*oauthFlow
 }
 
 var _ adapter.Adapter = (*Adapter)(nil)
@@ -65,6 +68,7 @@ func NewWithOptions(client *http.Client, baseURL string) *Adapter {
 		userAgent:    defaultUserAgent,
 		now:          time.Now,
 		sessions:     make(map[string]*pdsSession),
+		oauthFlows:   make(map[string]*oauthFlow),
 	}
 }
 

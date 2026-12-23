@@ -729,7 +729,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.49');
+	let currentVersion = $state('0.8.50');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1080,6 +1080,12 @@
 	);
 	let linkedNostr = $derived(me?.linked_identities.find((li) => li.protocol === 'nostr') ?? null);
 	let linkedAtproto = $derived(me?.linked_identities.find((li) => li.protocol === 'atproto') ?? null);
+	let atprotoLoginIdentifier = $derived(
+		atprotoIdentifier.trim().replace(/^@/, '') ||
+			linkedAtproto?.display_handle ||
+			linkedAtproto?.identifier ||
+			''
+	);
 	let nostrReady = $derived((nip07Available || nip46Connected || nostrSecretHex !== '') && nostrPubkey !== '');
 	let destinationOptions = $derived.by(() => {
 		return DESTINATION_OPTIONS.map((option) => {
@@ -1110,7 +1116,7 @@
 					hint = !linked
 						? '設定 → 連携・Identity で AT Protocol Identity をリンクし、PDS セッションを作成してください（ユーザーごとの設定）'
 						: !connected
-							? 'PDS セッションが未作成です。設定 → 連携・Identity でパスワードから作成してください（サーバー再起動で消えます）'
+							? 'AT Protocol に未ログインです。設定 → 連携・Identity → AT Protocol から Bluesky でログインしてください（セッションはサーバー再起動で消えます）'
 							: `あなたの AT Protocol アカウント（${atprotoSession?.handle || atprotoSession?.did || ''}${atprotoSession?.pds ? ` @ ${atprotoSession.pds}` : ''}）で投稿します（テキストのみ・300 graphemes 上限）`;
 					break;
 				}
@@ -1995,9 +2001,9 @@
 
 	async function createAtprotoSession() {
 		if (!me || atprotoBusy) return;
-		const identifier = atprotoIdentifier.trim().replace(/^@/, '') || linkedAtproto?.identifier || '';
+		const identifier = atprotoLoginIdentifier;
 		if (!identifier || !atprotoPassword) {
-			error = 'ハンドル（または DID）とアプリパスワードを入力してください。';
+			error = 'Bluesky のハンドル（または DID）とアプリパスワードを入力してください。';
 			return;
 		}
 		atprotoBusy = true;
@@ -2006,9 +2012,57 @@
 		try {
 			const res = await api.createATProtoSession(identifier, atprotoPassword);
 			atprotoPassword = '';
+			atprotoIdentifier = res.handle || identifier;
 			atprotoStatus = `PDS セッションを作成しました: ${res.handle} (${res.pds})`;
-			notice = 'AT Protocol の PDS セッションを作成しました（トークンはサーバーメモリ内のみ）';
+			notice = 'AT Protocol にログインしました（Identity を自動リンク・トークンはサーバーメモリ内のみ）';
 			await loadAtprotoSessionStatus();
+			try {
+				me = await api.me();
+			} catch {
+				// ignore profile refresh failure
+			}
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			atprotoBusy = false;
+		}
+	}
+
+	async function startAtprotoOAuth() {
+		if (!me || atprotoBusy) return;
+		const identifier = atprotoLoginIdentifier;
+		if (!identifier) {
+			error = 'Bluesky のハンドル（例: alice.bsky.social）または DID を入力してください。';
+			return;
+		}
+		atprotoBusy = true;
+		error = '';
+		notice = '';
+		atprotoStatus = 'Bluesky のログイン画面へ移動しています…';
+		try {
+			const res = await api.startATProtoOAuth(identifier);
+			window.location.assign(res.authorize_url);
+		} catch (e) {
+			atprotoStatus = '';
+			atprotoBusy = false;
+			error = describeError(e);
+		}
+	}
+
+	async function logoutAtprotoSession() {
+		if (!me || atprotoBusy) return;
+		if (!window.confirm('AT Protocol のログインセッションを切断しますか？')) return;
+		atprotoBusy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.deleteATProtoSession();
+			atprotoSession = {
+				connected: false,
+				oauth_available: atprotoSession?.oauth_available ?? false
+			};
+			atprotoStatus = 'AT Protocol のセッションを切断しました';
+			notice = 'AT Protocol のセッションを切断しました';
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -2372,6 +2426,27 @@
 			await loadIntegrations();
 			if (linoaConnected) void loadLinoaWorkspace();
 			await openSettings('links', 'chats');
+		}
+		const atprotoParam = params.get('atproto');
+		if (atprotoParam) {
+			const message = params.get('message');
+			window.history.replaceState({}, '', '/');
+			if (atprotoParam === 'connected') {
+				atprotoStatus = 'Bluesky / AT Protocol にログインしました';
+				notice = 'AT Protocol にログインしました';
+				error = '';
+			} else {
+				atprotoStatus = 'AT Protocol のログインに失敗しました';
+				notice = '';
+				error = 'AT Protocol のログインに失敗しました: ' + (message || '不明なエラー');
+			}
+			await loadAtprotoSessionStatus();
+			try {
+				me = await api.me();
+			} catch {
+				// ignore profile refresh failure
+			}
+			await openSettings('links', 'atproto');
 		}
 		const sharedUser = params.get('u');
 		if (sharedUser) {
@@ -12766,57 +12841,81 @@
 									</p>
 								</div>
 								<div class="settings-card {settingsSub === 'atproto' ? '' : 'subpage-hidden'}">
-									<h2><Icon name="globe" size={16} /> AT Protocol（PDS / Bluesky・Blacksky など）</h2>
+									<h2><Icon name="globe" size={16} /> AT Protocol（Bluesky / PDS）</h2>
 									<p class="muted small">
-										AT Protocol はユーザーごとに設定します。サーバー管理者の共有アカウント（インスタンスブリッジ）は使用しません。
-										ハンドルまたは DID を公開情報（DNS / DID ドキュメント）で双方向検証してリンクし、そのアカウントの PDS でセッションを作成してください。
-										KNOTIA は AT Protocol の標準レコード（app.bsky.feed.post など）を、DID ドキュメントが指すお使いの PDS へ書き込みます。
-										Bluesky の bsky.social に限らず、Blacksky や自前 PDS など任意の AT Protocol PDS で利用できます。
-										独自ドメインの Bluesky ハンドル（例: <code>alice.example.com</code>）も、AT Protocol の DNS TXT（<code>_atproto.example.com</code>）または
-										<code>https://example.com/.well-known/atproto-did</code> で DID が解決できればそのまま入力できます。
-										ハンドル解決がうまくいかない場合は DID（<code>did:plc:…</code> / <code>did:web:…</code>）を直接入力してください。
-										PDS セッション作成にはその PDS のパスワード（Bluesky ではアプリパスワード）を入力してください。
-										トークンはユーザーごとにサーバーメモリ内のみで保持され、再起動で消えます（パスワードは保存されません）。
+										Bluesky または任意の AT Protocol アカウントでログインすると、Identity のリンクと PDS セッションの作成が自動で完了します。
+										Bluesky の bsky.social に限らず、Blacksky や自前 PDS、独自ドメインハンドル（例: <code>alice.example.com</code>）にも対応しています。
 									</p>
 									{#if linkedAtproto}
 										<p class="small">
-											リンク済み: <strong>{linkedAtproto.display_handle || linkedAtproto.identifier}</strong>
+											リンク済み Identity: <strong>{linkedAtproto.display_handle || linkedAtproto.identifier}</strong>
 										</p>
 									{/if}
-									<p class="small">
+									<div class="atproto-status-card">
 										{#if atprotoSession?.connected}
-											<span class="vis-tag">PDS セッション接続中</span>
-											<strong>{atprotoSession.handle || atprotoSession.did}</strong>
-											{#if atprotoSession.pds}<span class="muted small">@ {atprotoSession.pds}</span>{/if}
+											<div class="atproto-status-row">
+												<span class="vis-tag">ログイン中</span>
+												<div class="atproto-status-main">
+													<strong>{atprotoSession.handle || atprotoSession.did}</strong>
+													<span class="muted small">
+														{atprotoSession.did}{atprotoSession.pds ? ` · ${atprotoSession.pds}` : ''}
+														· {atprotoSession.auth_method === 'oauth' ? 'Bluesky OAuth（DPoP + PKCE）' : 'アプリパスワード'}
+													</span>
+												</div>
+												<button class="ghost sm danger" onclick={() => void logoutAtprotoSession()} disabled={atprotoBusy}>ログアウト</button>
+											</div>
 										{:else}
-											<span class="vis-tag">PDS セッション未作成</span>
-											<span class="muted small">AT Protocol へ投稿するには下のフォームでセッションを作成してください（サーバーメモリ内のみ・再起動で消えます）</span>
+											<div class="atproto-status-row">
+												<span class="vis-tag">未ログイン</span>
+												<span class="muted small">Bluesky / AT Protocol にログインすると、投稿先「AT Protocol」が有効になります。</span>
+											</div>
 										{/if}
-									</p>
-									<div class="token-form">
-										<input
-											bind:value={atprotoIdentifier}
-											placeholder="alice.bsky.social / alice.example.com（独自ドメイン） / did:plc:…"
-											autocomplete="off" />
-										<button class="primary sm" onclick={linkAtprotoIdentity} disabled={atprotoBusy}>Identity をリンク</button>
 									</div>
-									<div class="token-form">
-										<input
-											type="password"
-											bind:value={atprotoPassword}
-											placeholder="PDS パスワード / アプリパスワード"
-											autocomplete="off" />
-										<button class="ghost sm" onclick={createAtprotoSession} disabled={atprotoBusy}>PDS セッション作成</button>
-									</div>
+									{#if !atprotoSession?.connected}
+										<div class="atproto-login-box">
+											<label class="field">
+												Bluesky ハンドル / カスタムドメイン / DID
+												<input
+													bind:value={atprotoIdentifier}
+													placeholder={linkedAtproto ? (linkedAtproto.display_handle || linkedAtproto.identifier) : 'alice.bsky.social / alice.example.com / did:plc:…'}
+													autocomplete="username" />
+											</label>
+											{#if atprotoSession?.oauth_available}
+												<div class="composer-row" style="flex-wrap: wrap; align-items: center">
+													<button class="primary sm" onclick={() => void startAtprotoOAuth()} disabled={atprotoBusy || !atprotoLoginIdentifier}>
+														<Icon name="globe" size={14} /> Bluesky でログイン
+													</button>
+													<span class="muted small">Bluesky / AT Protocol の認可画面が開き、承認後に KNOTIA へ戻ります。</span>
+												</div>
+											{:else}
+												<p class="banner info small">
+													OAuth ログインは HTTPS の公開インスタンスで利用できます。ローカル開発では下のアプリパスワードでログインしてください。
+												</p>
+											{/if}
+											<details class="integration-help" open={atprotoSession?.oauth_available === false}>
+												<summary>アプリパスワードでログイン</summary>
+												<div class="token-form">
+													<input
+														type="password"
+														bind:value={atprotoPassword}
+														placeholder="PDS パスワード / アプリパスワード"
+														autocomplete="current-password" />
+													<button class="ghost sm" onclick={createAtprotoSession} disabled={atprotoBusy || !atprotoPassword || !atprotoLoginIdentifier}>
+														ログイン
+													</button>
+												</div>
+												<p class="muted small">
+													Bluesky では「設定 → アプリパスワード」で発行したパスワードを推奨します。ログイン時に Identity のリンクと PDS セッション作成が自動で行われます。
+													トークンはサーバーメモリ内のみで保持され、KNOTIA サーバーの再起動で消えます。
+												</p>
+											</details>
+										</div>
+									{/if}
 									{#if atprotoStatus}<p class="muted small">{atprotoStatus}</p>{/if}
 									<p class="muted small">
-										セッション作成後は、公開（public）投稿が AT Protocol（PDS）にもクロスポストされ、AT Protocol
-										投稿への返信・いいね・リポストも行えます。投稿は同じ AT Protocol ネットワーク上の各 AppView（Bluesky / Blacksky など）から参照できます。
-									</p>
-									<p class="muted small">
-										投稿先の「AT Protocol」は、あなたがリンクした Identity と PDS セッションが両方有効な場合のみ選択できます。
+										ログイン後は、公開（public）投稿が AT Protocol（PDS）にもクロスポストされ、AT Protocol 投稿への返信・いいね・リポストも行えます。
+										投稿先の「AT Protocol」は、リンク済み Identity と PDS セッションが両方有効な場合のみ選択できます。
 										テキストのみ・300 graphemes / 3000 bytes 上限に従い、メディア・投票・引用は未対応です。
-										セッション作成後に投稿すると、あなた自身の AT Protocol アカウントとして公開されます。
 									</p>
 								</div>
 								<div class="settings-card {settingsSub === 'concrnt' ? '' : 'subpage-hidden'}">

@@ -3,7 +3,7 @@
 - Spec: `interoperability/atproto`
 - Protocol: AT Protocol (Bluesky, PDS, Lexicon)
 - Priority: 2
-- Version: 0.5 (reads, identity proofs, PDS sessions and repository writes implemented in v0.5)
+- Version: 0.6 (reads, identity proofs, PDS sessions, repository writes and OAuth login implemented)
 
 ## 1. Scope
 
@@ -89,12 +89,38 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
   restart requires the user to create the session again). The session's PDS
   endpoint comes from the DID document `#atproto_pds`, so Bluesky, Blacksky,
   and self-hosted PDS accounts work through the same code path.
-- **Session status:** `GET /api/v1/atproto/session` (authenticated) returns
-  `{connected, did?, handle?, pds?}` for the current account's in-memory PDS
-  session without exposing tokens. `POST /api/v1/atproto/session` creates a
-  session only when the resulting DID/handle matches a verified linked
-  Identity of the same account. The home composer's AT Protocol destination
-  is enabled only when both the linked Identity and PDS session are active.
+- **OAuth and one-step login (v0.8.50):** Settings → 連携・Identity → AT Protocol
+  offers 「Bluesky でログイン」. `POST /api/v1/atproto/oauth/start`
+  (`{identifier}`) resolves the handle/DID to its PDS, fetches the
+  `/.well-known/oauth-protected-resource` and
+  `/.well-known/oauth-authorization-server` metadata, creates a PKCE (S256)
+  verifier + one-time `state` + ES256 DPoP key, performs a PAR request with
+  DPoP (handling `DPoP-Nonce` challenges), and returns `authorize_url` using
+  `client_id` + `request_uri`. The public client metadata document is served
+  at `GET /api/v1/atproto/oauth/client-metadata.json` (`client_id` =
+  `<instance_url>/api/v1/atproto/oauth/client-metadata.json`; public client
+  with `token_endpoint_auth_method: none`, `dpop_bound_access_tokens: true`,
+  scope `atproto transition:generic`). `http://localhost` instances use the AT
+  Protocol virtual metadata exception
+  (`http://localhost?redirect_uri=…&scope=…`); other HTTP (non-HTTPS)
+  instances disable OAuth and fall back to app passwords.
+  `GET /api/v1/atproto/oauth/callback` consumes the one-time state, exchanges
+  the code at the token endpoint with DPoP + code verifier, verifies `iss`,
+  `sub` (must equal the resolved DID), `token_type` DPoP and the `atproto`
+  scope, stores the DPoP-bound access/refresh tokens in memory, refreshes
+  tokens with rotation on 401, and sends `Authorization: DPoP …` plus DPoP
+  proofs to PDS XRPC calls. Successful OAuth (and app-password) login
+  automatically creates a verified linked Identity (`atproto-oauth` /
+  `atproto-password`); a mismatched existing AT Protocol identity is rejected
+  with 409 to avoid account mix-ups.
+- **Session status and logout:** `GET /api/v1/atproto/session` (authenticated)
+  returns `{connected, did?, handle?, pds?, auth_method?, oauth_available}`
+  for the current account's in-memory PDS session without exposing tokens.
+  `POST /api/v1/atproto/session` (`{identifier, app_password}`) logs in with a
+  single request and auto-links the verified Identity;
+  `DELETE /api/v1/atproto/session` logs out. The home composer's AT Protocol
+  destination is enabled only when both the linked Identity and PDS session
+  are active.
 - **Limits:** posts are public text-only through the standard
   `app.bsky.feed.post` record (attachments, polls and quotes are rejected);
   text is limited to 300 graphemes and 3000 UTF-8 bytes (grapheme clusters
@@ -106,9 +132,9 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
   author's PDS session and the stored publish delivery URI. If the session is
   absent or the request fails, the deletion failure is recorded/reported while
   the local post is still deleted.
-- **Not yet:** full OAuth (DPoP/PKCE) flow, record replacement/editing,
-  media uploads, and Blacksky/AppView-specific custom lexicons
-  (`community.blacksky.feed.*`).
+- **Not yet:** confidential-client OAuth (`private_key_jwt`), persistent
+  sessions across restarts, record replacement/editing, media uploads, and
+  Blacksky/AppView-specific custom lexicons (`community.blacksky.feed.*`).
 
 ## 6. Limitations
 
@@ -116,9 +142,11 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
 - Non-public posts cannot be represented.
 - AT Protocol publishing requires a user's own account on some PDS
   (Bluesky, Blacksky, or self-hosted); there is no server-level shared bridge
-  and no account-less global write. Users must link their Identity and create
-  their own PDS session in Settings; sessions are kept in server memory only
-  and disappear on restart.
+  and no account-less global write. Users log in at Settings → 連携・Identity →
+  AT Protocol with Bluesky OAuth or an app password; sessions are kept in
+  server memory only and disappear on restart. OAuth requires an HTTPS public
+  instance URL (or `http://localhost` virtual client metadata); other HTTP
+  instances fall back to app-password login.
 - Whether a given AppView (Bluesky, Blacksky, etc.) displays a PDS record is
   up to that AppView's indexing and moderation rules; KNOTIA writes the
   standard AT Protocol record to the user's PDS and cannot force a particular

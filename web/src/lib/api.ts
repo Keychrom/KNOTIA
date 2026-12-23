@@ -905,6 +905,8 @@ export interface ATProtoSessionStatus {
 	did?: string;
 	handle?: string;
 	pds?: string;
+	auth_method?: 'oauth' | 'password' | string;
+	oauth_available?: boolean;
 }
 
 export interface NostrBridgePostResult {
@@ -1109,6 +1111,13 @@ export const api = {
 		request<{ did: string; handle: string; pds: string }>('/api/v1/atproto/session', {
 			method: 'POST',
 			body: JSON.stringify({ identifier, app_password: appPassword })
+		}),
+	deleteATProtoSession: () =>
+		request<{ ok: boolean }>('/api/v1/atproto/session', { method: 'DELETE' }),
+	startATProtoOAuth: (identifier: string) =>
+		request<{ authorize_url: string }>('/api/v1/atproto/oauth/start', {
+			method: 'POST',
+			body: JSON.stringify({ identifier })
 		}),
 	atprotoSessionStatus: () => request<ATProtoSessionStatus>('/api/v1/atproto/session'),
 

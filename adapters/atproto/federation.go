@@ -3,6 +3,7 @@ package atproto
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,6 +24,14 @@ type pdsSession struct {
 	PDS        string
 	AccessJWT  string
 	RefreshJWT string
+
+	AuthMethod    string // "password" or "oauth"
+	OAuth         bool
+	DPoPKey       *ecdsa.PrivateKey
+	TokenExpiry   time.Time
+	TokenEndpoint string
+	OAuthClientID string
+	DPoPNonce     string
 }
 
 type didDocument struct {
@@ -324,7 +333,7 @@ func (a *Adapter) createSession(ctx context.Context, accountID, identifier, appP
 	}
 	sess := &pdsSession{
 		AccountID: accountID, DID: out.DID, Handle: out.Handle, PDS: pdsURL,
-		AccessJWT: out.AccessJWT, RefreshJWT: out.RefreshJWT,
+		AccessJWT: out.AccessJWT, RefreshJWT: out.RefreshJWT, AuthMethod: "password",
 	}
 	a.mu.Lock()
 	a.sessions[accountID] = sess
@@ -337,6 +346,34 @@ func (a *Adapter) DeleteSession(accountID string) {
 	a.mu.Lock()
 	delete(a.sessions, accountID)
 	a.mu.Unlock()
+	a.oauthMu.Lock()
+	for state, flow := range a.oauthFlows {
+		if flow != nil && flow.AccountID == accountID {
+			delete(a.oauthFlows, state)
+		}
+	}
+	a.oauthMu.Unlock()
+}
+
+// SessionAuthMethod reports how an account's PDS session was created
+// ("oauth" or "password"). It returns an empty string when no session exists.
+func (a *Adapter) SessionAuthMethod(accountID string) string {
+	if accountID == "" {
+		return ""
+	}
+	a.mu.RLock()
+	sess := a.sessions[accountID]
+	a.mu.RUnlock()
+	if sess == nil {
+		return ""
+	}
+	if sess.OAuth {
+		return "oauth"
+	}
+	if sess.AuthMethod != "" {
+		return sess.AuthMethod
+	}
+	return "password"
 }
 
 // SessionInfo reports the in-memory PDS session for a local account, if any.
@@ -369,8 +406,12 @@ func (a *Adapter) sessionFor(accountID string) (*pdsSession, error) {
 
 func (a *Adapter) refreshSession(ctx context.Context, sess *pdsSession) error {
 	a.mu.RLock()
+	isOAuth := sess.OAuth
 	pds, refresh := sess.PDS, sess.RefreshJWT
 	a.mu.RUnlock()
+	if isOAuth {
+		return a.refreshOAuthSession(ctx, sess)
+	}
 	if refresh == "" {
 		return fmt.Errorf("%w: no refresh token", adapter.ErrUnauthorized)
 	}
@@ -410,8 +451,12 @@ func (a *Adapter) refreshSession(ctx context.Context, sess *pdsSession) error {
 
 func (a *Adapter) pdsRequest(ctx context.Context, sess *pdsSession, method, path string, body any) ([]byte, error) {
 	a.mu.RLock()
+	isOAuth := sess.OAuth
 	pds, access := sess.PDS, sess.AccessJWT
 	a.mu.RUnlock()
+	if isOAuth {
+		return a.pdsRequestOAuth(ctx, sess, method, path, body)
+	}
 	status, data, err := a.doJSON(ctx, method, pds+path, body, access)
 	if err != nil {
 		return nil, err

@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.49 — Chat service rail toggles (current)
+## v0.8.50 — Bluesky / AT Protocol OAuth login (current)
+
+- [x] AT Protocol OAuth public client: client metadata endpoint (`GET /api/v1/atproto/oauth/client-metadata.json`), PAR + PKCE S256 + DPoP ES256 with nonce retry, authorization URL (`POST /api/v1/atproto/oauth/start`), callback with code exchange / issuer / sub / scope verification (`GET /api/v1/atproto/oauth/callback`)
+- [x] DPoP-bound PDS sessions: `Authorization: DPoP`, nonce retry, rotating refresh token on 401; `auth_method` / `oauth_available` in session status; `DELETE /api/v1/atproto/session` logout
+- [x] One-step app-password login that auto-links a verified AT Protocol identity; OAuth callback auto-links too; mismatched existing identity rejected (409)
+- [x] Settings → 連携・Identity → AT Protocol redesigned: handle/DID + 「Bluesky でログイン」, app-password fallback details, connected card with DID/PDS/auth method and ログアウト; callback entry `/?atproto=connected|error`
+- [x] Fake OAuth/PDS tests verifying DPoP signatures, PAR, PKCE, token exchange/refresh and PDS writes; API tests for metadata/start/callback/auto-link/logout/loopback OAuth unavailable; spec `interoperability/atproto.md` v0.6, settings/rest-api/README/roadmap, release notes `0.8.50.json`
+
+## v0.8.49 — Chat service rail toggles
 
 - [x] Settings → 表示設定 → ナビゲーション に「チャットサービス」タブ: KNOTIA DM / Linoa / Fluxer / Zulip の表示スイッチ、最後の1つはオフ不可、現在のサービスをオフにした場合は残りのサービスへ自動切替
 - [x] `knotia-nav-config-v1` に `chatServices` を保存（既存設定は全サービス表示、初期設定に戻すで全サービスへ復元）

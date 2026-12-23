@@ -6337,3 +6337,52 @@ body {
 .chat-service-count {
 	margin: 10px 0 0;
 }
+
+/* ---------- v0.8.50: AT Protocol OAuth login UI ---------- */
+
+.atproto-status-card {
+	margin: 12px 0;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--bg-elev);
+}
+
+.atproto-status-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.atproto-status-main {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	flex: 1;
+}
+
+.atproto-status-main strong {
+	font-size: 13.5px;
+	overflow-wrap: anywhere;
+}
+
+.atproto-status-main .small {
+	overflow-wrap: anywhere;
+}
+
+.atproto-login-box {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin: 10px 0 12px;
+}
+
+.atproto-login-box .field {
+	margin: 0;
+}
+
+.atproto-login-box .integration-help .token-form {
+	margin-top: 8px;
+}

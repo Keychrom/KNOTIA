@@ -76,15 +76,6 @@ func TestATProtoSessionEndpoint(t *testing.T) {
 		t.Errorf("wrong password: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Session creation requires a matching verified linked identity.
-	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/atproto/session", body, aliceToken)
-	if rec.Code != http.StatusForbidden || errorCode(t, out) != "forbidden" {
-		t.Errorf("unlinked identity: status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	if fake.deleted != aliceID {
-		t.Errorf("session was not discarded on identity mismatch")
-	}
-
 	// Session status requires auth and reports disconnected before login.
 	rec, _ = doJSON(t, h, http.MethodGet, "/api/v1/atproto/session", nil)
 	if rec.Code != http.StatusUnauthorized {
@@ -95,13 +86,8 @@ func TestATProtoSessionEndpoint(t *testing.T) {
 		t.Errorf("status before session = %d %v", rec.Code, out)
 	}
 
-	// With a verified linked identity the session is accepted.
-	if err := st.AddIdentity(&model.LinkedIdentity{
-		ID: model.NewID("identity"), AccountID: aliceID, Protocol: model.ProtocolATProto,
-		Identifier: "alice.example", Verified: true, CreatedAt: now,
-	}); err != nil {
-		t.Fatalf("AddIdentity: %v", err)
-	}
+	// A successful PDS login auto-links a verified AT Protocol identity in one
+	// step, without a separate identity-link request.
 	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/atproto/session", body, aliceToken)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("session create: status=%d body=%s", rec.Code, rec.Body.String())
@@ -112,6 +98,14 @@ func TestATProtoSessionEndpoint(t *testing.T) {
 	if _, leaked := out["accessJwt"]; leaked {
 		t.Errorf("session response must not include tokens")
 	}
+	identities := st.ListIdentities(aliceID)
+	if len(identities) != 1 || identities[0].Protocol != model.ProtocolATProto || identities[0].Identifier != "alice.example" || !identities[0].Verified || identities[0].Proof.Method != "atproto-password" {
+		t.Errorf("auto-linked identities = %+v", identities)
+	}
+	if fake.deleted != "" {
+		t.Errorf("session should stay active after successful login")
+	}
+
 	// Status now reports the in-memory session without tokens.
 	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/atproto/session", nil, aliceToken)
 	if rec.Code != http.StatusOK || out["connected"] != true || out["did"] != "did:plc:alice" || out["handle"] != "alice.example" || out["pds"] != "https://pds.example" {
@@ -119,5 +113,21 @@ func TestATProtoSessionEndpoint(t *testing.T) {
 	}
 	if _, leaked := out["accessJwt"]; leaked {
 		t.Errorf("session status must not include tokens")
+	}
+	if out["oauth_available"] != false {
+		t.Errorf("oauth_available without OAuth manager = %v, want false", out["oauth_available"])
+	}
+
+	// DELETE logs out and clears the in-memory session.
+	rec, out = doJSON(t, h, http.MethodDelete, "/api/v1/atproto/session", nil, aliceToken)
+	if rec.Code != http.StatusOK || out["ok"] != true {
+		t.Errorf("session delete = %d %v", rec.Code, out)
+	}
+	if fake.deleted != aliceID {
+		t.Errorf("DeleteSession account = %q, want %q", fake.deleted, aliceID)
+	}
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/atproto/session", nil, aliceToken)
+	if rec.Code != http.StatusOK || out["connected"] != false {
+		t.Errorf("status after logout = %d %v", rec.Code, out)
 	}
 }

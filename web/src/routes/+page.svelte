@@ -212,10 +212,12 @@
 		label: string;
 		icon: string;
 	}
+	type SidebarDisplayMode = 'both' | 'icon' | 'text';
 	interface NavConfig {
 		sidebar: NavItemId[];
 		mobile: NavItemId[];
 		mobileHideDuplicates: boolean;
+		sidebarDisplay: SidebarDisplayMode;
 	}
 	const NAV_ITEMS: NavItemDef[] = [
 		{ id: 'home', label: 'ホーム', icon: 'home' },
@@ -251,7 +253,8 @@
 			'profile'
 		],
 		mobile: ['home', 'notifications', 'messages', 'search'],
-		mobileHideDuplicates: false
+		mobileHideDuplicates: false,
+		sidebarDisplay: 'both'
 	};
 	const NAV_CONFIG_STORAGE_KEY = 'knotia-nav-config-v1';
 	const MOBILE_NAV_LIMIT = 4;
@@ -643,7 +646,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.46');
+	let currentVersion = $state('0.8.47');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1430,7 +1433,8 @@
 		return {
 			sidebar: [...DEFAULT_NAV_CONFIG.sidebar],
 			mobile: [...DEFAULT_NAV_CONFIG.mobile],
-			mobileHideDuplicates: DEFAULT_NAV_CONFIG.mobileHideDuplicates
+			mobileHideDuplicates: DEFAULT_NAV_CONFIG.mobileHideDuplicates,
+			sidebarDisplay: DEFAULT_NAV_CONFIG.sidebarDisplay
 		};
 	}
 
@@ -1454,10 +1458,14 @@
 			if (!rawValue) return;
 			const parsed = JSON.parse(rawValue) as Partial<NavConfig> | null;
 			if (!parsed || typeof parsed !== 'object') return;
+			const displayRaw = parsed.sidebarDisplay;
+			const sidebarDisplay: SidebarDisplayMode =
+				displayRaw === 'icon' || displayRaw === 'text' ? displayRaw : 'both';
 			navConfig = {
 				sidebar: sanitizeNavList(parsed.sidebar, DEFAULT_NAV_CONFIG.sidebar),
 				mobile: sanitizeNavList(parsed.mobile, DEFAULT_NAV_CONFIG.mobile).slice(0, MOBILE_NAV_LIMIT),
-				mobileHideDuplicates: parsed.mobileHideDuplicates === true
+				mobileHideDuplicates: parsed.mobileHideDuplicates === true,
+				sidebarDisplay
 			};
 		} catch {
 			// ignore malformed navigation preferences
@@ -1532,6 +1540,13 @@
 	function setMobileHideDuplicates(enabled: boolean) {
 		navConfig = { ...navConfig, mobileHideDuplicates: enabled };
 		saveNavConfig();
+	}
+
+	function setSidebarDisplayMode(mode: SidebarDisplayMode) {
+		if (navConfig.sidebarDisplay === mode) return;
+		navConfig = { ...navConfig, sidebarDisplay: mode };
+		saveNavConfig();
+		navSettingsNotice = '';
 	}
 
 	function resetNavConfig() {
@@ -7864,6 +7879,15 @@
 		<div class="avatar {cls} {proto ? 'proto-' + proto : ''}">{initial(user.display_name)}</div>
 	{/if}
 {/snippet}
+{#snippet navIcon(item: NavItemDef, size = 20)}
+	{#if item.id === 'concrnt'}
+		<img class="nav-service-logo concrnt" src="/concrnt-logo.svg" alt="" width={size} height={size} loading="lazy" />
+	{:else if item.id === 'matrix'}
+		<img class="nav-service-logo matrix" src="/matrix-logo.svg" alt="" width={size} height={size} loading="lazy" />
+	{:else}
+		<Icon name={item.icon} size={size} />
+	{/if}
+{/snippet}
 {#snippet feedbackPanel()}
 	<div class="feedback-panel">
 				<div class="settings-card">
@@ -8456,8 +8480,8 @@
 		</button>
 	</div>
 {:else}
-	<div class="shell {view === 'messages' ? 'shell-chat' : ''}">
-		<aside class="nav">
+	<div class="shell {view === 'messages' ? 'shell-chat' : ''} {navConfig.sidebarDisplay === 'icon' ? 'shell-nav-icon' : navConfig.sidebarDisplay === 'text' ? 'shell-nav-text' : ''}">
+		<aside class="nav {navConfig.sidebarDisplay === 'icon' ? 'nav-display-icon' : navConfig.sidebarDisplay === 'text' ? 'nav-display-text' : ''}">
 			<div class="nav-brand">
 				<div class="logo"><img src="/logo.png" alt="" /></div>
 				<span>KNOTIA</span>
@@ -8468,18 +8492,18 @@
 						class="nav-item {navItemActive(item.id) ? 'active' : ''}"
 						onclick={() => openNavItem(item.id)}
 						title={item.label}>
-						<Icon name={item.icon} /><span>{item.label}</span>
+						{@render navIcon(item)}<span>{item.label}</span>
 						{#if navItemBadge(item.id) > 0}<span class="nav-badge">{navItemBadge(item.id)}</span>{/if}
 					</button>
 				{/each}
 				{#if sidebarNavItems.length === 0}
 					<p class="nav-empty-hint">設定 → 表示設定 → ナビゲーションから項目を追加できます。</p>
 				{/if}
-				<button class="nav-item {settingsOpen ? 'active' : ''}" onclick={() => openSettings()}>
+				<button class="nav-item {settingsOpen ? 'active' : ''}" onclick={() => openSettings()} title="設定" aria-label="設定">
 					<Icon name="settings" /><span>設定</span>
 				</button>
 				{#if me.role === 'admin'}
-					<button class="nav-item {adminOpen ? 'active' : ''}" onclick={() => openAdmin()}>
+					<button class="nav-item {adminOpen ? 'active' : ''}" onclick={() => openAdmin()} title="管理" aria-label="管理">
 						<Icon name="shield" /><span>管理</span>
 					</button>
 				{/if}
@@ -8490,7 +8514,7 @@
 						class="nav-item {navItemActive(item.id) ? 'active' : ''}"
 						onclick={() => openNavItem(item.id)}
 						title={item.label}>
-						<Icon name={item.icon} /><span>{item.label}</span>
+						{@render navIcon(item)}<span>{item.label}</span>
 						{#if navItemBadge(item.id) > 0}<span class="nav-badge">{navItemBadge(item.id)}</span>{/if}
 					</button>
 				{/each}
@@ -8499,7 +8523,7 @@
 				</button>
 			</nav>
 			<div class="nav-spacer"></div>
-			<button class="compose-btn" onclick={focusComposer}>
+			<button class="compose-btn" onclick={focusComposer} title="投稿" aria-label="投稿">
 				<Icon name="pen" size={18} /><span>投稿</span>
 			</button>
 			{#if installPrompt}
@@ -10780,7 +10804,7 @@
 					<div class="mobile-drawer-label">メニュー</div>
 					{#each mobileDrawerNavItems as item (item.id)}
 						<button class="mobile-drawer-item" onclick={() => openNavItem(item.id)}>
-							<Icon name={item.icon} size={18} /><span>{item.label}</span>
+							{@render navIcon(item, 18)}<span>{item.label}</span>
 							{#if navItemBadge(item.id) > 0}<span class="nav-badge">{navItemBadge(item.id)}</span>{/if}
 						</button>
 					{/each}
@@ -11696,6 +11720,44 @@
 										モバイルナビゲーション
 									</button>
 								</div>
+								{#if navSettingsTab === 'sidebar'}
+									<div class="nav-display-setting">
+										<span class="nav-display-setting-label">サイドバーの表示形式</span>
+										<div class="nav-display-options" role="radiogroup" aria-label="サイドバーの表示形式">
+											<button
+												class="nav-display-option {navConfig.sidebarDisplay === 'both' ? 'active' : ''}"
+												type="button"
+												role="radio"
+												aria-checked={navConfig.sidebarDisplay === 'both'}
+												onclick={() => setSidebarDisplayMode('both')}>
+												文字付
+												</button>
+											<button
+												class="nav-display-option {navConfig.sidebarDisplay === 'icon' ? 'active' : ''}"
+												type="button"
+												role="radio"
+												aria-checked={navConfig.sidebarDisplay === 'icon'}
+												onclick={() => setSidebarDisplayMode('icon')}>
+												アイコンのみ
+												</button>
+											<button
+												class="nav-display-option {navConfig.sidebarDisplay === 'text' ? 'active' : ''}"
+												type="button"
+												role="radio"
+												aria-checked={navConfig.sidebarDisplay === 'text'}
+												onclick={() => setSidebarDisplayMode('text')}>
+												文字のみ
+											</button>
+										</div>
+										<p class="muted small">
+											{navConfig.sidebarDisplay === 'icon'
+												? 'アイコンのみ: サイドバーを幅の狭いアイコン列にして表示します（ホバーで項目名を表示）。'
+												: navConfig.sidebarDisplay === 'text'
+													? '文字のみ: アイコンを隠して項目名だけを表示します。'
+													: '文字付: アイコンと項目名の両方を表示します。'}
+										</p>
+									</div>
+								{/if}
 								<p class="muted small nav-settings-hint">
 									{navSettingsTab === 'sidebar'
 										? 'サイドバーに表示する項目です。ドラッグハンドルまたは矢印ボタンで並び替えできます。'
@@ -11712,7 +11774,7 @@
 											ondragend={onNavDragEnd}
 											role="listitem">
 											<span class="nav-drag-handle" aria-hidden="true"><Icon name="grip" size={16} /></span>
-											<span class="nav-settings-icon"><Icon name={item.icon} size={16} /></span>
+											<span class="nav-settings-icon">{@render navIcon(item, 16)}</span>
 											<span class="nav-settings-label">{item.label}</span>
 											{#if navItemBadge(item.id) > 0}
 												<span class="nav-settings-badge">{navItemBadge(item.id)}</span>
@@ -11773,7 +11835,7 @@
 												class="nav-add-item"
 												type="button"
 												onclick={() => addNavItem(navSettingsTab, item.id)}>
-												<Icon name={item.icon} size={15} />
+												{@render navIcon(item, 15)}
 												<span>{item.label}</span>
 												<Icon name="plus" size={13} />
 											</button>

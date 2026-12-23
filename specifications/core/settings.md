@@ -50,6 +50,7 @@ optional `warning`, effective `value`, `default`, and `source`
 | メディア | `media_storage`, `media_dir`, `s3_endpoint`, `s3_bucket`, `s3_access_key`, `s3_secret_key`, `s3_region`, `s3_prefix` | yes |
 | 連合・フィード | `nostr_relays`, `atproto_jetstream`, `concrnt_servers`, `matrix_homeserver`, `matrix_access_token`, `feeds_allow_private`, `adapter_plugins`, `demo` | except `adapter_plugins`, `demo` |
 | 認証・投稿 | `registration_policy`, `rpid`, `rp_origins`, `edit_window` | yes |
+| 外部サービス連携 | `linoa_client_id`, `linoa_default_server`, `linoa_redirect_uri` | yes |
 
 Startup-only values take effect on the next process start (the Web UI marks
 them 要再起動). Runtime values take effect immediately:
@@ -78,7 +79,7 @@ the same sub-items are available as chips above the content (useful on mobile
 where the nested sidebar list is hidden):
 
 - 表示設定 → テーマ・外観 / ナビゲーション
-- 連携・Identity → リンク済み Identity / Nostr / AT Protocol / Concrnt / Matrix
+- 連携・Identity → リンク済み Identity / Nostr / AT Protocol / Concrnt / Matrix / チャット連携
 - 認証・API → パスキー（WebAuthn） / API トークン
 - ミュート・ブロック → キーワードミュート / アカウントミュート / ブロック
 - プロトコル・配信 → タイムライン表示 / 対応プロトコル / 最近の配信
@@ -95,3 +96,16 @@ approval requests, and invite codes. The same policy is exposed as the
 Only the selected sub-page's card is rendered; deep links from other screens
 (for example Concrnt key setup or Matrix settings) open the matching sub-item
 directly.
+
+Settings → 連携・Identity → チャット連携 (v0.8.46) connects external chat
+services. Linoa shows the server URL, OAuth client ID, the redirect URI to
+register in Linoa, the connected account, reconnect and disconnect controls;
+Fluxer and Zulip are listed as 準備中 with their planned capabilities.
+`linoa_client_id` / `linoa_default_server` are pre-filled from admin settings;
+`linoa_redirect_uri` defaults to `<instance_url>/api/v1/integrations/linoa/callback`.
+
+Settings → 表示設定 → ナビゲーション → サイドバー (v0.8.47) offers a
+サイドバーの表示形式 selector: 文字付 (icon + label), アイコンのみ (icon-only,
+narrow sidebar with tooltips) and 文字のみ (labels without icons). The choice is
+saved in localStorage `knotia-nav-config-v1` as `sidebarDisplay`
+(`both | icon | text`) and applies to the desktop sidebar only.

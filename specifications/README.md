@@ -17,6 +17,7 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [core/account-migration.md](core/account-migration.md) — account Move, follower handover and remote Move across KNOTIA/ActivityPub
 - [core/safety.md](core/safety.md) — bookmarks, account/keyword mutes and bidirectional blocks
 - [core/direct-messages.md](core/direct-messages.md) — local 1:1 and group direct messages, read state, attachments and notifications
+- [core/integrations.md](core/integrations.md) — chat workspace, external chat providers (Linoa OAuth PKCE; Fluxer/Zulip reserved), community/channel management and persistence
 - [core/drafts.md](core/drafts.md) — drafts, scheduled posts, publishing and the background scheduler
 - [core/lists.md](core/lists.md) — private user lists, members and list timelines
 - [core/saved-searches.md](core/saved-searches.md) — reusable saved search queries

@@ -214,3 +214,21 @@ For viewports `<= 760px`:
   status=…` on entry, opens Settings → チャット連携 and shows the result.
 - Mobile: the rail stays visible; list and main panels share the second grid
   column and swap based on whether a conversation/community is open.
+
+## 10. Sidebar display modes & official service logos (v0.8.47)
+
+- Settings → 表示設定 → ナビゲーション → サイドバー includes a
+  「サイドバーの表示形式」 radiogroup with 文字付 / アイコンのみ / 文字のみ.
+  It is persisted in `knotia-nav-config-v1` (`sidebarDisplay: both|icon|text`),
+  defaults to `both`, and is restored by 「初期設定に戻す」.
+- アイコンのみ narrows the desktop sidebar (76px column, 68px at ≤1100px),
+  centers icon-only nav buttons, hides labels/brand/account text, turns 投稿
+  into a circular icon button, and keeps badges + tooltips. 文字のみ hides
+  nav icons and compose icon while keeping labels. Mobile bottom navigation
+  and the drawer keep their normal rendering.
+- Concrnt uses the official Square SVG logo from
+  `https://square.concrnt.net/misc/assets/` bundled at
+  `/concrnt-logo.svg`. Matrix uses the official favicon mark from
+  `https://matrix.org/assets/favicon.svg` bundled at `/matrix-logo.svg` with
+  `currentColor` so it follows theme/accent colors. Both are rendered in the
+  desktop sidebar, mobile bottom bar, drawer and navigation settings lists.

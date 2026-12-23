@@ -105,6 +105,14 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
 - **Protocol integrations:** bridges status, Nostr client-signed event and
   bridge posting, AT Protocol per-user PDS session status/create, Concrnt
   communities/commit, Matrix public room/message reads.
+- **External chat integrations (v0.8.46):** `GET /api/v1/integrations` lists
+  providers (Linoa available; Fluxer/Zulip planned) and token-free
+  connections. `POST /api/v1/integrations/{provider}/connect` starts OAuth
+  PKCE, `GET /api/v1/integrations/{provider}/callback` completes it,
+  `DELETE /api/v1/integrations/{provider}/connection` disconnects. Linoa
+  resources are proxied under `/api/v1/integrations/linoa/` (`me`,
+  `discover`, `communities`, `communities/{id}`, `join`, `leave`, `members`,
+  `invites`, `channels`, `channels/{id}/messages`, `messages/{id}`).
 - **Admin:** overview, users, instance settings, relays, external adapter
   plugins (`GET/PUT /api/v1/admin/plugins`, sandbox status included, and
   `POST /api/v1/admin/plugins/{protocol}/reset`), deliveries, audit. Admin

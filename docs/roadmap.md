@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.46 — Chat workspace (3-pane) & Linoa integration with extensible providers (current)
+## v0.8.47 — Sidebar display modes & official Concrnt/Matrix logos (current)
+
+- [x] Settings → 表示設定 → ナビゲーション → サイドバー: 文字付 / アイコンのみ / 文字のみ display modes stored in `knotia-nav-config-v1` (`sidebarDisplay`), with icon-only narrow sidebar and text-only iconless items; mobile bar/drawer unchanged
+- [x] Concrnt official Square SVG logo (`web/static/concrnt-logo.svg`, from https://square.concrnt.net/misc/assets/) used in desktop sidebar, mobile bar, drawer and navigation settings
+- [x] Matrix official favicon mark (`web/static/matrix-logo.svg`, from https://matrix.org/assets/favicon.svg) with `currentColor` used in the same nav locations
+- [x] Specs (`core/settings.md`, `core/web-pwa.md`), READMEs, release notes `server/release/releases/0.8.47.json`; Svelte check/build + Go tests
+
+## v0.8.46 — Chat workspace (3-pane) & Linoa integration with extensible providers
 
 - [x] Messages view redesigned as a three-pane workspace: service rail (KNOTIA DM / Linoa / Fluxer / Zulip), searchable conversation or community/channel list, chat/main panel, and 「新しいチャット（プレビュー）」 empty state
 - [x] Extensible provider registry (`server/integration`): Linoa implemented; Fluxer and Zulip registered as planned providers with descriptors and planned capabilities

@@ -339,6 +339,21 @@ func (a *Adapter) DeleteSession(accountID string) {
 	a.mu.Unlock()
 }
 
+// SessionInfo reports the in-memory PDS session for a local account, if any.
+// It never returns tokens.
+func (a *Adapter) SessionInfo(accountID string) (did, handle, pds string, ok bool) {
+	if accountID == "" {
+		return "", "", "", false
+	}
+	a.mu.RLock()
+	sess := a.sessions[accountID]
+	a.mu.RUnlock()
+	if sess == nil {
+		return "", "", "", false
+	}
+	return sess.DID, sess.Handle, sess.PDS, true
+}
+
 func (a *Adapter) sessionFor(accountID string) (*pdsSession, error) {
 	if accountID == "" {
 		return nil, fmt.Errorf("%w: AT Protocol writes need a local account context", adapter.ErrUnauthorized)

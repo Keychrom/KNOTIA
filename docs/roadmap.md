@@ -408,7 +408,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: store media/DM transfer & merge, migration service local transfer, remote AP alsoKnownAs validation success/failure; full checks
 - [x] Spec (`core/account-migration.md` v0.2), READMEs and release notes `server/release/releases/0.8.25.json`
 
-## v0.8.26 — Account archive v2: media files & local DM export/import (current)
+## v0.8.26 — Account archive v2: media files & local DM export/import
 
 - [x] Archive version 2 (v1 still importable): exports account media metadata + base64 file data and all local DM conversations/messages/attachments; secrets stay excluded
 - [x] Media import restores files into configured storage under deterministic per-account IDs (idempotent re-import), validates type/25 MiB limits, probes image dimensions, and remaps `/media/{id}` attachments in posts and DMs
@@ -416,6 +416,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Import summary/UI/SSE updates include media/DM counts; archive body limit raised to 96 MiB; UI explains plaintext DM/media archive contents and v1 compatibility
 - [x] Tests: archive v2 export/import with media data, media serving after import, post/DM attachment remap, DM idempotent re-import, existing v1-compatible export test updated to v2
 - [x] Spec (`core/account-export.md` v0.2), READMEs and release notes `server/release/releases/0.8.26.json`
+
+## v0.8.27 — AT Protocol per-user configuration (remove server-side bridge) (current)
+
+- [x] Removed instance-level AT Protocol bridge: `atproto_bridge_identifier` / `atproto_bridge_app_password` / `atproto_bridge_pds` admin settings, env vars, router fallback, `/api/v1/bridges` atproto status, startup bridge login and bridge adapter code
+- [x] AT Protocol posting is now strictly per-user: verified linked Identity + per-account in-memory PDS session created via Settings → 連携・Identity; composer destination enabled only when both are active
+- [x] Added `GET /api/v1/atproto/session` (auth) returning `{connected, did?, handle?, pds?}` without tokens; Settings card shows PDS session status and explains server-memory lifecycle
+- [x] Kept AT Protocol limits (public text-only, 300 graphemes / 3000 bytes; attachments/polls/quotes rejected) and arbitrary PDS support via DID discovery
+- [x] Tests: personal publish grapheme/byte limits and attachment rejection, session info, GET session status; removed bridge tests; full checks
+- [x] Specs/docs/env/READMEs and release notes `server/release/releases/0.8.27.json`
 
 ## Later
 

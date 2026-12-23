@@ -41,6 +41,7 @@
 		type Attachment,
 		type AuditEntry,
 		type Author,
+		type ATProtoSessionStatus,
 		type BlockInfo,
 		type BridgeStatus,
 		type CapabilitySet,
@@ -368,6 +369,7 @@
 	let matrixNotice = $state('');
 	let matrixBusy = $state(false);
 	let bridgeInfo = $state<BridgeStatus | null>(null);
+	let atprotoSession = $state<ATProtoSessionStatus | null>(null);
 	let composerDestinations = $state<string[]>(['knotia', 'activitypub']);
 	let composerSelectAllDestinations = $state(true);
 	let destinationsLoaded = false;
@@ -575,15 +577,14 @@
 					break;
 				}
 				case 'atproto': {
-					const personal = !!linkedAtproto;
-					const bridge = !!bridgeInfo?.atproto?.configured;
-					enabled = personal || bridge;
-					const bridgeLabel = `${bridgeInfo?.atproto?.handle || bridgeInfo?.atproto?.identifier || 'AT Protocol'}${bridgeInfo?.atproto?.pds ? ` @ ${bridgeInfo.atproto.pds}` : ''}`;
-					hint = personal
-						? 'あなたの AT Protocol アカウント（PDS セッション）で投稿します（テキストのみ・300 graphemes 上限）'
-						: bridge
-							? `インスタンスの AT Protocol ブリッジ（${bridgeLabel}）で投稿します（設定不要・テキストのみ・300 graphemes 上限）`
-							: 'AT Protocol ブリッジが未設定です（管理者がインスタンス設定で設定できます）';
+					const linked = !!linkedAtproto;
+					const connected = !!atprotoSession?.connected;
+					enabled = linked && connected;
+					hint = !linked
+						? '設定 → 連携・Identity で AT Protocol Identity をリンクし、PDS セッションを作成してください（ユーザーごとの設定）'
+						: !connected
+							? 'PDS セッションが未作成です。設定 → 連携・Identity でパスワードから作成してください（サーバー再起動で消えます）'
+							: `あなたの AT Protocol アカウント（${atprotoSession?.handle || atprotoSession?.did || ''}${atprotoSession?.pds ? ` @ ${atprotoSession.pds}` : ''}）で投稿します（テキストのみ・300 graphemes 上限）`;
 					break;
 				}
 				case 'concrnt':
@@ -691,6 +692,7 @@
 		loadMatrixIdentity();
 		loadComposerDestinationPrefs();
 		void loadBridgeInfo();
+		void loadAtprotoSessionStatus();
 		void initNostrKey();
 		void init();
 	});
@@ -996,6 +998,7 @@
 			atprotoPassword = '';
 			atprotoStatus = `PDS セッションを作成しました: ${res.handle} (${res.pds})`;
 			notice = 'AT Protocol の PDS セッションを作成しました（トークンはサーバーメモリ内のみ）';
+			await loadAtprotoSessionStatus();
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -2373,6 +2376,14 @@
 		}
 	}
 
+	async function loadAtprotoSessionStatus() {
+		try {
+			atprotoSession = await api.atprotoSessionStatus();
+		} catch {
+			atprotoSession = null;
+		}
+	}
+
 	function loadMatrixIdentity() {
 		const session = loadMatrixSession();
 		matrixSession = session;
@@ -2914,6 +2925,7 @@
 		loadConcrntIdentity();
 		loadMatrixIdentity();
 		void loadBridgeInfo();
+		void loadAtprotoSessionStatus();
 		if (concrntReady) void loadConcrntCommunities();
 		try {
 			await Promise.all([loadTokens(), loadPasskeys(), loadSafety(), loadMediaLibrary()]);
@@ -4375,7 +4387,7 @@
 								addResult(
 									'AT Protocol',
 									'error',
-									'AT Protocol ブリッジが未設定です。管理者がインスタンス設定でブリッジアカウントを設定するか、設定 → 連携・Identity で個人の PDS セッションを作成してください。'
+									'AT Protocol はユーザーごとの設定です。設定 → 連携・Identity で AT Protocol Identity をリンクし、PDS セッションを作成してください。'
 								);
 							} else if (failures.length > 0) {
 								addResult(
@@ -7165,17 +7177,28 @@
 								<div class="settings-card">
 									<h2><Icon name="globe" size={16} /> AT Protocol（PDS / Bluesky・Blacksky など）</h2>
 									<p class="muted small">
-										ハンドルまたは DID を公開情報（DNS / DID ドキュメント）で双方向検証してリンクします。
+										AT Protocol はユーザーごとに設定します。サーバー管理者の共有アカウント（インスタンスブリッジ）は使用しません。
+										ハンドルまたは DID を公開情報（DNS / DID ドキュメント）で双方向検証してリンクし、そのアカウントの PDS でセッションを作成してください。
 										KNOTIA は AT Protocol の標準レコード（app.bsky.feed.post など）を、DID ドキュメントが指すお使いの PDS へ書き込みます。
 										Bluesky の bsky.social に限らず、Blacksky や自前 PDS など任意の AT Protocol PDS で利用できます。
 										PDS セッション作成にはその PDS のパスワード（Bluesky ではアプリパスワード）を入力してください。
-										トークンはサーバーメモリ内のみに保持され、再起動で消えます（パスワードは保存されません）。
+										トークンはユーザーごとにサーバーメモリ内のみで保持され、再起動で消えます（パスワードは保存されません）。
 									</p>
 									{#if linkedAtproto}
 										<p class="small">
 											リンク済み: <strong>{linkedAtproto.display_handle || linkedAtproto.identifier}</strong>
 										</p>
 									{/if}
+									<p class="small">
+										{#if atprotoSession?.connected}
+											<span class="vis-tag">PDS セッション接続中</span>
+											<strong>{atprotoSession.handle || atprotoSession.did}</strong>
+											{#if atprotoSession.pds}<span class="muted small">@ {atprotoSession.pds}</span>{/if}
+										{:else}
+											<span class="vis-tag">PDS セッション未作成</span>
+											<span class="muted small">AT Protocol へ投稿するには下のフォームでセッションを作成してください（サーバーメモリ内のみ・再起動で消えます）</span>
+										{/if}
+									</p>
 									<div class="token-form">
 										<input
 											bind:value={atprotoIdentifier}
@@ -7197,12 +7220,9 @@
 										投稿への返信・いいね・リポストも行えます。投稿は同じ AT Protocol ネットワーク上の各 AppView（Bluesky / Blacksky など）から参照できます。
 									</p>
 									<p class="muted small">
-										インスタンスの AT Protocol ブリッジ:
-										{#if bridgeInfo?.atproto?.configured}
-											<strong>{bridgeInfo.atproto.handle || bridgeInfo.atproto.identifier}</strong>{#if bridgeInfo.atproto.pds} <span class="muted small">@ {bridgeInfo.atproto.pds}</span>{/if}（個人設定なしで公開テキスト投稿が AT Protocol の PDS へ自動投稿されます。300 graphemes / 3000 bytes 制限を守り、超過分は省略して via KNOTIA 表記を付けます。Blacksky や自前 PDS のアカウントも指定できます）
-										{:else}
-											未設定（管理者が管理画面のインスタンス設定でブリッジアカウントを設定すると、ユーザー側の設定なしで投稿できるようになります。Bluesky に限らず Blacksky / 自前 PDS のアカウントを指定可能です）
-										{/if}
+										投稿先の「AT Protocol」は、あなたがリンクした Identity と PDS セッションが両方有効な場合のみ選択できます。
+										テキストのみ・300 graphemes / 3000 bytes 上限に従い、メディア・投票・引用は未対応です。
+										セッション作成後に投稿すると、あなた自身の AT Protocol アカウントとして公開されます。
 									</p>
 								</div>
 								<div class="settings-card">

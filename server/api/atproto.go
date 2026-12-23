@@ -11,6 +11,27 @@ import (
 	"github.com/knotia-project/knotia/server/model"
 )
 
+// ATProtoSessionInspector reports an account's in-memory PDS session state.
+type ATProtoSessionInspector interface {
+	SessionInfo(accountID string) (did, handle, pds string, ok bool)
+}
+
+// handleATProtoSessionStatus reports whether the current account has an
+// in-memory AT Protocol PDS session. Tokens are never returned.
+func (s *Server) handleATProtoSessionStatus(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	resp := map[string]any{"connected": false}
+	if inspector, ok := s.atprotoSessions.(ATProtoSessionInspector); ok {
+		if did, handle, pds, connected := inspector.SessionInfo(current.ID); connected {
+			resp = map[string]any{"connected": true, "did": did, "handle": handle, "pds": pds}
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
 // handleATProtoSession logs an account into its AT Protocol PDS with an app
 // password. Tokens stay in server memory (never returned or persisted) and
 // the session is only accepted when it matches a verified linked identity.

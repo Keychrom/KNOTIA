@@ -21,15 +21,6 @@ type NostrBridge interface {
 	PublishBridgeNote(ctx context.Context, content string, tags [][]string) (*nostradapter.PublishReport, error)
 }
 
-// ATProtoBridge exposes the instance-level AT Protocol bridge configuration
-// (an operator-provided PDS account) used when a user has not linked their own.
-type ATProtoBridge interface {
-	BridgeConfigured() bool
-	BridgeIdentifier() string
-	BridgeHandle() string
-	BridgePDS() string
-}
-
 // handleBridges reports non-secret status of the instance posting bridges.
 func (s *Server) handleBridges(w http.ResponseWriter, r *http.Request) {
 	nostr := map[string]any{"configured": false}
@@ -41,19 +32,7 @@ func (s *Server) handleBridges(w http.ResponseWriter, r *http.Request) {
 			nostr["npub"] = npub
 		}
 	}
-	atproto := map[string]any{"configured": false}
-	if s.atprotoBridge != nil {
-		configured := s.atprotoBridge.BridgeConfigured()
-		atproto["configured"] = configured
-		if configured {
-			atproto["identifier"] = s.atprotoBridge.BridgeIdentifier()
-			atproto["handle"] = s.atprotoBridge.BridgeHandle()
-			if pds := s.atprotoBridge.BridgePDS(); pds != "" {
-				atproto["pds"] = pds
-			}
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"nostr": nostr, "atproto": atproto})
+	writeJSON(w, http.StatusOK, map[string]any{"nostr": nostr})
 }
 
 // handleNostrBridgePost signs a kind 1 note with the instance Nostr bridge key

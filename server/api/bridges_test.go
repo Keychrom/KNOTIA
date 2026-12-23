@@ -34,17 +34,7 @@ func (f *fakeNostrBridge) PublishBridgeNote(ctx context.Context, content string,
 	return &nostradapter.PublishReport{EventID: "ev-bridge", AcceptedRelays: []string{"wss://relay.test"}, RejectedRelays: []string{}}, nil
 }
 
-type fakeATProtoBridge struct {
-	configured bool
-	identifier string
-}
-
-func (f *fakeATProtoBridge) BridgeConfigured() bool   { return f.configured }
-func (f *fakeATProtoBridge) BridgeIdentifier() string { return f.identifier }
-func (f *fakeATProtoBridge) BridgeHandle() string     { return f.identifier }
-func (f *fakeATProtoBridge) BridgePDS() string        { return "https://pds.blacksky.example" }
-
-func newBridgeTestServer(t *testing.T) (http.Handler, *fakeNostrBridge, *fakeATProtoBridge) {
+func newBridgeTestServer(t *testing.T) (http.Handler, *fakeNostrBridge) {
 	t.Helper()
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
@@ -57,14 +47,12 @@ func newBridgeTestServer(t *testing.T) (http.Handler, *fakeNostrBridge, *fakeATP
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := api.New(st, router, caps, resolver, "localhost", "*", logger, clock)
 	nostrBridge := &fakeNostrBridge{configured: true, pubkey: "abcdef", npub: "npub1bridge"}
-	atprotoBridge := &fakeATProtoBridge{configured: true, identifier: "bridge.bsky.social"}
 	srv.SetNostrBridge(nostrBridge)
-	srv.SetATProtoBridge(atprotoBridge)
-	return srv.Handler(), nostrBridge, atprotoBridge
+	return srv.Handler(), nostrBridge
 }
 
 func TestBridgeStatusAndNostrBridgePost(t *testing.T) {
-	h, nostrBridge, _ := newBridgeTestServer(t)
+	h, nostrBridge := newBridgeTestServer(t)
 	_, token, _ := registerAccount(t, h, "bridgeuser")
 
 	rec, out := doJSON(t, h, http.MethodGet, "/api/v1/bridges", nil)
@@ -72,12 +60,11 @@ func TestBridgeStatusAndNostrBridgePost(t *testing.T) {
 		t.Fatalf("bridges status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	nostr := out["nostr"].(map[string]any)
-	atproto := out["atproto"].(map[string]any)
 	if nostr["configured"] != true || nostr["npub"] != "npub1bridge" {
 		t.Errorf("nostr status = %v", nostr)
 	}
-	if atproto["configured"] != true || atproto["identifier"] != "bridge.bsky.social" || atproto["pds"] != "https://pds.blacksky.example" {
-		t.Errorf("atproto status = %v", atproto)
+	if _, hasATProto := out["atproto"]; hasATProto {
+		t.Errorf("instance AT Protocol bridge must not be exposed: %v", out)
 	}
 
 	rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/nostr/bridge/post", map[string]any{"content": "hello"}, "")
@@ -118,10 +105,10 @@ func TestBridgeStatusAndNostrBridgePost(t *testing.T) {
 }
 
 func TestNostrBridgeUnavailable(t *testing.T) {
-	h, _, _ := newBridgeTestServer(t)
+	h, _ := newBridgeTestServer(t)
 	_, token, _ := registerAccount(t, h, "bridgeuser2")
 	// Unconfigured bridge returns 503.
-	h2, nostrBridge, _ := newBridgeTestServer(t)
+	h2, nostrBridge := newBridgeTestServer(t)
 	nostrBridge.configured = false
 	_, token2, _ := registerAccount(t, h2, "bridgeuser3")
 	rec, _ := doJSON(t, h2, http.MethodPost, "/api/v1/nostr/bridge/post", map[string]any{"content": "hello"}, token2)

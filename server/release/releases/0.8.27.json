@@ -1,0 +1,38 @@
+{
+  "version": "0.8.27",
+  "released_at": "2026-12-26T06:00:00+09:00",
+  "title": "アップデート: AT Protocol をサーバー共有ブリッジからユーザーごとの設定へ",
+  "summary": "AT Protocol はインスタンス管理者の共有アカウント（サーバー側ブリッジ）を使わず、ユーザー一人ひとりが設定 → 連携・Identity で自分の AT Protocol Identity をリンクし、PDS セッションを作成して投稿する方式に変更しました。サーバー側の atproto_bridge_* 設定・環境変数・自動投稿フォールバック・ブリッジ状態 API を削除し、ユーザーごとの PDS セッション状態を確認できるようにしています。",
+  "sections": [
+    {
+      "title": "変更",
+      "items": [
+        "サーバー側 AT Protocol ブリッジを廃止: 管理設定 atproto_bridge_identifier / atproto_bridge_app_password / atproto_bridge_pds、環境変数 KNOTIA_ATPROTO_BRIDGE_IDENTIFIER / KNOTIA_ATPROTO_BRIDGE_APP_PASSWORD / KNOTIA_ATPROTO_BRIDGE_PDS、起動時のブリッジログイン、ルーターのブリッジ自動投稿フォールバック、GET /api/v1/bridges の atproto 情報を削除しました。",
+        "AT Protocol 投稿はユーザーごとの設定のみ: 設定 → 連携・Identity → AT Protocol で自分のハンドル/DID をリンクし、その PDS のパスワード（Bluesky ではアプリパスワード）で PDS セッションを作成します。投稿はそのユーザー自身の AT Protocol アカウントとして行われます。",
+        "PDS セッションはユーザーごとにサーバーメモリ内のみ保持（トークンは返却・永続化しません）。サーバー再起動で消えるため、再起動後は再作成が必要です。PDS は DID ドキュメントの #atproto_pds から解決するため、Bluesky・Blacksky・自前 PDS のいずれでも利用できます。",
+        "GET /api/v1/atproto/session（認証必須）を追加: 現在のアカウントの PDS セッション状態 {connected, did?, handle?, pds?} をトークンなしで返します。",
+        "Web UI: ホーム投稿欄の「AT Protocol」投稿先は、Identity がリンク済みかつ PDS セッションが接続中の場合のみ有効になります。未リンク・未接続時は設定への案内を表示します。設定カードには「PDS セッション接続中（handle @ pds）」または「未作成」を表示します。",
+        "AT Protocol の上限・制約は維持: 公開（public）テキストのみ、300 graphemes / 3000 UTF-8 bytes 上限（絵文字は grapheme 単位で計測し、byte 上限も別途検証）、メディア添付・投票・引用は拒否します。",
+        "仕様書・README・.env.example をユーザー設定方式に合わせて更新しました。"
+      ]
+    },
+    {
+      "title": "テスト",
+      "items": [
+        "アダプタ: 個人 AT Protocol 投稿の 300 graphemes / 3000 bytes 制限、絵文字 grapheme 計測、添付拒否、SessionInfo の動作。",
+        "API: GET /api/v1/atproto/session の認証・未接続時 connected=false・セッション作成後 connected=true / did / handle / pds（トークン非返却）。",
+        "/api/v1/bridges がインスタンス AT Protocol ブリッジを公開しないことを確認。",
+        "全 Go テスト / go vet / Svelte チェック / ビルドを実行。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "これまでサーバー側ブリッジで投稿していた場合、その共有アカウント設定は使われなくなります。各ユーザーが自身の AT Protocol アカウントで設定してください。",
+        "PDS セッションはサーバーメモリ内のみのため、サーバー再起動後は設定画面でセッションを再作成する必要があります。",
+        "Nostr のインスタンスブリッジ鍵（設定不要の自動投稿）は今回変更していません。",
+        "バージョンを 0.8.27 に更新しました。"
+      ]
+    }
+  ]
+}

@@ -605,7 +605,13 @@ export interface MatrixRoomMessagesResponse {
 
 export interface BridgeStatus {
 	nostr: { configured: boolean; pubkey?: string; npub?: string };
-	atproto: { configured: boolean; identifier?: string; handle?: string; pds?: string };
+}
+
+export interface ATProtoSessionStatus {
+	connected: boolean;
+	did?: string;
+	handle?: string;
+	pds?: string;
 }
 
 export interface NostrBridgePostResult {
@@ -810,6 +816,7 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ identifier, app_password: appPassword })
 		}),
+	atprotoSessionStatus: () => request<ATProtoSessionStatus>('/api/v1/atproto/session'),
 
 	// ---- Admin ----
 	adminOverview: () => request<AdminOverview>('/api/v1/admin/overview'),

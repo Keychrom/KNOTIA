@@ -117,7 +117,6 @@ type Server struct {
 	matrixService    *matrixsync.Service
 	concrntIngester  ConcrntIngester
 	nostrBridge      NostrBridge
-	atprotoBridge    ATProtoBridge
 }
 
 // SetCORSOrigin changes the allowed browser origin at runtime.
@@ -217,11 +216,6 @@ func (s *Server) SetNostrPublisher(p NostrPublisher) {
 // without a personal Nostr key.
 func (s *Server) SetNostrBridge(b NostrBridge) {
 	s.nostrBridge = b
-}
-
-// SetATProtoBridge exposes the instance AT Protocol bridge status.
-func (s *Server) SetATProtoBridge(b ATProtoBridge) {
-	s.atprotoBridge = b
 }
 
 // SetATProtoSessionManager enables PDS session creation via
@@ -366,6 +360,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/nostr/bridge/post", s.handleNostrBridgePost)
 	mux.HandleFunc("GET /api/v1/bridges", s.handleBridges)
 	mux.HandleFunc("POST /api/v1/atproto/session", s.handleATProtoSession)
+	mux.HandleFunc("GET /api/v1/atproto/session", s.handleATProtoSessionStatus)
 	mux.HandleFunc("GET /api/v1/concrnt/communities", s.handleConcrntCommunities)
 	mux.HandleFunc("POST /api/v1/concrnt/commit", s.handleConcrntCommit)
 	mux.HandleFunc("GET /api/v1/matrix/rooms", s.handleMatrixRooms)

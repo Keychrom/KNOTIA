@@ -180,10 +180,11 @@ new post is delivered:
 - The native post record is still stored for server-side targets. Client-side
   destinations (`nostr`, `concrnt`, `matrix`) can be used without creating a
   native post when they are the only selected targets.
-- Nostr and AT Protocol can be used without per-user credentials through
-  instance bridges (see `interoperability/nostr.md` and
-  `interoperability/atproto.md`). A verified linked personal identity/PDS
-  session takes precedence over the bridge.
+- Nostr can be used without per-user credentials through the instance bridge
+  (see `interoperability/nostr.md`). AT Protocol is configured per user
+  (verified linked Identity + PDS session; see `interoperability/atproto.md`)
+  and has no server-level shared bridge; personal Nostr keys still take
+  precedence over the Nostr bridge.
 - The Web composer exposes a multi-select destination control (「すべて」 or
   any combination of KNOTIA / ActivityPub / Nostr / AT Protocol / Concrnt /
   Matrix), persists the selection in browser `localStorage`, and reports a

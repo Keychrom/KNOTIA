@@ -79,43 +79,43 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
   the same `app.bsky.feed.post` write. Blacksky's custom AppView-hosted
   community posts (`community.blacksky.feed.*`) are a separate private
   lexicon stored at the AppView rather than a PDS, and are not implemented.
-- **Instance bridge (v0.8.22, PDS override v0.8.23):** operators can configure
-  one shared AT Protocol account with `atproto_bridge_identifier` +
-  `atproto_bridge_app_password` + optional `atproto_bridge_pds` (env
-  `KNOTIA_ATPROTO_BRIDGE_IDENTIFIER` / `KNOTIA_ATPROTO_BRIDGE_APP_PASSWORD` /
-  `KNOTIA_ATPROTO_BRIDGE_PDS`, runtime admin settings). The adapter lazily logs
-  it into its PDS (session stays in memory; the password comes from
-  settings/env only). When `atproto_bridge_pds` is empty the PDS comes from the
-  DID document `#atproto_pds` service; setting it allows non-standard or
-  self-hosted PDS deployments (for example a Blacksky PDS) to be targeted
-  explicitly. When a local user has no verified linked AT Protocol identity,
-  the activity router publishes their public text posts through this bridge
-  (explicit `targets: ["atproto"]` or legacy posts when configured). The
-  bridge text appends a `via KNOTIA` suffix with the author display name and
-  handle; if the result would exceed 300 graphemes or 3000 bytes, the content
-  is truncated at grapheme boundaries with `…` and the delivery note reports
-  the truncation. Media, polls and quotes are refused for the bridge with a
-  clear reason. Users with a linked identity and PDS session continue to post
-  as themselves.
-- **Bridge status:** `GET /api/v1/bridges` reports `atproto.configured`,
-  the bridge handle/identifier and the resolved `pds` URL without exposing
-  credentials.
+- **Per-user configuration only (v0.8.27):** AT Protocol posting is
+  configured by each user in **Settings → 連携・Identity → AT Protocol**:
+  link a verified handle/DID (`atproto-did` proof) and create a PDS session
+  with that account's password / app password. There is no server-level
+  shared AT Protocol bridge or `atproto_bridge_*` admin setting; each user
+  posts as their own AT Protocol account. PDS sessions live only in server
+  memory per account (tokens are never returned or persisted; a server
+  restart requires the user to create the session again). The session's PDS
+  endpoint comes from the DID document `#atproto_pds`, so Bluesky, Blacksky,
+  and self-hosted PDS accounts work through the same code path.
+- **Session status:** `GET /api/v1/atproto/session` (authenticated) returns
+  `{connected, did?, handle?, pds?}` for the current account's in-memory PDS
+  session without exposing tokens. `POST /api/v1/atproto/session` creates a
+  session only when the resulting DID/handle matches a verified linked
+  Identity of the same account. The home composer's AT Protocol destination
+  is enabled only when both the linked Identity and PDS session are active.
+- **Limits:** posts are public text-only through the standard
+  `app.bsky.feed.post` record (attachments, polls and quotes are rejected);
+  text is limited to 300 graphemes and 3000 UTF-8 bytes (grapheme clusters
+  such as family emoji count as one grapheme, and the byte limit is enforced
+  independently). Replies, likes, reposts and follows use existing AT
+  Protocol records through the user's own PDS session.
 - **Not yet:** full OAuth (DPoP/PKCE) flow, record replacement/editing,
-  media uploads, per-user image/video embeds through the bridge, and
-  Blacksky/AppView-specific custom lexicons (`community.blacksky.feed.*`).
+  media uploads, and Blacksky/AppView-specific custom lexicons
+  (`community.blacksky.feed.*`).
 
 ## 6. Limitations
 
 - No native emoji reactions; emoji reactions are refused (no like fallback is attempted for AT Protocol in target capabilities unless explicitly enabled — conversion rules are decided by the Capability Manager, not the adapter).
 - Non-public posts cannot be represented.
-- AT Protocol publishing requires an account on some PDS (Bluesky,
-  Blacksky, or self-hosted); there is no account-less global write. The
-  instance bridge requires one operator-provided PDS account and password.
-  Bridge posts are attributed to the bridge account with a `via KNOTIA` suffix
-  and are text-only. Overlong text is truncated to respect the 300-grapheme /
-  3000-byte limit.
+- AT Protocol publishing requires a user's own account on some PDS
+  (Bluesky, Blacksky, or self-hosted); there is no server-level shared bridge
+  and no account-less global write. Users must link their Identity and create
+  their own PDS session in Settings; sessions are kept in server memory only
+  and disappear on restart.
 - Whether a given AppView (Bluesky, Blacksky, etc.) displays a PDS record is
   up to that AppView's indexing and moderation rules; KNOTIA writes the
-  standard AT Protocol record to the PDS and cannot force a particular
+  standard AT Protocol record to the user's PDS and cannot force a particular
   AppView to surface it. Blacksky's AppView-only community posts are not
   standard PDS records and are not supported by KNOTIA.

@@ -77,36 +77,33 @@ func main() {
 		}
 	}
 	defaults := map[string]string{
-		"listen_addr":                 defaultAddr,
-		"domain":                      defaultDomain,
-		"instance_url":                defaultInstanceURL,
-		"cors_origin":                 defaultCors,
-		"web_dir":                     defaultWebDir,
-		"knp_key_file":                envOr("KNOTIA_KNP_KEY_FILE", filepath.Join("var", "knp-key.json")),
-		"state_file":                  envOr("KNOTIA_STATE_FILE", filepath.Join("var", "state.json")),
-		"database_url":                envOr("KNOTIA_DATABASE_URL", ""),
-		"media_storage":               defaultMediaStorage,
-		"media_dir":                   defaultMediaDir,
-		"s3_endpoint":                 defaultS3Endpoint,
-		"s3_bucket":                   envOr("KNOTIA_S3_BUCKET", ""),
-		"s3_access_key":               envOr("KNOTIA_S3_ACCESS_KEY", ""),
-		"s3_secret_key":               envOr("KNOTIA_S3_SECRET_KEY", ""),
-		"s3_region":                   envOr("KNOTIA_S3_REGION", "us-east-1"),
-		"s3_prefix":                   envOr("KNOTIA_S3_PREFIX", "knotia/"),
-		"nostr_relays":                envOr("KNOTIA_NOSTR_RELAYS", ""),
-		"atproto_jetstream":           envOr("KNOTIA_ATPROTO_JETSTREAM", atprotosync.DefaultJetstreamEndpoint),
-		"atproto_bridge_identifier":   envOr("KNOTIA_ATPROTO_BRIDGE_IDENTIFIER", ""),
-		"atproto_bridge_app_password": envOr("KNOTIA_ATPROTO_BRIDGE_APP_PASSWORD", ""),
-		"atproto_bridge_pds":          envOr("KNOTIA_ATPROTO_BRIDGE_PDS", ""),
-		"concrnt_servers":             envOr("KNOTIA_CONCRNT_SERVERS", concrnt.DefaultServerURL),
-		"matrix_homeserver":           envOr("KNOTIA_MATRIX_HOMESERVER", matrix.DefaultHomeserver),
-		"matrix_access_token":         envOr("KNOTIA_MATRIX_ACCESS_TOKEN", ""),
-		"feeds_allow_private":         boolString(envOr("KNOTIA_FEEDS_ALLOW_PRIVATE", "") == "1"),
-		"adapter_plugins":             envOr("KNOTIA_ADAPTER_PLUGINS", ""),
-		"demo":                        boolString(*demoFlag),
-		"rpid":                        envOr("KNOTIA_RPID", defaultDomain),
-		"rp_origins":                  envOr("KNOTIA_RP_ORIGINS", defaultInstanceURL),
-		"edit_window":                 envOr("KNOTIA_EDIT_WINDOW", ""),
+		"listen_addr":         defaultAddr,
+		"domain":              defaultDomain,
+		"instance_url":        defaultInstanceURL,
+		"cors_origin":         defaultCors,
+		"web_dir":             defaultWebDir,
+		"knp_key_file":        envOr("KNOTIA_KNP_KEY_FILE", filepath.Join("var", "knp-key.json")),
+		"state_file":          envOr("KNOTIA_STATE_FILE", filepath.Join("var", "state.json")),
+		"database_url":        envOr("KNOTIA_DATABASE_URL", ""),
+		"media_storage":       defaultMediaStorage,
+		"media_dir":           defaultMediaDir,
+		"s3_endpoint":         defaultS3Endpoint,
+		"s3_bucket":           envOr("KNOTIA_S3_BUCKET", ""),
+		"s3_access_key":       envOr("KNOTIA_S3_ACCESS_KEY", ""),
+		"s3_secret_key":       envOr("KNOTIA_S3_SECRET_KEY", ""),
+		"s3_region":           envOr("KNOTIA_S3_REGION", "us-east-1"),
+		"s3_prefix":           envOr("KNOTIA_S3_PREFIX", "knotia/"),
+		"nostr_relays":        envOr("KNOTIA_NOSTR_RELAYS", ""),
+		"atproto_jetstream":   envOr("KNOTIA_ATPROTO_JETSTREAM", atprotosync.DefaultJetstreamEndpoint),
+		"concrnt_servers":     envOr("KNOTIA_CONCRNT_SERVERS", concrnt.DefaultServerURL),
+		"matrix_homeserver":   envOr("KNOTIA_MATRIX_HOMESERVER", matrix.DefaultHomeserver),
+		"matrix_access_token": envOr("KNOTIA_MATRIX_ACCESS_TOKEN", ""),
+		"feeds_allow_private": boolString(envOr("KNOTIA_FEEDS_ALLOW_PRIVATE", "") == "1"),
+		"adapter_plugins":     envOr("KNOTIA_ADAPTER_PLUGINS", ""),
+		"demo":                boolString(*demoFlag),
+		"rpid":                envOr("KNOTIA_RPID", defaultDomain),
+		"rp_origins":          envOr("KNOTIA_RP_ORIGINS", defaultInstanceURL),
+		"edit_window":         envOr("KNOTIA_EDIT_WINDOW", ""),
 	}
 	cfg := func(key string) string {
 		if v, ok := settingsStore.Get(key); ok {
@@ -190,8 +187,6 @@ func main() {
 	}
 	logger.Info("nostr bridge identity ready", "npub", nostrBridgeKey.Npub, "key_file", nostrBridgePath)
 	atprotoAdapter := atproto.New()
-	atprotoAdapter.SetBridgeCredentials(cfg("atproto_bridge_identifier"), cfg("atproto_bridge_app_password"))
-	atprotoAdapter.SetBridgePDS(cfg("atproto_bridge_pds"))
 	concrntAdapter := concrnt.NewWithBases(nil, splitRelays(cfg("concrnt_servers")))
 	matrixHomeservers := splitRelays(cfg("matrix_homeserver"))
 	if len(matrixHomeservers) == 0 {
@@ -272,7 +267,6 @@ func main() {
 	apiServer.AddRoutes(apubService)
 	apiServer.SetNostrPublisher(nostrAdapter)
 	apiServer.SetNostrBridge(nostrAdapter)
-	apiServer.SetATProtoBridge(atprotoAdapter)
 	apiServer.SetATProtoSessionManager(atprotoAdapter)
 	apiServer.SetConcrntService(concrntAdapter)
 	apiServer.SetAccountMover(migration.NewService(st, knpService, apubService, resolver, domain, clock, logger))
@@ -426,19 +420,6 @@ func main() {
 			jetstream = atprotosync.DefaultJetstreamEndpoint
 		}
 		atprotoSync.SetDefaultEndpoint(jetstream)
-		atprotoAdapter.SetBridgeCredentials(values["atproto_bridge_identifier"], values["atproto_bridge_app_password"])
-		atprotoAdapter.SetBridgePDS(values["atproto_bridge_pds"])
-		if atprotoAdapter.BridgeConfigured() {
-			go func() {
-				loginCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-				defer cancel()
-				if err := atprotoAdapter.EnsureBridgeSession(loginCtx); err != nil {
-					logger.Warn("AT Protocol bridge login failed", "err", err)
-				} else {
-					logger.Info("AT Protocol bridge ready", "handle", atprotoAdapter.BridgeHandle())
-				}
-			}()
-		}
 		matrixAdapter.SetAccessToken(values["matrix_access_token"])
 		relayHooks.Nostr(st.ListRelays(model.ProtocolNostr))
 		relayHooks.ATProto(st.ListRelays(model.ProtocolATProto))
@@ -457,17 +438,6 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if atprotoAdapter.BridgeConfigured() {
-		go func() {
-			loginCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			defer cancel()
-			if err := atprotoAdapter.EnsureBridgeSession(loginCtx); err != nil {
-				logger.Warn("AT Protocol bridge login failed", "err", err)
-			} else {
-				logger.Info("AT Protocol bridge ready", "handle", atprotoAdapter.BridgeHandle())
-			}
-		}()
-	}
 
 	// Periodic Nostr sync: global recent public notes (kind 1) plus, for
 	// linked identities, contact lists (kind 3), followed authors' notes,

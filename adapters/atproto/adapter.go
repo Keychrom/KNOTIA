@@ -39,12 +39,6 @@ type Adapter struct {
 
 	mu       sync.RWMutex
 	sessions map[string]*pdsSession // local accountID -> PDS session
-
-	bridgeCredMu      sync.RWMutex
-	bridgeIdentifier  string
-	bridgeAppPassword string
-	bridgePDS         string
-	bridgeLoginMu     sync.Mutex
 }
 
 var _ adapter.Adapter = (*Adapter)(nil)

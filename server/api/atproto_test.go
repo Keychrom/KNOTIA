@@ -18,6 +18,9 @@ import (
 type fakeATProtoSessions struct {
 	created int
 	deleted string
+	did     string
+	handle  string
+	pds     string
 }
 
 func (f *fakeATProtoSessions) CreateSession(ctx context.Context, accountID, identifier, appPassword string) (string, string, string, error) {
@@ -25,10 +28,21 @@ func (f *fakeATProtoSessions) CreateSession(ctx context.Context, accountID, iden
 	if appPassword != "good-password" {
 		return "", "", "", adapter.ErrUnauthorized
 	}
-	return "did:plc:alice", "alice.example", "https://pds.example", nil
+	f.did, f.handle, f.pds = "did:plc:alice", "alice.example", "https://pds.example"
+	return f.did, f.handle, f.pds, nil
 }
 
-func (f *fakeATProtoSessions) DeleteSession(accountID string) { f.deleted = accountID }
+func (f *fakeATProtoSessions) DeleteSession(accountID string) {
+	f.deleted = accountID
+	f.did, f.handle, f.pds = "", "", ""
+}
+
+func (f *fakeATProtoSessions) SessionInfo(accountID string) (did, handle, pds string, ok bool) {
+	if f.did == "" {
+		return "", "", "", false
+	}
+	return f.did, f.handle, f.pds, true
+}
 
 func TestATProtoSessionEndpoint(t *testing.T) {
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
@@ -71,6 +85,16 @@ func TestATProtoSessionEndpoint(t *testing.T) {
 		t.Errorf("session was not discarded on identity mismatch")
 	}
 
+	// Session status requires auth and reports disconnected before login.
+	rec, _ = doJSON(t, h, http.MethodGet, "/api/v1/atproto/session", nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("unauthenticated status=%d, want 401", rec.Code)
+	}
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/atproto/session", nil, aliceToken)
+	if rec.Code != http.StatusOK || out["connected"] != false {
+		t.Errorf("status before session = %d %v", rec.Code, out)
+	}
+
 	// With a verified linked identity the session is accepted.
 	if err := st.AddIdentity(&model.LinkedIdentity{
 		ID: model.NewID("identity"), AccountID: aliceID, Protocol: model.ProtocolATProto,
@@ -87,5 +111,13 @@ func TestATProtoSessionEndpoint(t *testing.T) {
 	}
 	if _, leaked := out["accessJwt"]; leaked {
 		t.Errorf("session response must not include tokens")
+	}
+	// Status now reports the in-memory session without tokens.
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/atproto/session", nil, aliceToken)
+	if rec.Code != http.StatusOK || out["connected"] != true || out["did"] != "did:plc:alice" || out["handle"] != "alice.example" || out["pds"] != "https://pds.example" {
+		t.Errorf("session status = %d %v", rec.Code, out)
+	}
+	if _, leaked := out["accessJwt"]; leaked {
+		t.Errorf("session status must not include tokens")
 	}
 }

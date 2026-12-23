@@ -1,7 +1,7 @@
 {
   "name": "knotia-web",
   "private": true,
-  "version": "0.8.40",
+  "version": "0.8.41",
   "type": "module",
   "scripts": {
     "dev": "vite dev",
@@ -18,11 +18,13 @@
     "typescript": "^5.9.3",
     "vite": "^6.4.6"
   },
-	"dependencies": {
-		"@noble/curves": "2.0.1",
-		"@noble/hashes": "2.0.1",
-		"@scure/bip32": "2.0.1",
-		"@scure/bip39": "2.0.1",
-		"nostr-tools": "^2.26.1"
-	}
+  "dependencies": {
+    "@noble/curves": "2.0.1",
+    "@noble/hashes": "2.0.1",
+    "@scure/bip32": "2.0.1",
+    "@scure/bip39": "2.0.1",
+    "@types/qrcode": "^1.5.6",
+    "nostr-tools": "^2.26.1",
+    "qrcode": "^1.5.4"
+  }
 }

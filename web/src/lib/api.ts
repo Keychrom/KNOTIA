@@ -327,6 +327,8 @@ export interface Account {
 	display_name: string;
 	bio?: string;
 	avatar_url?: string;
+	header_url?: string;
+	pinned_post_id?: string;
 	role?: string;
 	disabled?: boolean;
 	created_at: string;
@@ -838,7 +840,7 @@ export const api = {
 		}>(`/api/v1/remote/profile?identifier=${encodeURIComponent(identifier)}`),
 	trends: (limit = 10) =>
 		request<{ tags: TrendTag[]; count: number }>(`/api/v1/trends?limit=${limit}`),
-	updateProfile: (body: { display_name?: string; bio?: string; avatar_url?: string }) =>
+	updateProfile: (body: { display_name?: string; bio?: string; avatar_url?: string; header_url?: string }) =>
 		request<Account>('/api/v1/accounts/me', {
 			method: 'PATCH',
 			body: JSON.stringify(body)
@@ -1414,6 +1416,21 @@ export const api = {
 		request<{ notifications: NotificationItem[]; count: number }>('/api/v1/notifications'),
 	notificationsRead: () =>
 		request<void>('/api/v1/notifications/read', { method: 'POST' }),
+	setPinnedPost: (postId: string) =>
+		request<Account>('/api/v1/accounts/me/pinned-post', {
+			method: 'PUT',
+			body: JSON.stringify({ post_id: postId })
+		}),
+	tag: (tag: string, sort: 'latest' | 'popular' = 'latest') =>
+		request<{
+			tag: string;
+			sort: string;
+			posts: PostView[];
+			count: number;
+			total: number;
+			protocol_counts: Record<string, number>;
+			related_tags: { name: string; count: number }[];
+		}>(`/api/v1/tags/${encodeURIComponent(tag.startsWith('#') ? tag : '#' + tag)}?sort=${sort}`),
 	deliveries: () =>
 		request<{ deliveries: Delivery[]; count: number }>('/api/v1/deliveries')
 };

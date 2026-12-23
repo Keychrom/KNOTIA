@@ -141,6 +141,8 @@ export interface Account {
 	display_name: string;
 	bio?: string;
 	avatar_url?: string;
+	header_url?: string;
+	pinned_post_id?: string;
 	public_key?: string;
 	role?: string;
 	disabled?: boolean;
@@ -477,8 +479,28 @@ export class KnotiaClient {
 		return this.request(`/api/v1/accounts/${encodeURIComponent(idOrHandle)}`);
 	}
 
-	updateProfile(body: { display_name?: string; bio?: string; avatar_url?: string }): Promise<Account> {
+	updateProfile(body: { display_name?: string; bio?: string; avatar_url?: string; header_url?: string }): Promise<Account> {
 		return this.request('/api/v1/accounts/me', { method: 'PATCH', body: JSON.stringify(body) });
+	}
+
+	setPinnedPost(postId: string): Promise<Account> {
+		return this.request('/api/v1/accounts/me/pinned-post', {
+			method: 'PUT',
+			body: JSON.stringify({ post_id: postId })
+		});
+	}
+
+	tag(tag: string, sort: 'latest' | 'popular' = 'latest'): Promise<{
+		tag: string;
+		sort: string;
+		posts: PostView[];
+		count: number;
+		total: number;
+		protocol_counts: Record<string, number>;
+		related_tags: { name: string; count: number }[];
+	}> {
+		const normalized = tag.startsWith('#') ? tag : '#' + tag;
+		return this.request(`/api/v1/tags/${encodeURIComponent(normalized)}?sort=${sort}`);
 	}
 
 	accountPosts(idOrHandle: string, limit = 50): Promise<{ posts: PostView[]; count: number }> {

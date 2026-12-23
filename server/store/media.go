@@ -88,3 +88,29 @@ func (m *Memory) UpdateAccountProfile(accountID, displayName, bio, avatarURL str
 	cp := *account
 	return &cp, nil
 }
+
+// UpdateAccountHeader sets or clears the account's profile header image URL.
+func (m *Memory) UpdateAccountHeader(accountID, headerURL string) (*model.Account, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	account, ok := m.accounts[accountID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	account.HeaderURL = headerURL
+	cp := *account
+	return &cp, nil
+}
+
+// SetAccountPinnedPost sets or clears the account's pinned post ID.
+func (m *Memory) SetAccountPinnedPost(accountID, postID string) (*model.Account, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	account, ok := m.accounts[accountID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	account.PinnedPostID = postID
+	cp := *account
+	return &cp, nil
+}

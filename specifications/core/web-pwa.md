@@ -109,3 +109,40 @@ For viewports `<= 760px`:
   applies it and scrolls to top. Near the top the timeline refreshes directly.
   `GET /api/v1/timeline` accepts `offset` and returns `total` / `has_more`; the
   Home feed shows 「もっと読み込む」 to append the next page with deduplication.
+
+## 6. Notifications, tags, profiles, connections, share & onboarding (v0.8.41)
+
+- **Notifications:** consecutive like/reaction/repost notifications with the same
+  `post_id` are grouped client-side (`Aさん、Bさん 他N人` + count badge).
+  Type tabs filter all/unread/likes/replies/mentions/follows/DMs; protocol
+  chips filter by actor protocol. Unread groups/rows are highlighted and can be
+  marked read individually (group marks all its unread items via
+  `POST /api/v1/notifications/{id}/read`).
+- **Hashtag pages:** tag buttons and trends open a dedicated tag view backed by
+  `GET /api/v1/tags/{tag}?sort=latest|popular` with post count, sort toggle,
+  protocol-count badges, related tags and posts; the header back button returns
+  to the previous view.
+- **Profile:** header image (`header_url`) is rendered behind the profile hero;
+  posts can be pinned by the owner (`pinned_post_id`, shown first on the own
+  profile with a pin badge); Share uses Web Share API or copies the link, and QR
+  generates a local QR code (qrcode package) for `/?u=<account>`; opening that
+  URL resolves the account profile. Follow/follower modal has search filtering,
+  counts and protocol badges.
+- **Connections dashboard (マイ連携):** a dedicated view summarizes KNOTIA,
+  Nostr, AT Protocol, Concrnt and Matrix connection state (linked identities,
+  browser signer, PDS session, Concrnt key/community, Matrix session/room),
+  recent deliveries (10) and recent crossposts (10) with links to settings.
+- **Appearance & density:** theme mode supports `auto` (follows
+  `prefers-color-scheme`); compact density reduces post padding/line-height via
+  `html[data-density=compact]`.
+- **Web Share Target:** manifest declares `share_target` (`action: /share`,
+  GET params title/text/url). On entry KNOTIA opens the composer prefilled and
+  resets the URL; `/?u=` deep links open the profile.
+- **Composer:** auto-saves text/visibility/attachments to
+  `localStorage['knotia-composer-autodraft']` with debounce, restores on open
+  when empty, and clears after posting; Markdown-style preview escapes HTML and
+  renders bold/italic/code/links/hashtags.
+- **Onboarding:** first login per account (localStorage
+  `knotia-onboarded-v1:<accountId>`) shows a 3-step modal: protocol/destination
+  selection, suggested local accounts to follow, and optional external-service
+  setup links.

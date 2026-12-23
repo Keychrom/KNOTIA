@@ -467,7 +467,16 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.40 — Major update: media viewer, composer upgrades, appearance settings & timeline new-posts UX (current)
+## v0.8.41 — Major update: notification center, hashtag pages, profile upgrades, connections hub, PWA share & onboarding (current)
+
+- [x] Notification center: grouped likes/reactions/reposts, type tabs (all/unread/like/reply/mention/follow/DM), unread emphasis, group & individual read, protocol badges
+- [x] Hashtag page view + `GET /api/v1/tags/{tag}` (latest/popular, protocol counts, related tags), tag/trend navigation with back
+- [x] Profile upgrades: header image (`header_url`), pinned post (`pinned_post_id`, `PUT /api/v1/accounts/me/pinned-post`), share + QR code (`qrcode`), `/?u=` profile deep link, follow-list filter
+- [x] 「マイ連携」 connections dashboard (protocol statuses, recent deliveries, recent crossposts)
+- [x] Auto theme mode + compact density; PWA Web Share Target (`/share`); composer offline auto-save/restore + Markdown-style preview; 3-step onboarding
+- [x] Tests (tag API, header/pin), specs (`core/accounts.md`, `core/web-pwa.md`, `api/rest-api.md`), READMEs, release notes `server/release/releases/0.8.41.json`
+
+## v0.8.40 — Major update: media viewer, composer upgrades, appearance settings & timeline new-posts UX
 
 - [x] Fullscreen media lightbox (prev/next buttons + arrow keys, Esc/backdrop close, captions, download, image/video/audio)
 - [x] Profile / user-profile tabs with media gallery grid + lightbox; profile post fetch raised to 100

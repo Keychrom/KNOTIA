@@ -28,6 +28,7 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		DisplayName *string `json:"display_name"`
 		Bio         *string `json:"bio"`
 		AvatarURL   *string `json:"avatar_url"`
+		HeaderURL   *string `json:"header_url"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
@@ -62,6 +63,51 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		avatarURL = validated
 	}
 	updated, err := s.store.UpdateAccountProfile(current.ID, displayName, bio, avatarURL)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if req.HeaderURL != nil {
+		headerURL, herr := s.validateAvatarURL(strings.TrimSpace(*req.HeaderURL))
+		if herr != nil {
+			s.writeError(w, newInvalidInput("header_url is invalid: "+herr.Error()))
+			return
+		}
+		updated, err = s.store.UpdateAccountHeader(current.ID, headerURL)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+	}
+	s.hub.publish("refresh", map[string]any{"topic": "accounts", "account_id": current.ID})
+	writeJSON(w, http.StatusOK, s.accountView(updated))
+}
+
+// handleSetPinnedPost pins or unpins one of the current account's native posts.
+func (s *Server) handleSetPinnedPost(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	if s.rejectMovedAccount(w, current) {
+		return
+	}
+	var req struct {
+		PostID string `json:"post_id"`
+	}
+	if err := s.decodeJSON(r, &req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	postID := strings.TrimSpace(req.PostID)
+	if postID != "" {
+		post, err := s.store.GetPost(postID)
+		if err != nil || post.Deleted || post.Author.LocalAccountID != current.ID {
+			s.writeError(w, newInvalidInput("post_id must be one of your own posts"))
+			return
+		}
+	}
+	updated, err := s.store.SetAccountPinnedPost(current.ID, postID)
 	if err != nil {
 		s.writeError(w, err)
 		return

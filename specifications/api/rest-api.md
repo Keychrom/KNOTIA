@@ -79,7 +79,9 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
 `/api/openapi.json`. Groups:
 
 - **Authentication:** register/login/logout/me, API tokens.
-- **Accounts:** list/get profiles, profile update, posts, following/followers,
+- **Accounts:** list/get profiles, profile update (display name, bio, avatar,
+  header image), pinned post (`PUT /api/v1/accounts/me/pinned-post`), posts,
+  following/followers,
   follows, linked identities, account archive import/export, Move migration.
 - **Timeline:** home/local/global timelines with `protocol`, `community`,
   `limit` (1–200) and `offset`; responses include `total` and `has_more`
@@ -93,7 +95,8 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
   fields for the authenticated viewer.
 - **Media:** multipart upload (`file`, max 25 MiB, JPEG/PNG/GIF/WebP,
   MP4/WebM, MP3), owner library list/delete, public `/media/{id}` serving.
-- **Social:** search, trends, notifications (mark read / individual read),
+- **Social:** search, trends, hashtag pages (`GET /api/v1/tags/{tag}?sort=`),
+  notifications (mark all read / `POST /api/v1/notifications/{id}/read`),
   delivery/retry log.
 - **Direct messages:** local conversations, messages, read markers, delete.
 - **Drafts, lists, feeds, saved searches, feedback, announcements.**

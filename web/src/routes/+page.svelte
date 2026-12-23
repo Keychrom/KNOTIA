@@ -8,12 +8,20 @@
 		media_type?: string;
 		description?: string;
 	}
+	interface NotificationGroup {
+		key: string;
+		items: NotificationItem[];
+		primary: NotificationItem;
+		read: boolean;
+		count: number;
+	}
 
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
 	import { nip19 } from 'nostr-tools';
 	import { BunkerSigner, parseBunkerInput } from 'nostr-tools/nip46';
 	import { SimplePool } from 'nostr-tools/pool';
+	import QRCode from 'qrcode';
 	import Icon from '$lib/Icon.svelte';
 	import MatrixView from '$lib/MatrixView.svelte';
 	import {
@@ -237,6 +245,9 @@
 	let error = $state('');
 	let notice = $state('');
 	let theme = $state<'dark' | 'light'>('dark');
+	let themeMode = $state<'dark' | 'light' | 'auto'>('dark');
+	let compactMode = $state(false);
+	let systemThemeQuery: MediaQueryList | null = null;
 	let mobileMenuOpen = $state(false);
 	let installPrompt = $state<BeforeInstallPromptEvent | null>(null);
 
@@ -256,6 +267,8 @@
 		| 'lists'
 		| 'drafts'
 		| 'crossposts'
+		| 'tag'
+		| 'connections'
 		| 'feedback'
 		| 'concrnt'
 		| 'matrix'
@@ -327,6 +340,8 @@
 		| 'lists'
 		| 'drafts'
 		| 'crossposts'
+		| 'tag'
+		| 'connections'
 		| 'feedback'
 		| 'profile'
 		| 'user'
@@ -340,6 +355,7 @@
 		display_name?: string;
 		bio?: string;
 		avatar_url?: string;
+		header_url?: string;
 		instance?: string;
 		local_account_id?: string;
 		stats?: { posts: number; following: number; followers: number };
@@ -364,6 +380,8 @@
 		| 'lists'
 		| 'drafts'
 		| 'crossposts'
+		| 'tag'
+		| 'connections'
 		| 'feedback'
 		| 'profile'
 		| 'thread'
@@ -414,6 +432,8 @@
 		| 'lists'
 		| 'drafts'
 		| 'crossposts'
+		| 'tag'
+		| 'connections'
 		| 'feedback'
 		| 'thread'
 		| 'user'
@@ -516,7 +536,34 @@
 	let searchResults = $state<PostView[] | null>(null);
 	let searchAccounts = $state<Account[]>([]);
 	let notifFilter = $state('');
+	let notifTypeFilter = $state('all');
 	let profilePosts = $state<PostView[]>([]);
+	let profileHeaderUrl = $state('');
+	let profileQrOpen = $state(false);
+	let profileQrDataUrl = $state('');
+	let profileQrBusy = $state(false);
+	let profileQrCopied = $state(false);
+	let activeTag = $state('');
+	let tagPosts = $state<PostView[]>([]);
+	let tagSort = $state<'latest' | 'popular'>('latest');
+	let tagData = $state<{
+		total: number;
+		count: number;
+		protocol_counts: Record<string, number>;
+		related_tags: { name: string; count: number }[];
+	} | null>(null);
+	let tagLoading = $state(false);
+	let tagReturnView = $state('home');
+	let connectionsDeliveries = $state<Delivery[]>([]);
+	let connectionsCrossposts = $state<CrosspostInfo[]>([]);
+	let connectionsLoading = $state(false);
+	let onboardingOpen = $state(false);
+	let onboardingStep = $state(0);
+	let onboardingProtocols = $state<string[]>(['knotia', 'activitypub', 'nostr', 'atproto', 'concrnt', 'matrix']);
+	let onboardingAccounts = $state<Account[]>([]);
+	let onboardingFollowing = $state<string[]>([]);
+	let onboardingBusy = $state(false);
+	let followListQuery = $state('');
 	let profileTab = $state<'posts' | 'media'>('posts');
 	let userProfileTab = $state<'posts' | 'media'>('posts');
 	let lightbox = $state<{ items: LightboxItem[]; index: number } | null>(null);
@@ -548,7 +595,7 @@
 	let nip46Connected = $state(false);
 	let nip46Busy = $state(false);
 	let bunkerInput = $state('');
-	let bunkerSigner: BunkerSigner | null = null;
+	let bunkerSigner = $state<BunkerSigner | null>(null);
 	let atprotoIdentifier = $state('');
 	let atprotoPassword = $state('');
 	let atprotoBusy = $state(false);
@@ -632,6 +679,10 @@
 	let composerEmojiOpen = $state(false);
 	let composerEmojiGroup = $state('faces');
 	let composerDragOver = $state(false);
+	let composerPreviewOpen = $state(false);
+	let composerDraftSavedAt = $state('');
+	let composerAutoSaveTimer: ReturnType<typeof setTimeout> | undefined;
+	let composerDraftRestoring = false;
 	let composerText = $state('');
 	let composerVisibility = $state('public');
 	let composerDeliveries = $state<Delivery[]>([]);
@@ -813,7 +864,7 @@
 									? 'リスト'
 									: view === 'drafts'
 										? '下書き・予約'
-										: view === 'crossposts' ? 'クロスポスト' : view === 'feedback'
+										: view === 'crossposts' ? 'クロスポスト' : view === 'tag' ? activeTag : view === 'connections' ? 'マイ連携' : view === 'feedback'
 											? 'フィードバック'
 											: view === 'thread'
 												? 'スレッド'
@@ -831,11 +882,32 @@
 	let visibleNotifications = $derived(
 		notifFilter ? notifications.filter((n) => n.actor.protocol === notifFilter) : notifications
 	);
+	let filteredNotifications = $derived(
+		visibleNotifications.filter((n) => notificationMatchesType(n, notifTypeFilter))
+	);
+	let groupedNotifications = $derived(groupNotifications(filteredNotifications));
+	let filteredFollowListItems = $derived.by(() => {
+		const q = followListQuery.trim().toLowerCase();
+		if (!q) return followListItems;
+		return followListItems.filter((f) => {
+			const person = followPerson(f);
+			return `${person.display_name ?? ''} ${person.handle ?? ''} ${person.id}`.toLowerCase().includes(q);
+		});
+	});
+	let profileDisplayPosts = $derived.by(() => {
+		const pinned = me?.pinned_post_id;
+		if (!pinned) return profilePosts;
+		return [...profilePosts].sort((a, b) => (a.id === pinned ? -1 : b.id === pinned ? 1 : 0));
+	});
 
 	onMount(() => {
-		const saved = localStorage.getItem('knotia-theme');
-		if (saved === 'light' || saved === 'dark') theme = saved;
-		applyTheme(theme);
+		const savedTheme = localStorage.getItem('knotia-theme') ?? 'dark';
+		applyThemeMode(savedTheme === 'light' || savedTheme === 'auto' ? savedTheme : 'dark');
+		if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+			systemThemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+			systemThemeQuery.addEventListener('change', handleSystemThemeChange);
+		}
+		applyCompact(localStorage.getItem('knotia-compact') === '1');
 		const savedFilter = localStorage.getItem('knotia-timeline-filter') ?? '';
 		if (FILTERS.some((f) => f.value === savedFilter)) filterProtocol = savedFilter;
 		const savedAccent = localStorage.getItem('knotia-accent') ?? 'violet';
@@ -869,15 +941,47 @@
 
 	onDestroy(() => {
 		closeStream();
+		if (systemThemeQuery) systemThemeQuery.removeEventListener('change', handleSystemThemeChange);
+		if (composerAutoSaveTimer) clearTimeout(composerAutoSaveTimer);
 		window.removeEventListener('popstate', handlePopState);
 		window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
 		window.removeEventListener('appinstalled', handleAppInstalled);
 		if (clockTimer) clearInterval(clockTimer);
 	});
 
+	function handleSystemThemeChange() {
+		if (themeMode === 'auto') applyThemeMode('auto');
+	}
+
+	function applyThemeMode(mode: 'dark' | 'light' | 'auto') {
+		themeMode = mode;
+		const prefersDark =
+			typeof window !== 'undefined' &&
+			typeof window.matchMedia === 'function' &&
+			window.matchMedia('(prefers-color-scheme: dark)').matches;
+		const actual: 'dark' | 'light' = mode === 'auto' ? (prefersDark ? 'dark' : 'light') : mode;
+		theme = actual;
+		document.documentElement.dataset.theme = actual;
+		document.documentElement.dataset.themeMode = mode;
+		try {
+			localStorage.setItem('knotia-theme', mode);
+		} catch {
+			// ignore storage errors
+		}
+	}
+
 	function applyTheme(t: 'dark' | 'light') {
-		document.documentElement.dataset.theme = t;
-		localStorage.setItem('knotia-theme', t);
+		applyThemeMode(t);
+	}
+
+	function applyCompact(enabled: boolean) {
+		compactMode = enabled;
+		document.documentElement.dataset.density = enabled ? 'compact' : 'comfortable';
+		try {
+			localStorage.setItem('knotia-compact', enabled ? '1' : '0');
+		} catch {
+			// ignore storage errors
+		}
 	}
 
 	function hexToRgba(hex: string, alpha: number): string {
@@ -965,8 +1069,7 @@
 	}
 
 	function toggleTheme() {
-		theme = theme === 'dark' ? 'light' : 'dark';
-		applyTheme(theme);
+		applyThemeMode(theme === 'dark' ? 'light' : 'dark');
 	}
 
 	function updateClock() {
@@ -1576,8 +1679,167 @@
 			connectStream();
 			applyRouteFromLocation();
 			if (isValidConcrntCredential(concrntIdentityKey)) void loadConcrntCommunities();
+			await handleEntryActions();
+			void maybeOpenOnboarding();
 		} finally {
 			loading = false;
+		}
+	}
+
+	async function handleEntryActions() {
+		if (typeof window === 'undefined') return;
+		const params = new URLSearchParams(window.location.search);
+		const sharedText = [params.get('title'), params.get('text'), params.get('url')]
+			.filter((value): value is string => !!value && value.trim() !== '')
+			.join('\n')
+			.trim();
+		const isShareEntry = window.location.pathname === '/share' || params.has('text') || params.has('title') || params.has('url');
+		if (isShareEntry) {
+			if (sharedText) {
+				composerOpen = true;
+				composerText = sharedText;
+				void tick().then(() => composerEl?.focus());
+			}
+			window.history.replaceState({}, '', '/');
+		}
+		const sharedUser = params.get('u');
+		if (sharedUser) {
+			window.history.replaceState({}, '', '/');
+			try {
+				const acct = await api.account(sharedUser);
+				await openUserProfile({
+					protocol: 'knotia',
+					id: acct.id,
+					handle: acct.handle,
+					display_name: acct.display_name,
+					avatar_url: acct.avatar_url,
+					local_account_id: acct.id
+				});
+			} catch (e) {
+				error = describeError(e);
+			}
+		}
+	}
+
+	// ---- Onboarding ----
+
+	function onboardingStorageKey(): string {
+		return `knotia-onboarded-v1:${me?.id ?? ''}`;
+	}
+
+	async function maybeOpenOnboarding() {
+		if (!me || typeof localStorage === 'undefined') return;
+		if (localStorage.getItem(onboardingStorageKey()) === '1') return;
+		onboardingOpen = true;
+		onboardingStep = 0;
+		onboardingFollowing = [];
+		onboardingProtocols = ['knotia', 'activitypub', 'nostr', 'atproto', 'concrnt', 'matrix'];
+		try {
+			const res = await api.accounts();
+			onboardingAccounts = (res.accounts ?? []).filter((acct) => acct.id !== me?.id && !acct.disabled).slice(0, 6);
+		} catch {
+			onboardingAccounts = [];
+		}
+	}
+
+	function toggleOnboardingProtocol(protocol: string) {
+		onboardingProtocols = onboardingProtocols.includes(protocol)
+			? onboardingProtocols.filter((item) => item !== protocol)
+			: [...onboardingProtocols, protocol];
+	}
+
+	async function toggleOnboardingFollow(acct: Account) {
+		if (!me || onboardingBusy) return;
+		onboardingBusy = true;
+		error = '';
+		try {
+			if (onboardingFollowing.includes(acct.id)) {
+				const res = await api.following();
+				const edge = (res.following ?? []).find((f) => f.followee.id === acct.id || f.followee.local_account_id === acct.id);
+				if (edge) await api.unfollow(edge.id);
+				onboardingFollowing = onboardingFollowing.filter((id) => id !== acct.id);
+			} else {
+				await api.follow('knotia:@' + acct.handle.replace(/^@/, ''));
+				onboardingFollowing = [...onboardingFollowing, acct.id];
+			}
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			onboardingBusy = false;
+		}
+	}
+
+	function finishOnboarding() {
+		if (typeof localStorage !== 'undefined') {
+			localStorage.setItem(onboardingStorageKey(), '1');
+		}
+		const available = availableDestinationValues;
+		const selected = onboardingProtocols.filter((p) => available.includes(p));
+		if (selected.length > 0) {
+			composerSelectAllDestinations = available.every((value) => selected.includes(value));
+			composerDestinations = selected;
+			saveComposerDestinationPrefs();
+		}
+		onboardingOpen = false;
+	}
+
+	// ---- Tag page & connections dashboard ----
+
+	async function loadTag() {
+		const tag = activeTag.trim();
+		if (!tag) return;
+		tagLoading = true;
+		error = '';
+		try {
+			const res = await api.tag(tag, tagSort);
+			tagPosts = res.posts ?? [];
+			tagData = {
+				total: res.total ?? res.count ?? tagPosts.length,
+				count: res.count ?? tagPosts.length,
+				protocol_counts: res.protocol_counts ?? {},
+				related_tags: res.related_tags ?? []
+			};
+		} catch (e) {
+			error = describeError(e);
+			tagPosts = [];
+			tagData = null;
+		} finally {
+			tagLoading = false;
+		}
+	}
+
+	async function setTagSort(sort: 'latest' | 'popular') {
+		tagSort = sort;
+		await loadTag();
+	}
+
+	function closeTag() {
+		const target = tagReturnView || 'home';
+		void switchView(target as Parameters<typeof switchView>[0]);
+	}
+
+	async function loadConnections() {
+		if (!me) return;
+		connectionsLoading = true;
+		error = '';
+		try {
+			await Promise.all([
+				loadBridgeInfo(),
+				loadAtprotoSessionStatus(),
+				refreshMe(),
+				api.deliveries().then((res) => {
+					connectionsDeliveries = (res.deliveries ?? []).slice(0, 10);
+				}),
+				api.crossposts().then((res) => {
+					connectionsCrossposts = (res.crossposts ?? []).slice(0, 10);
+				})
+			]);
+			loadConcrntIdentity();
+			loadMatrixIdentity();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			connectionsLoading = false;
 		}
 	}
 
@@ -1615,6 +1877,7 @@
 		profileDisplayName = me?.display_name ?? '';
 		profileBio = me?.bio ?? '';
 		profileAvatarUrl = me?.avatar_url ?? '';
+		profileHeaderUrl = me?.header_url ?? '';
 		profileNotice = '';
 	}
 
@@ -1628,7 +1891,8 @@
 			const updated = await api.updateProfile({
 				display_name: profileDisplayName.trim(),
 				bio: profileBio.trim(),
-				avatar_url: profileAvatarUrl
+				avatar_url: profileAvatarUrl,
+				header_url: profileHeaderUrl
 			});
 			me = updated;
 			syncProfileForm();
@@ -1639,6 +1903,90 @@
 			error = describeError(e);
 		} finally {
 			profileSaving = false;
+		}
+	}
+
+	async function onHeaderFile(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file || profileUploading) return;
+		profileUploading = true;
+		error = '';
+		profileNotice = '';
+		try {
+			const res = await api.uploadMedia(file);
+			profileHeaderUrl = res.url;
+			profileNotice = 'ヘッダー画像をアップロードしました。「プロフィールを保存」で反映されます。';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			profileUploading = false;
+		}
+	}
+
+	async function togglePinnedPost(post: PostView) {
+		if (!me || busy) return;
+		const isPinned = me.pinned_post_id === post.id;
+		busy = true;
+		error = '';
+		try {
+			const updated = await api.setPinnedPost(isPinned ? '' : post.id);
+			me = updated;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	function profileShareURL(): string {
+		const base = typeof window !== 'undefined' ? window.location.origin : '';
+		if (me?.id) return `${base}/?u=${encodeURIComponent(me.id)}`;
+		return base;
+	}
+
+	async function openProfileQr() {
+		profileQrOpen = true;
+		profileQrBusy = true;
+		profileQrCopied = false;
+		error = '';
+		try {
+			profileQrDataUrl = await QRCode.toDataURL(profileShareURL(), { width: 320, margin: 1 });
+		} catch {
+			profileQrDataUrl = '';
+			error = 'QR コードを生成できませんでした。';
+		} finally {
+			profileQrBusy = false;
+		}
+	}
+
+	async function copyProfileShareLink() {
+		try {
+			await navigator.clipboard.writeText(profileShareURL());
+			profileQrCopied = true;
+		} catch {
+			error = 'クリップボードへコピーできませんでした。';
+		}
+	}
+
+	async function shareProfile() {
+		const url = profileShareURL();
+		const text = `${me?.display_name || me?.username || ''} (${me?.handle || ''}) — KNOTIA`;
+		if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+			try {
+				await navigator.share({ title: 'KNOTIA', text, url });
+				return;
+			} catch {
+				// fall back to copy
+			}
+		}
+		try {
+			await navigator.clipboard.writeText(`${text}\n${url}`);
+			profileQrCopied = true;
+			await openProfileQr();
+		} catch {
+			await openProfileQr();
 		}
 	}
 
@@ -1722,6 +2070,27 @@
 		if (files.length === 0) return;
 		event.preventDefault();
 		void uploadComposerFiles(files);
+	}
+
+	function escapePreviewHtml(text: string): string {
+		return text
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;')
+			.replace(/'/g, '&#39;');
+	}
+
+	function renderComposerPreview(text: string): string {
+		let html = escapePreviewHtml(text);
+		html = html.replace(/```([\s\S]*?)```/g, '<pre class="preview-code">$1</pre>');
+		html = html.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+		html = html.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+		html = html.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+		html = html.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noreferrer">$1</a>');
+		html = html.replace(/(^|\s)(#[\p{L}\p{N}_]+)/gu, '$1<span class="preview-tag">$2</span>');
+		html = html.replace(/\n/g, '<br />');
+		return html;
 	}
 
 	function toggleComposerEmoji() {
@@ -3252,6 +3621,8 @@
 		| 'lists'
 		| 'drafts'
 		| 'crossposts'
+		| 'tag'
+		| 'connections'
 		| 'feedback'
 		| 'profile'
 		| 'settings'
@@ -3300,6 +3671,10 @@
 				await loadDrafts();
 			} else if (target === 'crossposts') {
 				await loadCrossposts();
+			} else if (target === 'tag') {
+				await loadTag();
+			} else if (target === 'connections') {
+				await loadConnections();
 			} else if (target === 'feedback') {
 				await loadMyFeedback();
 			} else if (target === 'profile') {
@@ -3976,7 +4351,28 @@
 		}
 	}
 
+	function restoreComposerAutoDraft() {
+		if (composerText.trim() || composerAttachments.length > 0 || quotedPost || editingDraftId) return;
+		try {
+			const raw = localStorage.getItem('knotia-composer-autodraft');
+			if (!raw) return;
+			const draft = JSON.parse(raw) as { text?: string; visibility?: string; attachments?: Attachment[]; saved_at?: string };
+			if (!draft || typeof draft.text !== 'string') return;
+			composerDraftRestoring = true;
+			composerText = draft.text;
+			if (draft.visibility && VISIBILITIES.includes(draft.visibility)) composerVisibility = draft.visibility;
+			if (Array.isArray(draft.attachments)) composerAttachments = draft.attachments;
+			composerDraftSavedAt = draft.saved_at
+				? new Date(draft.saved_at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })
+				: '';
+			composerDraftRestoring = false;
+		} catch {
+			// ignore malformed local draft
+		}
+	}
+
 	function focusComposer() {
+		restoreComposerAutoDraft();
 		composerOpen = true;
 		error = '';
 		void tick().then(() => composerEl?.focus());
@@ -4564,6 +4960,70 @@
 		await switchView('feedback');
 	}
 
+	function notificationMatchesType(n: NotificationItem, filter: string): boolean {
+		switch (filter) {
+			case 'all':
+				return true;
+			case 'unread':
+				return !n.read;
+			case 'like':
+				return n.type === 'like' || n.type === 'reaction' || n.type === 'repost';
+			case 'reply':
+				return n.type === 'reply';
+			case 'mention':
+				return n.type === 'mention';
+			case 'follow':
+				return n.type === 'follow';
+			case 'dm':
+				return n.type === 'direct_message';
+			default:
+				return n.type === filter;
+		}
+	}
+
+	function groupNotifications(list: NotificationItem[]): NotificationGroup[] {
+		const out: NotificationGroup[] = [];
+		const index = new Map<string, NotificationGroup>();
+		for (const n of list) {
+			const groupable = (n.type === 'like' || n.type === 'reaction' || n.type === 'repost') && !!n.post_id;
+			const key = groupable ? `${n.type}:${n.post_id}` : n.id;
+			let group = index.get(key);
+			if (!group) {
+				group = { key, items: [], primary: n, read: n.read, count: 0 };
+				index.set(key, group);
+				out.push(group);
+			}
+			group.items.push(n);
+			group.count++;
+			if (!n.read) group.read = false;
+		}
+		return out;
+	}
+
+	function notificationGroupActors(group: NotificationGroup): string {
+		const names: string[] = [];
+		for (const item of group.items) {
+			const name = item.actor.display_name || item.actor.handle || item.actor.id;
+			if (name && !names.includes(name)) names.push(name);
+		}
+		if (names.length <= 2) return names.join('、');
+		return `${names.slice(0, 2).join('、')} 他${names.length - 2}人`;
+	}
+
+	function notificationGroupSummary(group: NotificationGroup): string {
+		if (group.count <= 1) return group.primary.summary || group.primary.type;
+		switch (group.primary.type) {
+			case 'like':
+				return `がいいねしました（${group.count}件）`;
+			case 'reaction':
+				return `がリアクションしました（${group.count}件）`;
+			case 'repost':
+				return `がリポストしました（${group.count}件）`;
+			default:
+				return group.primary.summary || group.primary.type;
+		}
+	}
+
 	async function markNotificationRead(n: NotificationItem) {
 		if (n.read) return;
 		try {
@@ -4571,6 +5031,18 @@
 			notifications = notifications.map((item) =>
 				item.id === n.id ? { ...item, read: true } : item
 			);
+		} catch (e) {
+			error = describeError(e);
+		}
+	}
+
+	async function markNotificationGroupRead(group: NotificationGroup) {
+		const unread = group.items.filter((item) => !item.read);
+		if (unread.length === 0) return;
+		try {
+			await Promise.all(unread.map((item) => api.notificationRead(item.id)));
+			const ids = new Set(unread.map((item) => item.id));
+			notifications = notifications.map((item) => (ids.has(item.id) ? { ...item, read: true } : item));
 		} catch (e) {
 			error = describeError(e);
 		}
@@ -4824,6 +5296,7 @@
 					display_name: acct.display_name,
 					bio: acct.bio,
 					avatar_url: acct.avatar_url,
+					header_url: acct.header_url,
 					local_account_id: acct.id,
 					stats: acct.stats,
 					is_following: acct.is_following,
@@ -4942,6 +5415,7 @@
 
 	async function openFollowList(kind: 'following' | 'followers') {
 		followListModal = kind;
+		followListQuery = '';
 		followListLoading = true;
 		error = '';
 		try {
@@ -4964,6 +5438,7 @@
 		if (busy) return;
 		followListModal = null;
 		followListItems = [];
+		followListQuery = '';
 	}
 
 	function followSubject(follow: FollowInfo, kind: 'following' | 'followers'): Author {
@@ -5596,8 +6071,17 @@
 	}
 
 	async function searchTag(tag: string) {
-		searchQuery = tag;
-		await doSearch();
+		const normalized = '#' + tag.trim().replace(/^[#＃]+/, '');
+		if (normalized === '#') return;
+		if (view !== 'tag') tagReturnView = view === 'updates' || view === 'settings' || view === 'admin' ? 'home' : view;
+		activeTag = normalized;
+		tagSort = 'latest';
+		view = 'tag';
+		settingsOpen = false;
+		adminOpen = false;
+		error = '';
+		notice = '';
+		await loadTag();
 	}
 
 	function clearSearch() {
@@ -5715,6 +6199,32 @@
 	function displayHandle(handle?: string, identifier?: string): string {
 		return handle || identifier || '';
 	}
+	$effect(() => {
+		// Auto-save the composer content to localStorage for offline/reload recovery.
+		const open = composerOpen;
+		const text = composerText;
+		const visibility = composerVisibility;
+		const attachments = composerAttachments;
+		if (!open || composerDraftRestoring) return;
+		if (composerAutoSaveTimer) clearTimeout(composerAutoSaveTimer);
+		composerAutoSaveTimer = setTimeout(() => {
+			try {
+				if (text.trim() || attachments.length > 0) {
+					const savedAt = new Date().toISOString();
+					localStorage.setItem(
+						'knotia-composer-autodraft',
+						JSON.stringify({ text, visibility, attachments, saved_at: savedAt })
+					);
+					composerDraftSavedAt = new Date(savedAt).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+				} else {
+					localStorage.removeItem('knotia-composer-autodraft');
+					composerDraftSavedAt = '';
+				}
+			} catch {
+				// ignore storage errors
+			}
+		}, 600);
+	});
 </script>
 
 <svelte:head>
@@ -5931,6 +6441,9 @@
 			{/if}
 			<div class="post-meta">
 				<span class="vis-badge">{post.visibility}</span>
+				{#if me?.pinned_post_id === post.id}
+					<span class="vis-tag pinned-tag"><Icon name="pin" size={11} /> ピン留め</span>
+				{/if}
 				{#if post.source.source_instance}
 					<span>via {post.source.source_instance}</span>
 				{/if}
@@ -6071,6 +6584,14 @@
 				</button>
 				<span class="spacer"></span>
 				{#if post.author.local_account_id === me?.id}
+					<button
+						class="icon-btn {me?.pinned_post_id === post.id ? 'active' : ''}"
+						onclick={() => togglePinnedPost(post)}
+						title={me?.pinned_post_id === post.id ? 'ピン留めを解除' : 'プロフィールにピン留め'}
+						aria-label={me?.pinned_post_id === post.id ? 'ピン留めを解除' : 'プロフィールにピン留め'}
+						aria-pressed={me?.pinned_post_id === post.id}>
+						<Icon name="pin" size={16} />
+					</button>
 					<button
 						class="icon-btn {editingPostId === post.id ? 'active' : ''}"
 						onclick={() => startEditPost(post)}
@@ -6243,6 +6764,9 @@
 				<button class="nav-item mobile-secondary {view === 'crossposts' ? 'active' : ''}" onclick={() => switchView('crossposts')}>
 					<Icon name="link" /><span>クロスポスト</span>
 				</button>
+				<button class="nav-item mobile-secondary {view === 'connections' ? 'active' : ''}" onclick={() => switchView('connections')}>
+					<Icon name="key" /><span>マイ連携</span>
+				</button>
 				<button class="nav-item mobile-secondary {view === 'feedback' ? 'active' : ''}" onclick={() => switchView('feedback')}>
 					<Icon name="feedback" /><span>フィードバック</span>
 				</button>
@@ -6305,12 +6829,13 @@
 		<main class="center">
 			<header class="center-header">
 				<div class="center-title-row">
-					{#if view === 'updates' || view === 'thread' || view === 'user'}
+					{#if view === 'updates' || view === 'thread' || view === 'user' || view === 'tag'}
 						<button
 							class="icon-btn header-back"
 							onclick={() => {
 								if (view === 'updates') closeUpdates();
 								else if (view === 'thread') closeThread();
+								else if (view === 'tag') closeTag();
 								else closeUserProfile();
 							}}
 							title="戻る"
@@ -6636,20 +7161,28 @@
 						if (e.target === e.currentTarget) closeFollowList();
 					}}>
 					<div class="modal-card follow-list-modal" role="dialog" aria-modal="true" aria-label="フォロー一覧">
-						<h2>{followListModal === 'following' ? 'フォロー中' : 'フォロワー'}</h2>
+						<h2>{followListModal === 'following' ? 'フォロー中' : 'フォロワー'}（{filteredFollowListItems.length}）</h2>
+						<input
+							class="follow-list-search"
+							bind:value={followListQuery}
+							placeholder="名前・ハンドルで絞り込み"
+							autocomplete="off" />
 						{#if followListLoading}
 							<p class="muted small">読み込み中…</p>
 						{/if}
 						{#if !followListLoading && followListItems.length === 0}
 							<p class="muted small">該当するアカウントはいません。</p>
+						{:else if !followListLoading && filteredFollowListItems.length === 0}
+							<p class="muted small">「{followListQuery}」に一致するアカウントはいません。</p>
 						{/if}
 						<div class="follow-list-items">
-							{#each followListItems as f (f.id)}
+							{#each filteredFollowListItems as f (f.id)}
 								<div class="admin-row">
 									{@render avatar(followPerson(f), 'sm', followPerson(f).protocol)}
 									<div class="admin-row-main">
 										<div>
 											<strong>{followPerson(f).display_name || followPerson(f).handle || followPerson(f).id}</strong>
+											<span class="proto-pill proto-{followPerson(f).protocol}">{protocolLabel(followPerson(f).protocol)}</span>
 										</div>
 										<div class="muted small">{followPerson(f).handle || followPerson(f).id}</div>
 									</div>
@@ -6700,47 +7233,223 @@
 						</div>
 					{/if}
 				</section>
+			{:else if view === 'tag'}
+				<section class="list-page tag-page">
+					<div class="tag-header">
+						<div class="tag-title-row">
+							<span class="tag-hash">#</span>
+							<h2>{activeTag.replace(/^[#＃]+/, '')}</h2>
+						</div>
+						<div class="muted small">{tagData?.total ?? tagPosts.length} 件の投稿</div>
+						<div class="chips" style="margin-top: 10px">
+							<button class="chip mini {tagSort === 'latest' ? 'active' : ''}" onclick={() => void setTagSort('latest')}>最新</button>
+							<button class="chip mini {tagSort === 'popular' ? 'active' : ''}" onclick={() => void setTagSort('popular')}>人気</button>
+						</div>
+						{#if tagData && Object.keys(tagData.protocol_counts).length > 0}
+							<div class="chips" style="margin-top: 8px">
+								{#each Object.entries(tagData.protocol_counts) as [proto, count] (proto)}
+									<span class="proto-pill proto-{proto}">{protocolLabel(proto)} {count}</span>
+								{/each}
+							</div>
+						{/if}
+						{#if tagData?.related_tags?.length}
+							<div class="tag-related">
+								<span class="muted small">関連タグ:</span>
+								{#each tagData.related_tags as rel (rel.name)}
+									<button class="chip mini" onclick={() => void searchTag(rel.name)}>
+										{rel.name} <span class="muted">{rel.count}</span>
+									</button>
+								{/each}
+							</div>
+						{/if}
+					</div>
+					{#if tagLoading}<p class="empty">読み込み中…</p>{/if}
+					{#each tagPosts as post (post.id)}
+						{@render postCard(post)}
+					{/each}
+					{#if !tagLoading && tagPosts.length === 0}
+						<p class="empty">このタグの投稿はまだありません。</p>
+					{/if}
+				</section>
+			{:else if view === 'connections'}
+				<section class="list-page connections-page">
+					<div class="section-bar">
+						<span>マイ連携</span>
+						<span class="spacer"></span>
+						<button class="ghost sm" onclick={loadConnections} disabled={connectionsLoading}>
+							{connectionsLoading ? '読み込み中…' : '更新'}
+						</button>
+					</div>
+					<div class="connection-grid">
+						<div class="settings-card connection-card">
+							<h2><span class="proto-pill proto-knotia">KNOTIA</span> アカウント</h2>
+							<div class="muted small">{me.display_name} · {me.handle}</div>
+							{#if me.actor_url}<div class="muted small connection-meta">Actor: <code>{me.actor_url}</code></div>{/if}
+							<div class="muted small">リンク済み Identity: {me.linked_identities.length} 件</div>
+							<div class="composer-row"><button class="ghost sm" onclick={() => void switchView('profile')}>プロフィール</button></div>
+						</div>
+						<div class="settings-card connection-card">
+							<h2><span class="proto-pill proto-nostr">Nostr</span></h2>
+							{#if linkedNostr}
+								<div class="muted small">Identity: {displayHandle(linkedNostr.display_handle, linkedNostr.identifier)}</div>
+							{:else}
+								<div class="muted small">リンク済み Identity なし</div>
+							{/if}
+							<div class="muted small">
+								ブラウザー署名: {nip07Available ? 'NIP-07 利用可能' : bunkerSigner ? 'NIP-46 接続中' : nostrSecretHex ? 'ローカル鍵保存済み' : '未設定'}
+							</div>
+							<div class="muted small">
+								ブリッジ: {bridgeInfo?.nostr?.configured ? `稼働中 (${bridgeInfo.nostr.npub || bridgeInfo.nostr.pubkey})` : '未設定'}
+							</div>
+							<div class="composer-row"><button class="ghost sm" onclick={() => void openSettings('links', 'nostr')}>設定を開く</button></div>
+						</div>
+						<div class="settings-card connection-card">
+							<h2><span class="proto-pill proto-atproto">AT Protocol</span></h2>
+							{#if linkedAtproto}
+								<div class="muted small">Identity: {displayHandle(linkedAtproto.display_handle, linkedAtproto.identifier)}</div>
+							{:else}
+								<div class="muted small">リンク済み Identity なし</div>
+							{/if}
+							<div class="muted small">
+								PDS セッション: {atprotoSession?.connected ? `${atprotoSession.handle || atprotoSession.did} @ ${atprotoSession.pds || ''}` : '未作成'}
+							</div>
+							<div class="composer-row"><button class="ghost sm" onclick={() => void openSettings('links', 'atproto')}>設定を開く</button></div>
+						</div>
+						<div class="settings-card connection-card">
+							<h2><span class="proto-pill proto-concrnt">Concrnt</span></h2>
+							<div class="muted small">
+								署名鍵: {concrntSaved ? `保存済み（${concrntIdentityCCID || 'CCID 計算中'}）` : concrntReady ? '入力あり（未保存）' : '未設定'}
+							</div>
+							<div class="muted small">
+								投稿先コミュニティ: {concrntTargetCommunity ? (concrntTargetCommunity.name || concrntTargetCommunity.shortname || concrntTargetCommunity.uri) : '未選択'}
+							</div>
+							<div class="composer-row"><button class="ghost sm" onclick={() => void openSettings('links', 'concrnt')}>設定を開く</button></div>
+						</div>
+						<div class="settings-card connection-card">
+							<h2><span class="proto-pill proto-matrix">Matrix</span></h2>
+							<div class="muted small">
+								{#if matrixSession}
+									接続中: {matrixSession.userId || '(ユーザー不明)'} @ {matrixSession.homeserver}
+								{:else}
+									未接続
+								{/if}
+							</div>
+							<div class="muted small">
+								投稿先ルーム: {matrixTargetRoom ? (matrixTargetRoom.name || matrixTargetRoom.room_id) : '未選択'}
+							</div>
+							<div class="composer-row"><button class="ghost sm" onclick={() => void openSettings('links', 'matrix')}>設定を開く</button></div>
+						</div>
+					</div>
+					<div class="settings-card" style="margin: 12px 16px">
+						<h2>最近の配信</h2>
+						{#if connectionsDeliveries.length === 0}
+							<p class="muted small">配信履歴はありません。</p>
+						{:else}
+							<div class="delivery-log">
+								{#each connectionsDeliveries as d (d.id)}
+									<div class="log-item {d.status}">
+										<div>
+											<strong>{protocolLabel(d.protocol)}</strong>
+											<span class="muted"> · {d.capability} · {statusLabel(d.status)} · {timeAgo(d.created_at)}</span>
+											<span class="vis-tag">{d.status}</span>
+										</div>
+										{#if d.reason}<div class="muted small">{d.reason}</div>{/if}
+									</div>
+								{/each}
+							</div>
+						{/if}
+					</div>
+					<div class="settings-card" style="margin: 12px 16px">
+						<div class="composer-row">
+							<h2 style="margin: 0">最近のクロスポスト</h2>
+							<span class="spacer"></span>
+							<button class="ghost sm" onclick={() => void switchView('crossposts')}>クロスポスト管理</button>
+						</div>
+						{#if connectionsCrossposts.length === 0}
+							<p class="muted small">登録されたクロスポストはありません。</p>
+						{:else}
+							{#each connectionsCrossposts as cp (cp.id)}
+								<div class="admin-row">
+									<span class="proto-pill proto-{cp.protocol}">{protocolLabel(cp.protocol)}</span>
+									<div class="admin-row-main">
+										<div class="crosspost-remote" style="margin: 0">{cp.remote_id}</div>
+										<div class="muted small">{cp.target || ''} · {timeAgo(cp.created_at)}</div>
+									</div>
+								</div>
+							{/each}
+						{/if}
+					</div>
+				</section>
 			{:else if view === 'notifications'}
-				<section class="list-page">
+				<section class="list-page notifications-page">
 					<div class="section-bar" style="flex-wrap: wrap; gap: 8px">
 						<div class="chips">
+							{#each [
+								{ key: 'all', label: 'すべて' },
+								{ key: 'unread', label: '未読' },
+								{ key: 'like', label: 'いいね' },
+								{ key: 'reply', label: '返信' },
+								{ key: 'mention', label: 'メンション' },
+								{ key: 'follow', label: 'フォロー' },
+								{ key: 'dm', label: 'DM' }
+							] as typeFilter (typeFilter.key)}
+								<button
+									class="chip mini {notifTypeFilter === typeFilter.key ? 'active' : ''}"
+									onclick={() => (notifTypeFilter = typeFilter.key)}>
+									{typeFilter.label}
+								</button>
+							{/each}
+						</div>
+						<span class="spacer"></span>
+						<span>{groupedNotifications.length} 件</span>
+						<button class="ghost sm" onclick={markAllRead} disabled={busy || notifications.length === 0}>
+							すべて既読
+						</button>
+					</div>
+					<div class="section-bar" style="padding-top: 0; flex-wrap: wrap; gap: 8px">
+						<span class="muted small">プロトコル:</span>
+						<div class="chips">
 							<button class="chip mini {notifFilter === '' ? 'active' : ''}" onclick={() => (notifFilter = '')}>すべて</button>
-							{#each ['knotia', 'activitypub', 'nostr', 'atproto'] as proto}
+							{#each ['knotia', 'activitypub', 'nostr', 'atproto', 'concrnt', 'matrix'] as proto}
 								<button class="chip mini {notifFilter === proto ? 'active' : ''}" onclick={() => (notifFilter = proto)}>
 									{protocolLabel(proto)}
 								</button>
 							{/each}
 						</div>
-						<span class="spacer"></span>
-						<span>{visibleNotifications.length} 件</span>
-						<button class="ghost sm" onclick={markAllRead} disabled={busy || notifications.length === 0}>
-							すべて既読
-						</button>
 					</div>
-					{#each visibleNotifications as n (n.id)}
-						<div class="notif-row {n.read ? '' : 'unread'}">
-							{@render avatar(n.actor, 'sm', n.actor.protocol)}
+					{#each groupedNotifications as group (group.key)}
+						<div class="notif-row notif-group {group.read ? '' : 'unread'}">
+							{@render avatar(group.primary.actor, 'sm', group.primary.actor.protocol)}
 							<div class="notif-body">
 								<div>
-									<strong>{n.actor.display_name || n.actor.handle || n.actor.id}</strong>
-									<span class="muted"> {n.summary || n.type}</span>
+									{#if group.count > 1}
+										<strong>{notificationGroupActors(group)}</strong>
+										<span class="muted"> {notificationGroupSummary(group)}</span>
+									{:else}
+										<strong>{group.primary.actor.display_name || group.primary.actor.handle || group.primary.actor.id}</strong>
+										<span class="muted"> {notificationGroupSummary(group)}</span>
+									{/if}
+									{#if group.count > 1}<span class="vis-tag notif-count">×{group.count}</span>{/if}
 								</div>
 								<div class="muted small">
-									{timeAgo(n.created_at)} · {n.type} · <span class="vis-tag">{protocolLabel(n.actor.protocol)}</span>
+									{timeAgo(group.primary.created_at)} · <span class="vis-tag">{protocolLabel(group.primary.actor.protocol)}</span>
+									{#if group.count > 1}
+										· {#each group.items.slice(0, 4) as item, i}{#if i > 0}、{/if}{protocolLabel(item.actor.protocol)}{/each}
+									{/if}
 								</div>
 							</div>
-							{#if n.type === 'direct_message' && n.conversation_id}
-								<button class="ghost sm" onclick={() => openDM(n.conversation_id!)}>開く</button>
-							{:else if n.type === 'feedback_update'}
+							{#if group.primary.type === 'direct_message' && group.primary.conversation_id}
+								<button class="ghost sm" onclick={() => openDM(group.primary.conversation_id!)}>開く</button>
+							{:else if group.primary.type === 'feedback_update'}
 								<button class="ghost sm" onclick={() => openFeedbackView()}>開く</button>
 							{/if}
-							{#if !n.read}
-								<button class="link-btn" onclick={() => markNotificationRead(n)}>既読</button>
+							{#if !group.read}
+								<button class="link-btn" onclick={() => void markNotificationGroupRead(group)}>既読</button>
 							{/if}
 						</div>
 					{/each}
-					{#if visibleNotifications.length === 0}
-						<p class="empty">通知はまだありません。</p>
+					{#if groupedNotifications.length === 0}
+						<p class="empty">該当する通知はありません。</p>
 					{/if}
 				</section>
 				{:else if view === 'messages'}
@@ -7494,7 +8203,7 @@
 				<section class="list-page user-profile-page">
 					{#if userProfile}
 						<div class="profile-hero">
-							<div class="profile-cover"></div>
+							<div class="profile-cover" style={userProfile.header_url ? `background-image: url(${JSON.stringify(userProfile.header_url)});` : ''}></div>
 							<div class="profile-hero-body">
 								{@render avatar({ display_name: userProfile.display_name || userProfile.handle, avatar_url: userProfile.avatar_url }, 'xl', userProfile.protocol)}
 								<div class="profile-hero-name">
@@ -7586,7 +8295,7 @@
 				</section>
 			{:else if view === 'profile'}
 				<section class="profile-hero">
-					<div class="profile-cover"></div>
+					<div class="profile-cover" style={me.header_url ? `background-image: url(${JSON.stringify(me.header_url)});` : ''}></div>
 					<div class="profile-hero-body">
 						{@render avatar(me, 'xl')}
 						<div class="profile-hero-name">
@@ -7598,7 +8307,15 @@
 								このアカウントは <strong>{me.moved_to_handle}</strong> へ移行しました。新規投稿などは移行先アカウントで行ってください。
 							</div>
 						{:else}
-							<button class="ghost sm" onclick={() => openSettings('profile')}>プロフィールを編集</button>
+							<div class="profile-action-buttons">
+								<button class="ghost sm" onclick={() => openSettings('profile')}>プロフィールを編集</button>
+								<button class="ghost sm" onclick={() => void shareProfile()}>
+									<Icon name="share" size={15} /> 共有
+								</button>
+								<button class="ghost sm" onclick={() => void openProfileQr()}>
+									<Icon name="grid" size={15} /> QR
+								</button>
+							</div>
 						{/if}
 						{#if me.bio}<p class="bio">{me.bio}</p>{/if}
 						<div class="profile-stats">
@@ -7635,7 +8352,7 @@
 				</div>
 				{#if profileTab === 'posts'}
 					<section class="timeline">
-						{#each profilePosts as post (post.id)}
+						{#each profileDisplayPosts as post (post.id)}
 							{@render postCard(post)}
 						{/each}
 						{#if profilePosts.length === 0}
@@ -7876,6 +8593,9 @@
 					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('crossposts')}>
 						<Icon name="link" size={18} /><span>クロスポスト</span>
 					</button>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('connections')}>
+						<Icon name="key" size={18} /><span>マイ連携</span>
+					</button>
 					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('feeds')}>
 						<Icon name="globe" size={18} /><span>フィード</span>
 					</button>
@@ -7955,6 +8675,112 @@
 			</button>
 		{/if}
 	</div>
+	{#if profileQrOpen}
+		<div
+			class="modal-backdrop"
+			role="presentation"
+			onclick={(e) => {
+				if (e.target === e.currentTarget) profileQrOpen = false;
+			}}>
+			<div class="modal-card qr-modal" role="dialog" aria-modal="true" aria-label="プロフィール QR 共有">
+				<div class="composer-row">
+					<h2 style="margin: 0">プロフィールを共有</h2>
+					<span class="spacer"></span>
+					<button class="icon-btn" onclick={() => (profileQrOpen = false)} aria-label="閉じる" title="閉じる">
+						<Icon name="close" size={18} />
+					</button>
+				</div>
+				{#if profileQrBusy}
+					<p class="muted small">QR コードを生成中…</p>
+				{/if}
+				{#if profileQrDataUrl}
+					<img class="qr-image" src={profileQrDataUrl} alt="プロフィール QR コード" width="280" height="280" />
+				{/if}
+				<p class="muted small qr-url">{profileShareURL()}</p>
+				<div class="composer-row">
+					<button class="ghost sm" type="button" onclick={() => void copyProfileShareLink()}>
+						{profileQrCopied ? 'コピーしました' : 'リンクをコピー'}
+					</button>
+					<span class="spacer"></span>
+					<button class="primary sm" type="button" onclick={() => (profileQrOpen = false)}>閉じる</button>
+				</div>
+			</div>
+		</div>
+	{/if}
+	{#if onboardingOpen}
+		<div class="modal-backdrop onboarding-backdrop" role="presentation">
+			<div class="modal-card onboarding-modal" role="dialog" aria-modal="true" aria-label="KNOTIA へようこそ">
+				<div class="onboarding-head">
+					<span class="window-kicker">WELCOME TO KNOTIA</span>
+					<h2>Beyond Protocol Boundaries.</h2>
+					<span class="muted small">ステップ {onboardingStep + 1} / 3</span>
+				</div>
+				{#if onboardingStep === 0}
+					<p class="muted small">
+						KNOTIA は独自の SNS ネットワークと、ActivityPub・Nostr・AT Protocol・Concrnt・Matrix を
+						ひとつのタイムラインで扱える分散型プラットフォームです。よく使う投稿先を選んでください（あとで変更できます）。
+					</p>
+					<div class="chips" style="margin: 8px 0">
+						{#each VIEW_PROTOCOLS as proto (proto.value)}
+							<button
+								class="chip mini {onboardingProtocols.includes(proto.value) ? 'active' : ''}"
+								type="button"
+								onclick={() => toggleOnboardingProtocol(proto.value)}>
+								{proto.label}
+							</button>
+						{/each}
+					</div>
+					<div class="composer-row">
+						<span class="spacer"></span>
+						<button class="primary sm" type="button" onclick={() => (onboardingStep = 1)}>次へ</button>
+					</div>
+				{:else if onboardingStep === 1}
+					<p class="muted small">フォローするとタイムラインがにぎやかになります。おすすめアカウントをフォローしましょう。</p>
+					{#if onboardingAccounts.length === 0}
+						<p class="muted small">おすすめできるアカウントはまだありません。</p>
+					{/if}
+					<div class="onboarding-accounts">
+						{#each onboardingAccounts as acct (acct.id)}
+							<div class="admin-row">
+								{@render avatar(acct, 'sm')}
+								<div class="admin-row-main">
+									<strong>{acct.display_name || acct.username}</strong>
+									<div class="muted small">{acct.handle}</div>
+								</div>
+								<button
+									class="ghost sm {onboardingFollowing.includes(acct.id) ? 'active' : ''}"
+									type="button"
+									onclick={() => void toggleOnboardingFollow(acct)}
+									disabled={onboardingBusy}>
+									{onboardingFollowing.includes(acct.id) ? 'フォロー中' : 'フォロー'}
+								</button>
+							</div>
+						{/each}
+					</div>
+					<div class="composer-row">
+						<button class="ghost sm" type="button" onclick={() => (onboardingStep = 0)}>戻る</button>
+						<span class="spacer"></span>
+						<button class="primary sm" type="button" onclick={() => (onboardingStep = 2)}>次へ</button>
+					</div>
+				{:else}
+					<p class="muted small">
+						外部サービスの連携設定は任意です。スキップしても KNOTIA の機能はそのまま使えます。
+					</p>
+					<div class="onboarding-links">
+						<button class="ghost sm" type="button" onclick={() => { finishOnboarding(); void openSettings('links', 'nostr'); }}>Nostr を設定</button>
+						<button class="ghost sm" type="button" onclick={() => { finishOnboarding(); void openSettings('links', 'atproto'); }}>AT Protocol を設定</button>
+						<button class="ghost sm" type="button" onclick={() => { finishOnboarding(); void openSettings('links', 'concrnt'); }}>Concrnt を設定</button>
+						<button class="ghost sm" type="button" onclick={() => { finishOnboarding(); void openSettings('links', 'matrix'); }}>Matrix を設定</button>
+					</div>
+					<div class="composer-row">
+						<button class="ghost sm" type="button" onclick={() => (onboardingStep = 1)}>戻る</button>
+						<span class="spacer"></span>
+						<button class="primary sm" type="button" onclick={finishOnboarding}>はじめる</button>
+					</div>
+				{/if}
+			</div>
+		</div>
+	{/if}
 	{#if lightbox}
 		<div
 			class="lightbox-backdrop"
@@ -8066,6 +8892,16 @@
 									</button>
 								{/each}
 							</div>
+						</div>
+					{/if}
+					{#if composerPreviewOpen}
+						<div class="composer-preview">
+							<div class="muted tiny">プレビュー</div>
+							{#if composerText.trim()}
+								<div class="preview-body">{@html renderComposerPreview(composerText)}</div>
+							{:else}
+								<p class="muted small">内容を入力するとプレビューが表示されます。</p>
+							{/if}
 						</div>
 					{/if}
 					{#if quotedPost}
@@ -8203,6 +9039,9 @@
 					{/if}
 					<div class="composer-stats-row">
 						<span class="muted small">{composerTextStats.graphemes} 文字 · {composerTextStats.bytes} bytes</span>
+						{#if composerDraftSavedAt}
+							<span class="muted small">自動保存 {composerDraftSavedAt}</span>
+						{/if}
 						<span class="muted small">画像・動画はドラッグ＆ドロップ／貼り付けでも追加できます</span>
 						{#if selectedDestinationOptions.some((option) => option.value === 'atproto')}
 							<span class="small {composerTextStats.graphemes > 300 || composerTextStats.bytes > 3000 ? 'limit-warn' : 'muted'}">
@@ -8229,6 +9068,12 @@
 							onclick={toggleComposerEmoji}
 							title="絵文字を挿入">
 							<Icon name="smile" size={15} /> 絵文字
+						</button>
+						<button
+							class="ghost sm {composerPreviewOpen ? 'active' : ''}"
+							type="button"
+							onclick={() => (composerPreviewOpen = !composerPreviewOpen)}>
+							プレビュー
 						</button>
 						<button class="ghost sm" type="button" onclick={toggleComposerPoll}>
 							{composerPollEnabled ? '投票を解除' : '投票'}
@@ -8438,6 +9283,26 @@
 											<button class="ghost sm" onclick={() => (profileAvatarUrl = '')} disabled={profileUploading}>削除</button>
 										{/if}
 									</div>
+									<div class="profile-edit-header">
+										<div class="profile-cover header-preview" style={profileHeaderUrl ? `background-image: url(${JSON.stringify(profileHeaderUrl)});` : ''}></div>
+										<div class="composer-row" style="margin-top: 6px">
+											<label class="ghost sm media-add">
+												<input
+													type="file"
+													accept="image/png,image/jpeg,image/gif,image/webp"
+													onchange={onHeaderFile}
+													disabled={profileUploading} />
+												{profileUploading ? 'アップロード中…' : 'ヘッダー画像をアップロード'}
+											</label>
+											{#if profileHeaderUrl}
+												<button class="ghost sm" onclick={() => (profileHeaderUrl = '')} disabled={profileUploading}>ヘッダーを削除</button>
+											{/if}
+										</div>
+									</div>
+									<label class="field">
+										ヘッダー画像 URL（任意）
+										<input bind:value={profileHeaderUrl} placeholder="https://example.com/header.jpg または /media/..." />
+									</label>
 									<label class="field">
 										表示名
 										<input bind:value={profileDisplayName} maxlength="80" placeholder={me.username} />
@@ -8461,24 +9326,31 @@
 										テーマ
 										<div class="chips">
 											<button
-												class="chip mini {theme === 'dark' ? 'active' : ''}"
+												class="chip mini {themeMode === 'dark' ? 'active' : ''}"
 												type="button"
-												onclick={() => {
-													theme = 'dark';
-													applyTheme('dark');
-												}}>
+												onclick={() => applyThemeMode('dark')}>
 												ダーク
 											</button>
 											<button
-												class="chip mini {theme === 'light' ? 'active' : ''}"
+												class="chip mini {themeMode === 'light' ? 'active' : ''}"
 												type="button"
-												onclick={() => {
-													theme = 'light';
-													applyTheme('light');
-												}}>
+												onclick={() => applyThemeMode('light')}>
 												ライト
 											</button>
+											<button
+												class="chip mini {themeMode === 'auto' ? 'active' : ''}"
+												type="button"
+												onclick={() => applyThemeMode('auto')}>
+												自動（システム）
+											</button>
 										</div>
+										<label class="check-label" style="margin-top: 6px">
+											<input
+												type="checkbox"
+												checked={compactMode}
+												onchange={(e) => applyCompact((e.currentTarget as HTMLInputElement).checked)} />
+											コンパクト表示（投稿の余白を詰める）
+										</label>
 									</div>
 									<div class="field">
 										アクセントカラー

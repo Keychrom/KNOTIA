@@ -37,7 +37,8 @@ var apiEndpointDocs = []apiEndpointDoc{
 	// Accounts
 	{"GET", "/api/v1/accounts", "Accounts", "public", "List local accounts."},
 	{"GET", "/api/v1/accounts/{id}", "Accounts", "public", "Get a local account by ID or handle."},
-	{"PATCH", "/api/v1/accounts/me", "Accounts", "required", "Update display name, bio or avatar URL."},
+	{"PATCH", "/api/v1/accounts/me", "Accounts", "required", "Update display name, bio, avatar URL or header URL."},
+	{"PUT", "/api/v1/accounts/me/pinned-post", "Accounts", "required", "Pin or unpin one of the current account's posts."},
 	{"GET", "/api/v1/accounts/{id}/posts", "Accounts", "public", "List posts authored by an account."},
 	{"GET", "/api/v1/accounts/me/following", "Accounts", "required", "List accounts followed by the current account."},
 	{"GET", "/api/v1/accounts/me/followers", "Accounts", "required", "List followers of the current account."},
@@ -83,8 +84,9 @@ var apiEndpointDocs = []apiEndpointDoc{
 	// Discovery & social
 	{"GET", "/api/v1/search", "Discovery", "public", "Search posts and accounts. Query: q, protocol, scope."},
 	{"GET", "/api/v1/trends", "Discovery", "public", "Trending hashtags."},
+	{"GET", "/api/v1/tags/{tag}", "Discovery", "optional", "Hashtag page: latest or popular posts, protocol counts and related tags. Query: sort=latest|popular."},
 	{"GET", "/api/v1/notifications", "Social", "required", "List notifications."},
-	{"POST", "/api/v1/notifications/read", "Social", "required", "Mark notifications read."},
+	{"POST", "/api/v1/notifications/read", "Social", "required", "Mark all notifications read."},
 	{"GET", "/api/v1/deliveries", "Social", "required", "Outbound delivery/retry log for the current account."},
 	{"GET", "/api/v1/bookmarks", "Social", "required", "List bookmarked posts."},
 	{"POST", "/api/v1/posts/{id}/bookmark", "Social", "required", "Bookmark a post."},

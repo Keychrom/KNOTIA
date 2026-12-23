@@ -60,6 +60,10 @@ func adminSettingDefs() []settingDef {
 		{Group: "認証・投稿", Key: "rpid", Env: "KNOTIA_RPID", Label: "パスキー RP ID", Description: "WebAuthn の Relying Party ID。空欄でドメインを使用。", Type: "string", Runtime: true, Warning: "変更すると既存のパスキーが使えなくなる場合があります。"},
 		{Group: "認証・投稿", Key: "rp_origins", Env: "KNOTIA_RP_ORIGINS", Label: "パスキー許可 Origin", Description: "WebAuthn で許可する Origin（カンマ区切り）。空欄で公開ベース URL を使用。", Type: "string", Runtime: true},
 		{Group: "認証・投稿", Key: "edit_window", Env: "KNOTIA_EDIT_WINDOW", Label: "投稿編集期限", Description: "Go duration 形式（例: 24h, 1h30m）。空欄または 0 で無制限。", Type: "duration", Runtime: true},
+		// 外部サービス連携
+		{Group: "外部サービス連携", Key: "linoa_client_id", Env: "KNOTIA_LINOA_CLIENT_ID", Label: "Linoa OAuth クライアント ID", Description: "Linoa の Developer apps で発行した public クライアントの client_id。ユーザーが接続画面で個別指定することもできます。", Type: "string", Runtime: true},
+		{Group: "外部サービス連携", Key: "linoa_default_server", Env: "KNOTIA_LINOA_DEFAULT_SERVER", Label: "Linoa 既定サーバー URL", Description: "接続画面に初期表示する Linoa サーバー URL（例: https://linoa.example）。", Type: "string", Runtime: true},
+		{Group: "外部サービス連携", Key: "linoa_redirect_uri", Env: "KNOTIA_LINOA_REDIRECT_URI", Label: "Linoa OAuth リダイレクト URI", Description: "Linoa アプリに登録するコールバック URL。空欄なら公開ベース URL + /api/v1/integrations/linoa/callback。", Type: "string", Runtime: true},
 	}
 }
 
@@ -193,7 +197,7 @@ func normalizeSettingValue(def settingDef, raw string) (string, error) {
 		if strings.ContainsAny(v, "/ :") {
 			return "", newInvalidInput("domain must be a hostname without scheme or port")
 		}
-	case "instance_url", "s3_endpoint":
+	case "instance_url", "s3_endpoint", "linoa_default_server", "linoa_redirect_uri":
 		if v != "" {
 			u, err := url.Parse(v)
 			if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {

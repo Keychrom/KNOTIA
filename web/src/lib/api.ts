@@ -158,6 +158,155 @@ export interface DMConversation {
 	updated_at: string;
 }
 
+export interface IntegrationProviderInfo {
+	id: string;
+	name: string;
+	status: 'available' | 'planned' | string;
+	description: string;
+	auth_type?: string;
+	scopes?: string[];
+	capabilities?: string[];
+	planned_capabilities?: string[];
+	docs_url?: string;
+	notes?: string;
+	redirect_uri?: string;
+	default_server_url?: string;
+	default_client_id?: string;
+	callback_path?: string;
+}
+
+export interface IntegrationConnectionInfo {
+	id: string;
+	provider: string;
+	server_url: string;
+	client_id: string;
+	external_user_id?: string;
+	external_handle?: string;
+	external_display_name?: string;
+	external_avatar_url?: string;
+	scope?: string;
+	connected: boolean;
+	needs_reconnect: boolean;
+	last_error?: string;
+	token_expires_at?: string;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface IntegrationsResponse {
+	providers: IntegrationProviderInfo[];
+	connections: IntegrationConnectionInfo[];
+	count: number;
+	connected: number;
+	linoa_docs?: string;
+	instance_base?: string;
+}
+
+export interface IntegrationConnectResponse {
+	provider: string;
+	authorize_url: string;
+	redirect_uri: string;
+	server_url: string;
+	client_id: string;
+	scope: string;
+	server_name?: string;
+}
+
+export interface LinoaUser {
+	user_id: string;
+	handle: string;
+	display_name: string;
+	avatar?: unknown;
+	home_server?: string;
+	is_server_admin?: boolean;
+}
+
+export interface LinoaChannel {
+	channel_id: string;
+	name: string;
+	topic?: string | null;
+	category?: string | null;
+	position: number;
+	visibility?: string;
+	allowed_roles?: string[];
+	overrides?: unknown[];
+	slowmode_seconds?: number;
+}
+
+export interface LinoaRole {
+	role_id: string;
+	name: string;
+	color?: string | null;
+	position: number;
+	permissions?: string[];
+	mentionable?: boolean;
+}
+
+export interface LinoaCommunity {
+	community_id: string;
+	handle?: string;
+	name: string;
+	description?: string;
+	icon?: unknown;
+	visibility?: string;
+	join_policy?: string;
+	owner?: string;
+	member_count?: number;
+	latest_seq?: number;
+	permissions?: string[];
+	channels?: LinoaChannel[];
+	roles?: LinoaRole[];
+	is_remote?: boolean;
+	authority?: unknown;
+}
+
+export interface LinoaCommunityDetail {
+	community: LinoaCommunity;
+	membership?: unknown;
+}
+
+export interface LinoaInvite {
+	invite_id: string;
+	code: string;
+	community_id?: string;
+	creator_handle?: string;
+	max_uses?: number | null;
+	uses?: number;
+	expires_at?: string | null;
+	revoked?: boolean;
+	created_at?: string;
+	url?: string;
+}
+
+export interface LinoaMember {
+	user: {
+		user_id: string;
+		handle: string;
+		profile?: { display_name?: string; avatar?: unknown };
+	};
+	roles?: string[];
+	home_server?: string;
+	joined_at?: string;
+	timed_out_until?: string | null;
+}
+
+export interface LinoaEvent {
+	event_id: string;
+	community_id?: string;
+	channel_id?: string;
+	seq?: number;
+	type: string;
+	actor?: string;
+	created_at?: string;
+	payload?: Record<string, unknown> | null;
+}
+
+export interface LinoaMessagesResponse {
+	events: LinoaEvent[];
+	has_more?: boolean;
+	latest_seq?: number;
+}
+
 export interface DraftPoll {
 	options: string[];
 	multiple?: boolean;
@@ -1257,6 +1406,137 @@ export const api = {
 		),
 	deleteDMMessage: (messageId: string) =>
 		request<void>(`/api/v1/dm/messages/${encodeURIComponent(messageId)}`, { method: 'DELETE' }),
+
+	// ---- External chat integrations (Linoa available; Fluxer/Zulip planned) ----
+	integrations: () => request<IntegrationsResponse>('/api/v1/integrations'),
+	integrationConnect: (
+		provider: string,
+		body: { server_url?: string; client_id?: string; frontend_base?: string; popup?: boolean }
+	) =>
+		request<IntegrationConnectResponse>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/connect`,
+			{ method: 'POST', body: JSON.stringify(body) }
+		),
+	integrationDisconnect: (provider: string) =>
+		request<{ ok: boolean }>(`/api/v1/integrations/${encodeURIComponent(provider)}/connection`, {
+			method: 'DELETE'
+		}),
+	integrationMe: (provider: string) =>
+		request<LinoaUser>(`/api/v1/integrations/${encodeURIComponent(provider)}/me`),
+	integrationDiscover: (provider: string, q = '') =>
+		request<{ communities: LinoaCommunity[] }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/discover?q=${encodeURIComponent(q)}`
+		),
+	integrationCommunities: (provider: string) =>
+		request<{ communities: LinoaCommunity[] }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/communities`
+		),
+	integrationCommunity: (provider: string, communityId: string) =>
+		request<LinoaCommunityDetail>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/communities/${encodeURIComponent(communityId)}`
+		),
+	integrationCreateCommunity: (provider: string, body: Record<string, unknown>) =>
+		request<{ community: LinoaCommunity; event?: LinoaEvent }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/communities`,
+			{ method: 'POST', body: JSON.stringify(body) }
+		),
+	integrationUpdateCommunity: (
+		provider: string,
+		communityId: string,
+		body: Record<string, unknown>
+	) =>
+		request<{ community: LinoaCommunity; event?: LinoaEvent }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/communities/${encodeURIComponent(communityId)}`,
+			{ method: 'PATCH', body: JSON.stringify(body) }
+		),
+	integrationDeleteCommunity: (provider: string, communityId: string) =>
+		request<{ event?: LinoaEvent }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/communities/${encodeURIComponent(communityId)}`,
+			{ method: 'DELETE' }
+		),
+	integrationJoinCommunity: (
+		provider: string,
+		communityId: string,
+		body: { invite_code?: string | null; message?: string | null } = {}
+	) =>
+		request<{ status?: string; community?: LinoaCommunity; request_id?: string }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/communities/${encodeURIComponent(communityId)}/join`,
+			{ method: 'POST', body: JSON.stringify(body) }
+		),
+	integrationLeaveCommunity: (provider: string, communityId: string) =>
+		request<unknown>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/communities/${encodeURIComponent(communityId)}/leave`,
+			{ method: 'POST', body: JSON.stringify({}) }
+		),
+	integrationMembers: (provider: string, communityId: string, limit = 100) =>
+		request<{ members: LinoaMember[]; next_cursor?: string | null }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/communities/${encodeURIComponent(communityId)}/members?limit=${limit}`
+		),
+	integrationInvites: (provider: string, communityId: string) =>
+		request<{ invites: LinoaInvite[] }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/communities/${encodeURIComponent(communityId)}/invites`
+		),
+	integrationCreateInvite: (
+		provider: string,
+		communityId: string,
+		body: { max_uses?: number; expires_at?: string | null }
+	) =>
+		request<{ invite: LinoaInvite }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/communities/${encodeURIComponent(communityId)}/invites`,
+			{ method: 'POST', body: JSON.stringify(body) }
+		),
+	integrationRevokeInvite: (provider: string, communityId: string, inviteId: string) =>
+		request<unknown>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/communities/${encodeURIComponent(communityId)}/invites/${encodeURIComponent(inviteId)}`,
+			{ method: 'DELETE' }
+		),
+	integrationCreateChannel: (
+		provider: string,
+		communityId: string,
+		body: { name: string; topic?: string | null; visibility?: string; slowmode_seconds?: number }
+	) =>
+		request<{ channel: LinoaChannel }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/communities/${encodeURIComponent(communityId)}/channels`,
+			{ method: 'POST', body: JSON.stringify(body) }
+		),
+	integrationUpdateChannel: (
+		provider: string,
+		channelId: string,
+		body: { name?: string; topic?: string | null; visibility?: string; slowmode_seconds?: number }
+	) =>
+		request<{ channel: LinoaChannel }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/channels/${encodeURIComponent(channelId)}`,
+			{ method: 'PATCH', body: JSON.stringify(body) }
+		),
+	integrationDeleteChannel: (provider: string, channelId: string) =>
+		request<{ event?: LinoaEvent }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/channels/${encodeURIComponent(channelId)}`,
+			{ method: 'DELETE' }
+		),
+	integrationMessages: (
+		provider: string,
+		channelId: string,
+		params: { limit?: number; before_seq?: number; after_seq?: number } = {}
+	) => {
+		const query = new URLSearchParams();
+		if (params.limit) query.set('limit', String(params.limit));
+		if (params.before_seq) query.set('before_seq', String(params.before_seq));
+		if (params.after_seq) query.set('after_seq', String(params.after_seq));
+		const qs = query.toString();
+		return request<LinoaMessagesResponse>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/channels/${encodeURIComponent(channelId)}/messages${qs ? `?${qs}` : ''}`
+		);
+	},
+	integrationSendMessage: (provider: string, channelId: string, content: string) =>
+		request<{ event: LinoaEvent }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/channels/${encodeURIComponent(channelId)}/messages`,
+			{ method: 'POST', body: JSON.stringify({ content }) }
+		),
+	integrationDeleteMessage: (provider: string, eventId: string) =>
+		request<unknown>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/messages/${encodeURIComponent(eventId)}`,
+			{ method: 'DELETE' }
+		),
 	mutes: () =>
 		request<{ mutes: MuteInfo[]; accounts: MuteInfo[]; keywords: MuteInfo[]; count: number }>(
 			'/api/v1/mutes'

@@ -467,7 +467,16 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.45 — Registration policies: open, approval, invite-only & registration closed (current)
+## v0.8.46 — Chat workspace (3-pane) & Linoa integration with extensible providers (current)
+
+- [x] Messages view redesigned as a three-pane workspace: service rail (KNOTIA DM / Linoa / Fluxer / Zulip), searchable conversation or community/channel list, chat/main panel, and 「新しいチャット（プレビュー）」 empty state
+- [x] Extensible provider registry (`server/integration`): Linoa implemented; Fluxer and Zulip registered as planned providers with descriptors and planned capabilities
+- [x] Linoa OAuth 2.0 Authorization Code + PKCE connect/callback popup flow, token refresh with rotation, reconnect handling, best-effort revoke on disconnect
+- [x] Linoa management API proxy: me, discover, communities CRUD, join/leave, members, invites (create/list/revoke), channels (create/update/delete), channel messages (list/send/delete), idempotency keys on mutations
+- [x] Settings → 連携・Identity → チャット連携: connect form with redirect URI copy, connected account, reconnect/disconnect, planned provider cards; admin settings `linoa_client_id`, `linoa_default_server`, `linoa_redirect_uri`
+- [x] Snapshot persistence for external integrations; specs (`core/integrations.md`, `core/settings.md`, `core/web-pwa.md`, `api/rest-api.md`), READMEs, release notes `server/release/releases/0.8.46.json`; Go tests + Svelte check/build
+
+## v0.8.45 — Registration policies: open, approval, invite-only & registration closed
 
 - [x] Four admin-selectable registration policies (`registration_policy` setting / `KNOTIA_REGISTRATION_POLICY`): open, approval, invite, closed; bootstrap stays open until the first admin exists
 - [x] Approval flow: pending registrations stored separately with hashed passwords, hidden from accounts/search/federation, `403 approval_pending` login, admin approve/reject with audit entries

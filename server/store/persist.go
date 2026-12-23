@@ -47,6 +47,7 @@ type snapshot struct {
 	Announcements        []model.Announcement        `json:"announcements,omitempty"`
 	PendingRegistrations []model.PendingRegistration `json:"pending_registrations,omitempty"`
 	InviteCodes          []model.InviteCode          `json:"invite_codes,omitempty"`
+	ExternalIntegrations []model.ExternalIntegration `json:"external_integrations,omitempty"`
 	Passwords            map[string]string           `json:"passwords,omitempty"`
 	Sessions             map[string]model.Session    `json:"sessions,omitempty"`
 	Tokens               map[string]model.APIToken   `json:"tokens,omitempty"`
@@ -236,6 +237,11 @@ func (m *Memory) SaveToFile(path string) error {
 				cp.RevokedAt = &t
 			}
 			snap.InviteCodes = append(snap.InviteCodes, cp)
+		}
+	}
+	for _, id := range m.externalIntegrationOrder {
+		if conn := m.externalIntegrations[id]; conn != nil {
+			snap.ExternalIntegrations = append(snap.ExternalIntegrations, model.CloneExternalIntegration(conn))
 		}
 	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
@@ -522,6 +528,15 @@ func (m *Memory) LoadFromFile(path string) error {
 		}
 		m.inviteCodes[inv.ID] = &inv
 		m.inviteOrder = append(m.inviteOrder, inv.ID)
+	}
+	m.externalIntegrations = make(map[string]*model.ExternalIntegration, len(snap.ExternalIntegrations))
+	m.externalIntegrationOrder = m.externalIntegrationOrder[:0]
+	m.integrationByProvider = make(map[string]string, len(snap.ExternalIntegrations))
+	for i := range snap.ExternalIntegrations {
+		conn := model.CloneExternalIntegration(&snap.ExternalIntegrations[i])
+		m.externalIntegrations[conn.ID] = &conn
+		m.externalIntegrationOrder = append(m.externalIntegrationOrder, conn.ID)
+		m.integrationByProvider[conn.AccountID+"|"+conn.Provider] = conn.ID
 	}
 	m.passwords = make(map[string]string, len(snap.Passwords))
 	for k, v := range snap.Passwords {

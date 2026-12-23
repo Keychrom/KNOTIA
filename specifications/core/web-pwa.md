@@ -192,3 +192,25 @@ For viewports `<= 760px`:
   `knotia-nav-config-v1` (`{ sidebar, mobile, mobileHideDuplicates }`),
   sanitized against the registry on load, and resettable via
   「初期設定に戻す」.
+
+## 9. Chat workspace & external chat integrations (v0.8.46)
+
+- Messages view uses a three-pane workspace: service rail, searchable list
+  panel, and chat/main panel. The shell widens (`shell-chat`) and hides the
+  right column while Messages is active; the standard center header is hidden.
+- Service rail switches between local KNOTIA DMs, Linoa, and planned Fluxer /
+  Zulip providers (marked 準備中). Local DMs keep unread badges and the new-
+  message modal; the empty main pane shows 「新しいチャット（プレビュー）」.
+- Linoa pane: connect prompt when disconnected; community list with search
+  and channel expansion when connected; channel chat with polling refresh,
+  send/delete; community management dashboard for profile edit/delete, leave,
+  channel CRUD, invite issue/copy/revoke and member list; discover modal for
+  public communities and join/leave with optional invite code.
+- Settings → 連携・Identity → チャット連携 hosts the Linoa OAuth connect form,
+  redirect-URI copy helper, connected account card, reconnect/disconnect, and
+  planned provider cards for Fluxer and Zulip.
+- OAuth popups receive `postMessage({type:'knotia-integration', provider,
+  status, message})`; full-window fallback handles `/?integration=linoa&
+  status=…` on entry, opens Settings → チャット連携 and shows the result.
+- Mobile: the rail stays visible; list and main panels share the second grid
+  column and swap based on whether a conversation/community is open.

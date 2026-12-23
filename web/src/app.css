@@ -5177,3 +5177,821 @@ body {
 		grid-column: 1 / -1;
 	}
 }
+
+/* ---------- v0.8.46: chat workspace & external chat integrations ---------- */
+
+.shell-chat {
+	max-width: 1480px;
+	grid-template-columns: 224px minmax(0, 1fr);
+}
+
+.shell-chat .rightbar {
+	display: none;
+}
+
+.shell-chat .center {
+	display: flex;
+	flex-direction: column;
+	height: 100vh;
+	overflow: hidden;
+	border-right: none;
+}
+
+.shell-chat .center-header {
+	display: none;
+}
+
+.shell-chat .dm-workspace {
+	flex: 1;
+	height: auto;
+	min-height: 0;
+}
+
+.dm-workspace {
+	display: grid;
+	grid-template-columns: 64px 292px minmax(0, 1fr);
+	height: 100vh;
+	min-height: 460px;
+	overflow: hidden;
+	background: var(--bg);
+}
+
+.dm-rail {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	padding: 12px 8px;
+	background: #101218;
+	border-right: 1px solid var(--border);
+	overflow-y: auto;
+}
+
+[data-theme='light'] .dm-rail {
+	background: var(--bg-elev-2);
+}
+
+.dm-rail-brand {
+	width: 38px;
+	height: 38px;
+	border-radius: 12px;
+	display: grid;
+	place-items: center;
+	margin-bottom: 6px;
+	flex: none;
+}
+
+.dm-rail-brand img {
+	width: 34px;
+	height: 34px;
+	object-fit: contain;
+}
+
+.dm-rail-btn {
+	position: relative;
+	width: 42px;
+	height: 42px;
+	border-radius: 13px;
+	border: 1px solid transparent;
+	background: transparent;
+	color: var(--muted);
+	display: grid;
+	place-items: center;
+	flex: none;
+	transition:
+		background 0.14s ease,
+		color 0.14s ease,
+		border-color 0.14s ease,
+		transform 0.14s ease;
+}
+
+.dm-rail-btn:hover {
+	background: var(--bg-elev-2);
+	color: var(--text);
+}
+
+.dm-rail-btn.active {
+	background: linear-gradient(135deg, #4f8cff, #7c5cff);
+	color: #fff;
+	border-color: transparent;
+	box-shadow: 0 6px 18px rgba(79, 140, 255, 0.3);
+}
+
+.dm-rail-btn.planned {
+	opacity: 0.72;
+}
+
+.dm-rail-glyph {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	border-radius: 8px;
+	font-weight: 800;
+	font-size: 13px;
+	color: #fff;
+	background: linear-gradient(135deg, #6d5cff, #3fa3ff);
+	flex: none;
+}
+
+.dm-rail-glyph.large {
+	width: 50px;
+	height: 50px;
+	border-radius: 16px;
+	font-size: 22px;
+}
+
+.dm-rail-glyph.fluxer {
+	background: linear-gradient(135deg, #5865f2, #8a7dff);
+}
+
+.dm-rail-glyph.zulip {
+	background: linear-gradient(135deg, #5b9cf6, #38bdf8);
+}
+
+.dm-rail-btn .dm-rail-glyph {
+	width: 24px;
+	height: 24px;
+	border-radius: 8px;
+	font-size: 12px;
+}
+
+.dm-rail-badge {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	min-width: 16px;
+	height: 16px;
+	padding: 0 4px;
+	border-radius: 999px;
+	background: #f87171;
+	color: #fff;
+	font-size: 9.5px;
+	font-weight: 700;
+	display: grid;
+	place-items: center;
+}
+
+.dm-rail-dot {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #f87171;
+	border: 1.5px solid var(--bg);
+}
+
+.dm-rail-spacer {
+	flex: 1;
+}
+
+.dm-rail-avatar {
+	border: none;
+	background: transparent;
+	padding: 0;
+	border-radius: 50%;
+	margin-top: 4px;
+	flex: none;
+}
+
+.dm-side-panel {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	background: var(--bg-elev);
+	border-right: 1px solid var(--border);
+}
+
+.dm-panel-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 14px 14px 10px 16px;
+}
+
+.dm-panel-head h2 {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 800;
+}
+
+.dm-panel-head-actions {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.dm-panel-search {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 12px 10px;
+	padding: 7px 10px;
+	border-radius: 10px;
+	border: 1px solid var(--border);
+	background: var(--input-bg);
+	color: var(--muted);
+}
+
+.dm-panel-search input {
+	flex: 1;
+	min-width: 0;
+	border: none;
+	outline: none;
+	background: transparent;
+	color: var(--text);
+	font-size: 13px;
+}
+
+.dm-panel-search .primary.sm {
+	flex: none;
+}
+
+.dm-panel-list {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 2px 8px 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.dm-panel-empty {
+	margin: 18px 12px;
+	color: var(--muted);
+	font-size: 12.5px;
+	text-align: center;
+}
+
+.dm-conv-item {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	padding: 9px 10px;
+	border-radius: 10px;
+	border: 1px solid transparent;
+	background: transparent;
+	text-align: left;
+	color: var(--text);
+}
+
+.dm-conv-item:hover {
+	background: var(--bg-elev-2);
+}
+
+.dm-conv-item.active {
+	background: rgba(79, 140, 255, 0.14);
+	border-color: rgba(79, 140, 255, 0.35);
+}
+
+.dm-conv-item .avatar {
+	flex: none;
+}
+
+.dm-conv-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.dm-conv-top {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.dm-conv-top strong {
+	font-size: 13.5px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dm-conv-time {
+	margin-left: auto;
+	white-space: nowrap;
+}
+
+.dm-conv-preview {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.dm-conv-preview > .muted,
+.dm-conv-preview > span:not(.dm-unread-badge) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dm-panel-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 9px 14px;
+	border-top: 1px solid var(--border);
+}
+
+.linoa-account {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dm-main-panel {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	background: var(--bg);
+	overflow: hidden;
+}
+
+.dm-main-panel .dm-thread-head {
+	background: var(--bg);
+}
+
+.dm-empty-main {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	padding: 32px;
+	text-align: center;
+	color: var(--muted);
+}
+
+.dm-empty-main h2 {
+	margin: 4px 0 0;
+	font-size: 19px;
+	color: var(--text);
+}
+
+.dm-empty-main p {
+	margin: 0;
+	max-width: 460px;
+	font-size: 13px;
+	line-height: 1.6;
+}
+
+.dm-empty-icon {
+	width: 68px;
+	height: 68px;
+	border-radius: 22px;
+	background: var(--bg-elev);
+	border: 1px solid var(--border);
+	display: grid;
+	place-items: center;
+	color: var(--accent);
+	flex: none;
+}
+
+.dm-main-banner {
+	margin: 8px 14px 0;
+}
+
+.dm-mobile-back {
+	display: none;
+}
+
+.linoa-avatar {
+	width: 34px;
+	height: 34px;
+	border-radius: 10px;
+	display: grid;
+	place-items: center;
+	flex: none;
+	font-weight: 800;
+	font-size: 14px;
+	color: #fff;
+	background: linear-gradient(135deg, #6366f1, #38bdf8);
+}
+
+.linoa-avatar.small {
+	width: 26px;
+	height: 26px;
+	border-radius: 8px;
+	font-size: 11.5px;
+}
+
+.linoa-community-item {
+	display: flex;
+	flex-direction: column;
+}
+
+.linoa-channel-list {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	margin: 2px 0 6px 12px;
+	padding-left: 10px;
+	border-left: 1px solid var(--border);
+}
+
+.linoa-channel-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	padding: 6px 8px;
+	border-radius: 8px;
+	border: none;
+	background: transparent;
+	color: var(--muted);
+	text-align: left;
+	font-size: 12.5px;
+}
+
+.linoa-channel-row:hover {
+	background: var(--bg-elev-2);
+	color: var(--text);
+}
+
+.linoa-channel-row.active {
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-weight: 600;
+}
+
+.linoa-channel-row.add {
+	font-style: italic;
+}
+
+.linoa-channel-hash {
+	color: var(--muted);
+	font-weight: 600;
+}
+
+.linoa-sidebar-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 4px;
+}
+
+.dm-linoa-connect {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 24px 18px;
+	text-align: center;
+	color: var(--muted);
+}
+
+.dm-linoa-connect h3 {
+	margin: 4px 0 0;
+	color: var(--text);
+	font-size: 15px;
+}
+
+.dm-linoa-connect p {
+	margin: 0;
+	font-size: 12px;
+	line-height: 1.55;
+}
+
+.dm-reconnect-banner {
+	margin: 0 12px 8px;
+	width: auto;
+	border: 1px solid rgba(248, 113, 113, 0.4);
+	cursor: pointer;
+	text-align: left;
+}
+
+.linoa-manage-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.linoa-manage-body {
+	padding: 12px 14px 24px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.linoa-manage-body .settings-card {
+	margin: 0;
+}
+
+.linoa-manage-head {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+	justify-content: space-between;
+	flex-wrap: wrap;
+}
+
+.linoa-manage-head h2,
+.linoa-manage-body .section-bar h2 {
+	margin: 0 0 2px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.linoa-manage-actions {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.linoa-meta-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+	gap: 8px;
+	margin-top: 10px;
+}
+
+.linoa-meta-grid > div {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding: 8px 10px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--bg-elev-2);
+	min-width: 0;
+}
+
+.linoa-meta-grid strong {
+	font-size: 12.5px;
+	overflow-wrap: anywhere;
+}
+
+.linoa-channel-manage-row,
+.linoa-invite-row,
+.linoa-member-row,
+.linoa-discover-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 0;
+	border-bottom: 1px solid var(--border);
+}
+
+.linoa-channel-manage-row:last-child,
+.linoa-invite-row:last-child,
+.linoa-member-row:last-child,
+.linoa-discover-row:last-child {
+	border-bottom: none;
+}
+
+.linoa-channel-manage-main,
+.linoa-invite-main,
+.linoa-member-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.linoa-channel-manage-main strong,
+.linoa-invite-main code {
+	overflow-wrap: anywhere;
+}
+
+.linoa-invite-form {
+	display: grid;
+	grid-template-columns: minmax(110px, 0.5fr) minmax(180px, 1fr) auto;
+	gap: 8px;
+	align-items: end;
+	margin: 8px 0 12px;
+}
+
+.linoa-invite-form .field {
+	margin: 0;
+}
+
+.linoa-invite-main code {
+	font-size: 12px;
+}
+
+.linoa-member-list {
+	display: flex;
+	flex-direction: column;
+}
+
+/* Integration settings cards */
+
+.integration-card {
+	border: 1px solid var(--border);
+	border-radius: 14px;
+	padding: 14px;
+	margin-top: 12px;
+	background: var(--bg-elev);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.integration-card.planned {
+	opacity: 0.88;
+}
+
+.integration-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.integration-head-main {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+	flex: 1;
+}
+
+.integration-head-main strong {
+	font-size: 14px;
+}
+
+.integration-connected {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+	gap: 8px;
+}
+
+.integration-connected > div {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding: 8px 10px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--bg-elev-2);
+	min-width: 0;
+}
+
+.integration-connected strong {
+	font-size: 12.5px;
+	overflow-wrap: anywhere;
+}
+
+.linoa-connect-form {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.linoa-connect-form .field {
+	margin: 0;
+}
+
+.field select {
+	width: 100%;
+	padding: 9px 11px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--input-bg);
+	color: var(--text);
+	font: inherit;
+	font-size: 13px;
+	outline: none;
+}
+
+.field select:focus {
+	border-color: var(--accent);
+}
+
+.integration-redirect {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px 10px;
+	border: 1px dashed var(--border);
+	border-radius: 10px;
+	background: var(--bg-elev-2);
+}
+
+.integration-redirect code {
+	font-size: 11.5px;
+	word-break: break-all;
+}
+
+.integration-redirect .link-btn {
+	align-self: flex-start;
+	font-size: 11.5px;
+}
+
+.integration-help summary {
+	cursor: pointer;
+	color: var(--accent);
+	font-size: 12px;
+}
+
+.integration-help .linoa-connect-form {
+	margin-top: 8px;
+}
+
+.linoa-form-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.linoa-discover-modal {
+	max-width: 600px;
+}
+
+.linoa-discover-list {
+	display: flex;
+	flex-direction: column;
+	max-height: 320px;
+	overflow-y: auto;
+	margin-top: 6px;
+}
+
+@media (max-width: 1100px) {
+	.shell-chat {
+		grid-template-columns: 68px minmax(0, 1fr);
+		gap: 12px;
+		max-width: none;
+	}
+}
+
+@media (max-width: 760px) {
+	.shell-chat {
+		grid-template-columns: 1fr;
+		padding: 0 0 60px;
+		gap: 0;
+	}
+
+	.shell-chat .center {
+		height: calc(100vh - 60px);
+		border-right: none;
+	}
+
+	.shell-chat .dm-workspace {
+		grid-template-columns: 52px minmax(0, 1fr);
+		min-height: 0;
+	}
+
+	.dm-rail {
+		padding: 8px 4px;
+		gap: 6px;
+	}
+
+	.dm-rail-btn {
+		width: 38px;
+		height: 38px;
+	}
+
+	.dm-side-panel,
+	.dm-main-panel {
+		grid-column: 2;
+		grid-row: 1;
+		min-width: 0;
+	}
+
+	.dm-workspace.local-active .dm-side-panel,
+	.dm-workspace.linoa-active .dm-side-panel {
+		display: none;
+	}
+
+	.dm-workspace:not(.local-active):not(.linoa-active) .dm-main-panel {
+		display: none;
+	}
+
+	.dm-mobile-back {
+		display: inline-flex;
+	}
+
+	.dm-workspace .dm-messages {
+		padding: 10px;
+	}
+
+	.linoa-manage-body {
+		padding: 8px 10px 20px;
+	}
+
+	.linoa-invite-form,
+	.linoa-form-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.linoa-meta-grid {
+		grid-template-columns: 1fr 1fr;
+	}
+}

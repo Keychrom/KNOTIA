@@ -18,6 +18,7 @@ import (
 
 	"github.com/knotia-project/knotia/server/adapter"
 	feedssvc "github.com/knotia-project/knotia/server/feeds"
+	"github.com/knotia-project/knotia/server/integration"
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
 	matrixsync "github.com/knotia-project/knotia/server/matrix"
@@ -116,6 +117,7 @@ type Server struct {
 	settingsApply    func(values map[string]string) error
 	accountMover     AccountMover
 	matrixService    *matrixsync.Service
+	integrations     *integration.Service
 	concrntIngester  ConcrntIngester
 	nostrBridge      NostrBridge
 	pluginManager    PluginManager
@@ -295,6 +297,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerFeedbackRoutes(mux)
 	s.registerAnnouncementRoutes(mux)
 	s.registerSocialRoutes(mux)
+	s.registerIntegrationRoutes(mux)
 	mux.HandleFunc("PATCH /api/v1/feeds/{id}", s.handleUpdateFeed)
 	mux.HandleFunc("GET /api/v1/updates", s.handleListUpdates)
 	mux.HandleFunc("GET /api/v1/updates/{version}", s.handleGetUpdate)

@@ -77,6 +77,9 @@ type Memory struct {
 	pendingOrder         []string
 	inviteCodes          map[string]*model.InviteCode
 	inviteOrder          []string
+	externalIntegrations map[string]*model.ExternalIntegration
+	externalIntegrationOrder []string
+	integrationByProvider map[string]string // accountID|provider -> integration ID
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -126,6 +129,8 @@ func NewMemory() *Memory {
 		announcements:        make(map[string]*model.Announcement),
 		pendingRegistrations: make(map[string]*model.PendingRegistration),
 		inviteCodes:          make(map[string]*model.InviteCode),
+		externalIntegrations: make(map[string]*model.ExternalIntegration),
+		integrationByProvider: make(map[string]string),
 		federationMode:       FederationModeOpen,
 		blockedInstances:     make(map[string]bool),
 		allowedInstances:     make(map[string]bool),

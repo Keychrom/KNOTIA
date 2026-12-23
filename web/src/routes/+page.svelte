@@ -15,6 +15,14 @@
 		read: boolean;
 		count: number;
 	}
+	interface LinoaChatMessage {
+		id: string;
+		actor: string;
+		content: string;
+		createdAt: string;
+		seq?: number;
+		edited?: boolean;
+	}
 
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
@@ -92,7 +100,17 @@
 		type RegistrationPolicyInfo,
 		type AdminRegistrationResponse,
 		type PendingRegistrationInfo,
-		type InviteInfo
+		type InviteInfo,
+		type IntegrationProviderInfo,
+		type IntegrationConnectionInfo,
+		type IntegrationsResponse,
+		type LinoaUser,
+		type LinoaChannel,
+		type LinoaCommunity,
+		type LinoaCommunityDetail,
+		type LinoaInvite,
+		type LinoaMember,
+		type LinoaEvent
 	} from '$lib/api';
 
 	const PROTOCOL_LABELS: Record<string, string> = {
@@ -150,7 +168,8 @@
 			{ key: 'nostr', label: 'Nostr' },
 			{ key: 'atproto', label: 'AT Protocol' },
 			{ key: 'concrnt', label: 'Concrnt' },
-			{ key: 'matrix', label: 'Matrix' }
+			{ key: 'matrix', label: 'Matrix' },
+			{ key: 'chats', label: 'チャット連携' }
 		],
 		security: [
 			{ key: 'passkeys', label: 'パスキー（WebAuthn）' },
@@ -506,6 +525,113 @@
 	let dmGroupTitle = $state('');
 	let dmCreateBusy = $state(false);
 	let dmMessagesEl: HTMLDivElement | undefined = $state();
+	let dmSearch = $state('');
+	let chatSource = $state<'local' | 'linoa' | 'fluxer' | 'zulip'>('local');
+
+	// External chat integrations (Linoa available; Fluxer/Zulip planned)
+	let integrationsInfo = $state<IntegrationsResponse | null>(null);
+	let integrationsLoading = $state(false);
+	let integrationBusy = $state(false);
+	let integrationNotice = $state('');
+	let integrationError = $state('');
+	let linoaServerUrl = $state('');
+	let linoaClientId = $state('');
+	let linoaUser = $state<LinoaUser | null>(null);
+	let linoaCommunities = $state<LinoaCommunity[]>([]);
+	let linoaCommunitiesLoading = $state(false);
+	let linoaSelectedCommunityId = $state<string | null>(null);
+	let linoaCommunityDetail = $state<LinoaCommunityDetail | null>(null);
+	let linoaCommunityLoading = $state(false);
+	let linoaSelectedChannelId = $state<string | null>(null);
+	let linoaChannelMessages = $state<LinoaChatMessage[]>([]);
+	let linoaMessagesLoading = $state(false);
+	let linoaMessageText = $state('');
+	let linoaSending = $state(false);
+	let linoaWorkspaceNotice = $state('');
+	let linoaWorkspaceError = $state('');
+	let linoaPollTimer: ReturnType<typeof setTimeout> | undefined;
+	let linoaCommunitySearch = $state('');
+	let linoaInvites = $state<LinoaInvite[]>([]);
+	let linoaMembers = $state<LinoaMember[]>([]);
+	let linoaMessagesEl: HTMLDivElement | undefined = $state();
+	let linoaCommunityModalOpen = $state(false);
+	let linoaCommunityEditingId = $state<string | null>(null);
+	let linoaCommunityName = $state('');
+	let linoaCommunityLocalpart = $state('');
+	let linoaCommunityDescription = $state('');
+	let linoaCommunityVisibility = $state('public');
+	let linoaCommunityJoinPolicy = $state('invite');
+	let linoaCommunityBusy = $state(false);
+	let linoaDiscoverOpen = $state(false);
+	let linoaDiscoverQuery = $state('');
+	let linoaDiscoverResults = $state<LinoaCommunity[]>([]);
+	let linoaDiscoverLoading = $state(false);
+	let linoaDiscoverInviteCode = $state('');
+	let linoaDiscoverBusy = $state(false);
+	let linoaDiscoverError = $state('');
+	let linoaChannelModalOpen = $state(false);
+	let linoaChannelEditingId = $state<string | null>(null);
+	let linoaChannelName = $state('');
+	let linoaChannelTopic = $state('');
+	let linoaChannelVisibility = $state('public');
+	let linoaChannelSlowmode = $state('0');
+	let linoaChannelBusy = $state(false);
+	let linoaInviteMaxUses = $state('0');
+	let linoaInviteExpiresAt = $state('');
+	let linoaInviteBusy = $state(false);
+
+	let dmFilteredConversations = $derived.by(() => {
+		const q = dmSearch.trim().toLowerCase();
+		if (!q) return dmConversations;
+		return dmConversations.filter((conv) => {
+			const hay = [
+				conv.display_title,
+				conv.title ?? '',
+				conv.last_message?.content ?? '',
+				...conv.participants.map((p) => p.display_name + ' ' + p.handle)
+			]
+				.join(' ')
+				.toLowerCase();
+			return hay.includes(q);
+		});
+	});
+	let linoaConnection = $derived(
+		integrationsInfo?.connections?.find((c) => c.provider === 'linoa') ?? null
+	);
+	let linoaConnected = $derived(!!linoaConnection);
+	let linoaProviderInfo = $derived(
+		integrationsInfo?.providers?.find((p) => p.id === 'linoa') ?? null
+	);
+	let plannedProvider = $derived(
+		integrationsInfo?.providers?.find((p) => p.id === chatSource) ?? null
+	);
+	let linoaSelectedCommunity = $derived(
+		linoaCommunityDetail?.community?.community_id === linoaSelectedCommunityId
+			? linoaCommunityDetail.community
+			: (linoaCommunities.find((c) => c.community_id === linoaSelectedCommunityId) ?? null)
+	);
+	let sortedLinoaChannels = $derived(
+		[...(linoaSelectedCommunity?.channels ?? [])].sort(
+			(a, b) => (a.position ?? 0) - (b.position ?? 0) || a.name.localeCompare(b.name)
+		)
+	);
+	let linoaSelectedChannel = $derived(
+		sortedLinoaChannels.find((c) => c.channel_id === linoaSelectedChannelId) ?? null
+	);
+	let linoaFilteredCommunities = $derived.by(() => {
+		const q = linoaCommunitySearch.trim().toLowerCase();
+		if (!q) return linoaCommunities;
+		return linoaCommunities.filter((c) => {
+			const channelNames =
+				linoaSelectedCommunityId === c.community_id
+					? sortedLinoaChannels.map((ch) => ch.name).join(' ')
+					: '';
+			return [c.name, c.handle ?? '', c.description ?? '', channelNames]
+				.join(' ')
+				.toLowerCase()
+				.includes(q);
+		});
+	});
 	let bookmarkedPosts = $state<PostView[]>([]);
 	let bookmarksLoading = $state(false);
 	let mutedAccounts = $state<MuteInfo[]>([]);
@@ -517,7 +643,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.45');
+	let currentVersion = $state('0.8.46');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1095,6 +1221,7 @@
 		window.addEventListener('popstate', handlePopState);
 		window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
 		window.addEventListener('appinstalled', handleAppInstalled);
+		window.addEventListener('message', handleIntegrationMessage);
 		loadConcrntIdentity();
 		loadMatrixIdentity();
 		loadComposerDestinationPrefs();
@@ -1114,6 +1241,8 @@
 		window.removeEventListener('scroll', handleTimelineScroll);
 		if (timelineScrollTimer) clearTimeout(timelineScrollTimer);
 		if (clockTimer) clearInterval(clockTimer);
+		stopLinoaPolling();
+		window.removeEventListener('message', handleIntegrationMessage);
 	});
 
 	function loadEmojiPreferences() {
@@ -2040,6 +2169,7 @@
 				loadNotifications(),
 				loadTrends(),
 				loadDMConversations(),
+				loadIntegrations(),
 				loadDrafts(),
 				loadLists(),
 				loadSavedSearches(),
@@ -2070,6 +2200,23 @@
 				void tick().then(() => composerEl?.focus());
 			}
 			window.history.replaceState({}, '', '/');
+		}
+		const integrationParam = params.get('integration');
+		if (integrationParam) {
+			const status = params.get('status');
+			const message = params.get('message');
+			const label = integrationParam === 'linoa' ? 'Linoa' : integrationParam;
+			window.history.replaceState({}, '', '/');
+			if (status === 'connected') {
+				integrationNotice = label + ' に接続しました';
+				integrationError = '';
+			} else {
+				integrationNotice = '';
+				integrationError = label + ' の接続に失敗しました: ' + (message || '不明なエラー');
+			}
+			await loadIntegrations();
+			if (linoaConnected) void loadLinoaWorkspace();
+			await openSettings('links', 'chats');
 		}
 		const sharedUser = params.get('u');
 		if (sharedUser) {
@@ -2929,6 +3076,23 @@
 		dmText = '';
 		dmAttachments = [];
 		dmComposeOpen = false;
+		dmSearch = '';
+		chatSource = 'local';
+		stopLinoaPolling();
+		integrationsInfo = null;
+		integrationNotice = '';
+		integrationError = '';
+		linoaUser = null;
+		linoaCommunities = [];
+		linoaSelectedCommunityId = null;
+		linoaSelectedChannelId = null;
+		linoaCommunityDetail = null;
+		linoaChannelMessages = [];
+		linoaInvites = [];
+		linoaMembers = [];
+		linoaCommunityModalOpen = false;
+		linoaDiscoverOpen = false;
+		linoaChannelModalOpen = false;
 		drafts = [];
 		editingDraftId = null;
 		scheduleAt = '';
@@ -3435,6 +3599,7 @@
 		const id = typeof convOrId === 'string' ? convOrId : convOrId.id;
 		if (typeof convOrId !== 'string') activeDM = convOrId;
 		activeDMId = id;
+		chatSource = 'local';
 		view = 'messages';
 		settingsOpen = false;
 		adminOpen = false;
@@ -3553,6 +3718,645 @@
 			error = describeError(e);
 		} finally {
 			busy = false;
+		}
+	}
+
+	function integrationProviderById(id: string): IntegrationProviderInfo | undefined {
+		return integrationsInfo?.providers?.find((p) => p.id === id);
+	}
+
+	async function loadIntegrations() {
+		if (!me || integrationsLoading) return;
+		integrationsLoading = true;
+		try {
+			const res = await api.integrations();
+			integrationsInfo = res;
+			const provider = res.providers.find((p) => p.id === 'linoa');
+			if (!linoaServerUrl) linoaServerUrl = provider?.default_server_url || '';
+			if (!linoaClientId) linoaClientId = provider?.default_client_id || '';
+		} catch (e) {
+			integrationError = describeError(e);
+		} finally {
+			integrationsLoading = false;
+		}
+	}
+
+	async function loadLinoaWorkspace() {
+		if (!linoaConnected) {
+			linoaCommunities = [];
+			linoaUser = null;
+			return;
+		}
+		try {
+			linoaUser = await api.integrationMe('linoa');
+		} catch {
+			linoaUser = null;
+		}
+		await refreshLinoaCommunities();
+	}
+
+	async function refreshLinoaCommunities() {
+		if (!linoaConnected) return;
+		linoaCommunitiesLoading = true;
+		linoaWorkspaceError = '';
+		try {
+			const res = await api.integrationCommunities('linoa');
+			linoaCommunities = res.communities ?? [];
+			if (
+				linoaSelectedCommunityId &&
+				!linoaCommunities.some((c) => c.community_id === linoaSelectedCommunityId)
+			) {
+				linoaSelectedCommunityId = null;
+				linoaCommunityDetail = null;
+				linoaSelectedChannelId = null;
+			}
+			if (linoaSelectedCommunityId) await loadLinoaCommunity(linoaSelectedCommunityId, false);
+		} catch (e) {
+			linoaWorkspaceError = describeError(e);
+		} finally {
+			linoaCommunitiesLoading = false;
+		}
+	}
+
+	function selectChatSource(source: 'local' | 'linoa' | 'fluxer' | 'zulip') {
+		chatSource = source;
+		linoaWorkspaceError = '';
+		linoaWorkspaceNotice = '';
+		if (source === 'linoa') {
+			void loadIntegrations().then(() => {
+				if (linoaConnected && linoaCommunities.length === 0) void refreshLinoaCommunities();
+				scheduleLinoaPoll();
+			});
+		} else {
+			stopLinoaPolling();
+			if (source === 'local') void loadDMConversations();
+		}
+	}
+
+	function stopLinoaPolling() {
+		if (linoaPollTimer) {
+			clearTimeout(linoaPollTimer);
+			linoaPollTimer = undefined;
+		}
+	}
+
+	function scheduleLinoaPoll() {
+		stopLinoaPolling();
+		if (!linoaSelectedChannelId || chatSource !== 'linoa' || view !== 'messages') return;
+		linoaPollTimer = setTimeout(async () => {
+			if (view === 'messages' && chatSource === 'linoa' && linoaSelectedChannelId && !linoaMessagesLoading) {
+				await loadLinoaMessages(false);
+			}
+			scheduleLinoaPoll();
+		}, 8000);
+	}
+
+	async function selectLinoaCommunity(communityId: string, load = true) {
+		linoaWorkspaceError = '';
+		linoaWorkspaceNotice = '';
+		linoaSelectedCommunityId = communityId || null;
+		linoaSelectedChannelId = null;
+		linoaCommunityDetail = null;
+		linoaInvites = [];
+		linoaMembers = [];
+		linoaChannelMessages = [];
+		stopLinoaPolling();
+		if (!communityId) return;
+		if (load) await loadLinoaCommunity(communityId);
+	}
+
+	async function loadLinoaCommunity(communityId: string, showLoading = true) {
+		if (!linoaConnected || !communityId) return;
+		if (showLoading) linoaCommunityLoading = true;
+		try {
+			const [detail, invitesRes, membersRes] = await Promise.all([
+				api.integrationCommunity('linoa', communityId),
+				api.integrationInvites('linoa', communityId).catch(() => ({ invites: [] as LinoaInvite[] })),
+				api.integrationMembers('linoa', communityId, 100).catch(() => ({ members: [] as LinoaMember[] }))
+			]);
+			linoaCommunityDetail = detail;
+			linoaInvites = invitesRes.invites ?? [];
+			linoaMembers = membersRes.members ?? [];
+			const idx = linoaCommunities.findIndex((c) => c.community_id === communityId);
+			if (idx >= 0) {
+				const merged = { ...linoaCommunities[idx], ...detail.community };
+				linoaCommunities = [
+					...linoaCommunities.slice(0, idx),
+					merged,
+					...linoaCommunities.slice(idx + 1)
+				];
+			}
+			if (
+				linoaSelectedChannelId &&
+				!(detail.community.channels ?? []).some((c) => c.channel_id === linoaSelectedChannelId)
+			) {
+				linoaSelectedChannelId = null;
+			}
+		} catch (e) {
+			linoaWorkspaceError = describeError(e);
+		} finally {
+			linoaCommunityLoading = false;
+		}
+	}
+
+	function linoaMessageIsMine(actor: string): boolean {
+		const myHandle = linoaUser?.handle || linoaConnection?.external_handle || '';
+		return !!myHandle && actor.toLowerCase() === myHandle.toLowerCase();
+	}
+
+	function linoaDisplayName(actor: string): string {
+		const member = linoaMembers.find(
+			(m) => (m.user.handle || '').toLowerCase() === (actor || '').toLowerCase()
+		);
+		if (member) return linoaMemberName(member);
+		return actor ? actor.split('@')[0] : '不明';
+	}
+
+	function linoaMemberName(member: LinoaMember): string {
+		return member.user.profile?.display_name || member.user.handle || member.user.user_id;
+	}
+
+	function linoaVisibilityLabel(value?: string): string {
+		if (value === 'public') return '公開';
+		if (value === 'unlisted') return '非公開（一覧外）';
+		if (value === 'restricted') return '制限付き';
+		return value || '-';
+	}
+
+	function linoaJoinPolicyLabel(value?: string): string {
+		if (value === 'open') return '誰でも参加';
+		if (value === 'invite') return '招待制';
+		if (value === 'approval') return '承認制';
+		return value || '-';
+	}
+
+	function parseLinoaMessages(events: LinoaEvent[]): LinoaChatMessage[] {
+		const byId = new Map<string, LinoaChatMessage>();
+		const order: string[] = [];
+		for (const ev of events) {
+			const payload = ev.payload ?? {};
+			if (ev.type === 'message.created') {
+				const item: LinoaChatMessage = {
+					id: ev.event_id,
+					actor: ev.actor || '',
+					content: typeof payload.content === 'string' ? payload.content : '',
+					createdAt: ev.created_at || '',
+					seq: ev.seq
+				};
+				if (!byId.has(item.id)) order.push(item.id);
+				byId.set(item.id, item);
+			} else if (ev.type === 'message.edited') {
+				const target = typeof payload.target_event_id === 'string' ? payload.target_event_id : '';
+				const existing = byId.get(target);
+				if (existing) {
+					if (typeof payload.content === 'string') existing.content = payload.content;
+					existing.edited = true;
+				}
+			} else if (ev.type === 'message.deleted') {
+				const target = typeof payload.target_event_id === 'string' ? payload.target_event_id : '';
+				if (target) byId.delete(target);
+			}
+		}
+		return order.filter((id) => byId.has(id)).map((id) => byId.get(id)!);
+	}
+
+	async function loadLinoaMessages(scroll = false) {
+		if (!linoaConnected || !linoaSelectedChannelId) return;
+		linoaMessagesLoading = true;
+		try {
+			const res = await api.integrationMessages('linoa', linoaSelectedChannelId, { limit: 100 });
+			linoaChannelMessages = parseLinoaMessages(res.events ?? []);
+			linoaWorkspaceError = '';
+			if (scroll) {
+				await tick();
+				if (linoaMessagesEl) linoaMessagesEl.scrollTop = linoaMessagesEl.scrollHeight;
+			}
+		} catch (e) {
+			linoaWorkspaceError = describeError(e);
+		} finally {
+			linoaMessagesLoading = false;
+			scheduleLinoaPoll();
+		}
+	}
+
+	function openLinoaCommunityOverview() {
+		linoaSelectedChannelId = null;
+		linoaWorkspaceError = '';
+		linoaWorkspaceNotice = '';
+		stopLinoaPolling();
+	}
+
+	async function openLinoaChannel(channel: LinoaChannel) {
+		linoaSelectedChannelId = channel.channel_id;
+		linoaChannelMessages = [];
+		linoaWorkspaceError = '';
+		linoaWorkspaceNotice = '';
+		await loadLinoaMessages(true);
+	}
+
+	async function sendLinoaMessage() {
+		if (!linoaSelectedChannelId || linoaSending) return;
+		const content = linoaMessageText.trim();
+		if (!content) return;
+		linoaSending = true;
+		linoaWorkspaceError = '';
+		try {
+			await api.integrationSendMessage('linoa', linoaSelectedChannelId, content);
+			linoaMessageText = '';
+			await loadLinoaMessages(true);
+		} catch (e) {
+			linoaWorkspaceError = describeError(e);
+		} finally {
+			linoaSending = false;
+		}
+	}
+
+	async function deleteLinoaMessage(msg: LinoaChatMessage) {
+		if (busy) return;
+		if (!window.confirm('このメッセージを Linoa から削除しますか？')) return;
+		busy = true;
+		linoaWorkspaceError = '';
+		try {
+			await api.integrationDeleteMessage('linoa', msg.id);
+			if (linoaSelectedChannelId) await loadLinoaMessages(false);
+		} catch (e) {
+			linoaWorkspaceError = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	function openLinoaCreateCommunity() {
+		linoaCommunityEditingId = null;
+		linoaCommunityName = '';
+		linoaCommunityLocalpart = '';
+		linoaCommunityDescription = '';
+		linoaCommunityVisibility = 'public';
+		linoaCommunityJoinPolicy = 'invite';
+		linoaCommunityModalOpen = true;
+	}
+
+	function openLinoaEditCommunity(community: LinoaCommunity) {
+		linoaCommunityEditingId = community.community_id;
+		linoaCommunityName = community.name || '';
+		linoaCommunityLocalpart = '';
+		linoaCommunityDescription = community.description || '';
+		linoaCommunityVisibility = community.visibility || 'public';
+		linoaCommunityJoinPolicy = community.join_policy || 'invite';
+		linoaCommunityModalOpen = true;
+	}
+
+	async function saveLinoaCommunity() {
+		if (linoaCommunityBusy || !linoaCommunityName.trim()) return;
+		linoaCommunityBusy = true;
+		linoaWorkspaceError = '';
+		linoaWorkspaceNotice = '';
+		try {
+			if (linoaCommunityEditingId) {
+				const res = await api.integrationUpdateCommunity('linoa', linoaCommunityEditingId, {
+					name: linoaCommunityName.trim(),
+					description: linoaCommunityDescription.trim(),
+					visibility: linoaCommunityVisibility,
+					join_policy: linoaCommunityJoinPolicy
+				});
+				linoaCommunityModalOpen = false;
+				await refreshLinoaCommunities();
+				if (linoaSelectedCommunityId === linoaCommunityEditingId) {
+					await loadLinoaCommunity(linoaCommunityEditingId);
+				}
+				linoaWorkspaceNotice = 'コミュニティ「' + (res.community?.name || linoaCommunityName.trim()) + '」を更新しました';
+			} else {
+				const body: Record<string, unknown> = {
+					name: linoaCommunityName.trim(),
+					description: linoaCommunityDescription.trim(),
+					visibility: linoaCommunityVisibility,
+					join_policy: linoaCommunityJoinPolicy
+				};
+				const localpart = linoaCommunityLocalpart.trim();
+				if (localpart) body.localpart = localpart;
+				const res = await api.integrationCreateCommunity('linoa', body);
+				linoaCommunityModalOpen = false;
+				await refreshLinoaCommunities();
+				if (res.community?.community_id) {
+					await selectLinoaCommunity(res.community.community_id);
+					linoaWorkspaceNotice = 'コミュニティ「' + res.community.name + '」を作成しました';
+				}
+			}
+		} catch (e) {
+			linoaWorkspaceError = describeError(e);
+		} finally {
+			linoaCommunityBusy = false;
+		}
+	}
+
+	async function deleteLinoaCommunity(community: LinoaCommunity) {
+		if (busy) return;
+		if (!window.confirm('Linoa コミュニティ「' + community.name + '」を削除しますか？この操作は取り消せません。')) return;
+		busy = true;
+		linoaWorkspaceError = '';
+		linoaWorkspaceNotice = '';
+		try {
+			await api.integrationDeleteCommunity('linoa', community.community_id);
+			if (linoaSelectedCommunityId === community.community_id) {
+				linoaSelectedCommunityId = null;
+				linoaSelectedChannelId = null;
+				linoaCommunityDetail = null;
+				linoaInvites = [];
+				linoaMembers = [];
+				stopLinoaPolling();
+			}
+			await refreshLinoaCommunities();
+			linoaWorkspaceNotice = 'コミュニティ「' + community.name + '」を削除しました';
+		} catch (e) {
+			linoaWorkspaceError = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function leaveLinoaCommunity(community: LinoaCommunity) {
+		if (busy) return;
+		if (!window.confirm('Linoa コミュニティ「' + community.name + '」から退出しますか？')) return;
+		busy = true;
+		linoaWorkspaceError = '';
+		linoaWorkspaceNotice = '';
+		try {
+			await api.integrationLeaveCommunity('linoa', community.community_id);
+			linoaSelectedCommunityId = null;
+			linoaSelectedChannelId = null;
+			linoaCommunityDetail = null;
+			linoaInvites = [];
+			linoaMembers = [];
+			stopLinoaPolling();
+			await refreshLinoaCommunities();
+			linoaWorkspaceNotice = 'コミュニティ「' + community.name + '」から退出しました';
+		} catch (e) {
+			linoaWorkspaceError = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function openLinoaDiscover() {
+		linoaDiscoverOpen = true;
+		linoaDiscoverQuery = '';
+		linoaDiscoverResults = [];
+		linoaDiscoverInviteCode = '';
+		linoaDiscoverError = '';
+		await searchLinoaDiscover();
+	}
+
+	async function searchLinoaDiscover() {
+		if (!linoaConnected) return;
+		linoaDiscoverLoading = true;
+		linoaDiscoverError = '';
+		try {
+			const res = await api.integrationDiscover('linoa', linoaDiscoverQuery.trim());
+			linoaDiscoverResults = res.communities ?? [];
+		} catch (e) {
+			linoaDiscoverError = describeError(e);
+			linoaDiscoverResults = [];
+		} finally {
+			linoaDiscoverLoading = false;
+		}
+	}
+
+	async function joinLinoaCommunity(community: LinoaCommunity) {
+		if (linoaDiscoverBusy) return;
+		linoaDiscoverBusy = true;
+		linoaDiscoverError = '';
+		linoaWorkspaceNotice = '';
+		try {
+			const code = linoaDiscoverInviteCode.trim();
+			const res = await api.integrationJoinCommunity('linoa', community.community_id, {
+				invite_code: code || null,
+				message: null
+			});
+			linoaDiscoverOpen = false;
+			await refreshLinoaCommunities();
+			if (res.status === 'pending') {
+				linoaWorkspaceNotice = '「' + community.name + '」への参加申請を送信しました（承認待ち）。';
+			} else {
+				await selectLinoaCommunity(community.community_id);
+				linoaWorkspaceNotice = '「' + community.name + '」に参加しました。';
+			}
+		} catch (e) {
+			linoaDiscoverError = describeError(e);
+		} finally {
+			linoaDiscoverBusy = false;
+		}
+	}
+
+	function openLinoaCreateChannel() {
+		linoaChannelEditingId = null;
+		linoaChannelName = '';
+		linoaChannelTopic = '';
+		linoaChannelVisibility = 'public';
+		linoaChannelSlowmode = '0';
+		linoaChannelModalOpen = true;
+	}
+
+	function openLinoaEditChannel(channel: LinoaChannel) {
+		linoaChannelEditingId = channel.channel_id;
+		linoaChannelName = channel.name || '';
+		linoaChannelTopic = channel.topic || '';
+		linoaChannelVisibility = channel.visibility || 'public';
+		linoaChannelSlowmode = String(channel.slowmode_seconds ?? 0);
+		linoaChannelModalOpen = true;
+	}
+
+	async function saveLinoaChannel() {
+		if (!linoaSelectedCommunityId || linoaChannelBusy || !linoaChannelName.trim()) return;
+		linoaChannelBusy = true;
+		linoaWorkspaceError = '';
+		linoaWorkspaceNotice = '';
+		try {
+			const slowmode = Math.max(0, Math.min(21600, parseInt(linoaChannelSlowmode || '0', 10) || 0));
+			const payload = {
+				name: linoaChannelName.trim(),
+				topic: linoaChannelTopic.trim(),
+				visibility: linoaChannelVisibility,
+				slowmode_seconds: slowmode
+			};
+			if (linoaChannelEditingId) {
+				await api.integrationUpdateChannel('linoa', linoaChannelEditingId, payload);
+				linoaWorkspaceNotice = 'チャンネル「' + payload.name + '」を更新しました';
+			} else {
+				await api.integrationCreateChannel('linoa', linoaSelectedCommunityId, payload);
+				linoaWorkspaceNotice = 'チャンネル「' + payload.name + '」を作成しました';
+			}
+			linoaChannelModalOpen = false;
+			await loadLinoaCommunity(linoaSelectedCommunityId);
+		} catch (e) {
+			linoaWorkspaceError = describeError(e);
+		} finally {
+			linoaChannelBusy = false;
+		}
+	}
+
+	async function deleteLinoaChannel(channel: LinoaChannel) {
+		if (!linoaSelectedCommunityId || busy) return;
+		if (!window.confirm('チャンネル「#' + channel.name + '」を削除しますか？')) return;
+		busy = true;
+		linoaWorkspaceError = '';
+		linoaWorkspaceNotice = '';
+		try {
+			await api.integrationDeleteChannel('linoa', channel.channel_id);
+			if (linoaSelectedChannelId === channel.channel_id) {
+				linoaSelectedChannelId = null;
+				stopLinoaPolling();
+			}
+			await loadLinoaCommunity(linoaSelectedCommunityId);
+			linoaWorkspaceNotice = 'チャンネル「#' + channel.name + '」を削除しました';
+		} catch (e) {
+			linoaWorkspaceError = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function createLinoaInvite() {
+		if (!linoaSelectedCommunityId || linoaInviteBusy) return;
+		linoaInviteBusy = true;
+		linoaWorkspaceError = '';
+		linoaWorkspaceNotice = '';
+		try {
+			const maxUses = Math.max(0, parseInt(linoaInviteMaxUses || '0', 10) || 0);
+			const expiresAt = linoaInviteExpiresAt.trim() || null;
+			await api.integrationCreateInvite('linoa', linoaSelectedCommunityId, {
+				max_uses: maxUses,
+				expires_at: expiresAt
+			});
+			linoaInviteMaxUses = '0';
+			linoaInviteExpiresAt = '';
+			await loadLinoaCommunity(linoaSelectedCommunityId, false);
+			linoaWorkspaceNotice = '招待コードを発行しました';
+		} catch (e) {
+			linoaWorkspaceError = describeError(e);
+		} finally {
+			linoaInviteBusy = false;
+		}
+	}
+
+	async function revokeLinoaInvite(invite: LinoaInvite) {
+		if (!linoaSelectedCommunityId || busy) return;
+		if (!window.confirm('この招待コードを失効させますか？')) return;
+		busy = true;
+		linoaWorkspaceError = '';
+		linoaWorkspaceNotice = '';
+		try {
+			await api.integrationRevokeInvite('linoa', linoaSelectedCommunityId, invite.invite_id);
+			await loadLinoaCommunity(linoaSelectedCommunityId, false);
+			linoaWorkspaceNotice = '招待コードを失効させました';
+		} catch (e) {
+			linoaWorkspaceError = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function copyLinoaInvite(invite: LinoaInvite) {
+		try {
+			await navigator.clipboard.writeText(invite.url || invite.code);
+			linoaWorkspaceNotice = '招待リンクをコピーしました';
+		} catch {
+			linoaWorkspaceError = 'クリップボードにコピーできませんでした';
+		}
+	}
+
+	async function copyToClipboard(text: string, noticeMessage = 'コピーしました') {
+		try {
+			await navigator.clipboard.writeText(text);
+			integrationNotice = noticeMessage;
+			integrationError = '';
+		} catch {
+			integrationError = 'クリップボードにコピーできませんでした';
+		}
+	}
+
+	async function startLinoaConnect() {
+		if (integrationBusy) return;
+		integrationBusy = true;
+		integrationError = '';
+		integrationNotice = '';
+		let popup: Window | null = null;
+		try {
+			try {
+				popup = window.open('about:blank', 'knotia-linoa-oauth', 'width=560,height=720,menubar=no,toolbar=no');
+			} catch {
+				popup = null;
+			}
+			const serverUrl = linoaServerUrl.trim() || linoaProviderInfo?.default_server_url || '';
+			const clientId = linoaClientId.trim() || linoaProviderInfo?.default_client_id || '';
+			const res = await api.integrationConnect('linoa', {
+				server_url: serverUrl,
+				client_id: clientId,
+				frontend_base: window.location.origin,
+				popup: true
+			});
+			if (popup) {
+				popup.location.href = res.authorize_url;
+				integrationNotice = 'Linoa の認可画面でアクセスを許可してください。完了すると自動的に反映されます。';
+			} else {
+				window.location.href = res.authorize_url;
+				return;
+			}
+		} catch (e) {
+			if (popup) popup.close();
+			integrationError = describeError(e);
+		} finally {
+			integrationBusy = false;
+		}
+	}
+
+	async function disconnectLinoa() {
+		if (integrationBusy) return;
+		if (!window.confirm('Linoa との接続を解除しますか？KNOTIA から Linoa のコミュニティ管理・チャットにアクセスできなくなります。')) return;
+		integrationBusy = true;
+		integrationError = '';
+		integrationNotice = '';
+		try {
+			await api.integrationDisconnect('linoa');
+			integrationNotice = 'Linoa との接続を解除しました';
+			linoaCommunities = [];
+			linoaUser = null;
+			linoaSelectedCommunityId = null;
+			linoaSelectedChannelId = null;
+			linoaCommunityDetail = null;
+			linoaChannelMessages = [];
+			linoaInvites = [];
+			linoaMembers = [];
+			stopLinoaPolling();
+			integrationsInfo = null;
+			await loadIntegrations();
+		} catch (e) {
+			integrationError = describeError(e);
+		} finally {
+			integrationBusy = false;
+		}
+	}
+
+	function handleIntegrationMessage(event: MessageEvent) {
+		const data = event.data as
+			| { type?: string; provider?: string; status?: string; message?: string }
+			| null
+			| undefined;
+		if (!data || data.type !== 'knotia-integration' || data.provider !== 'linoa') return;
+		if (data.status === 'connected') {
+			integrationError = '';
+			integrationNotice = 'Linoa に接続しました';
+			void loadIntegrations().then(() => {
+				void loadLinoaWorkspace();
+				if (settingsOpen) selectSettingsSection('links', 'chats');
+				else if (view === 'messages') {
+					chatSource = 'linoa';
+					scheduleLinoaPoll();
+				}
+			});
+		} else {
+			integrationNotice = '';
+			integrationError = 'Linoa への接続に失敗しました: ' + (data.message || '不明なエラー');
+			if (settingsOpen) selectSettingsSection('links', 'chats');
 		}
 	}
 
@@ -4257,8 +5061,12 @@
 			} else if (target === 'notifications') {
 				await loadNotifications();
 			} else if (target === 'messages') {
-				if (activeDMId) await loadActiveDMMessages(true);
-				else await loadDMConversations();
+				if (chatSource === 'local' && activeDMId) await loadActiveDMMessages(true);
+				else if (chatSource === 'local') await loadDMConversations();
+				await loadIntegrations();
+				if (chatSource === 'linoa' && linoaConnected && linoaCommunities.length === 0) {
+					await refreshLinoaCommunities();
+				}
 			} else if (target === 'feeds') {
 				await loadFeeds();
 			} else if (target === 'concrnt') {
@@ -4448,6 +5256,7 @@
 		mediaLibraryNotice = '';
 		loadConcrntIdentity();
 		loadMatrixIdentity();
+		void loadIntegrations();
 		void loadBridgeInfo();
 		void loadAtprotoSessionStatus();
 		if (concrntReady) void loadConcrntCommunities();
@@ -7647,7 +8456,7 @@
 		</button>
 	</div>
 {:else}
-	<div class="shell">
+	<div class="shell {view === 'messages' ? 'shell-chat' : ''}">
 		<aside class="nav">
 			<div class="nav-brand">
 				<div class="logo"><img src="/logo.png" alt="" /></div>
@@ -7964,6 +8773,166 @@
 									: dmSelectedParticipants.length > 1
 										? 'グループDMを作成'
 										: '会話を開く'}
+							</button>
+						</div>
+					</div>
+				</div>
+			{/if}
+
+			{#if linoaCommunityModalOpen}
+				<div
+					class="modal-backdrop"
+					role="presentation"
+					onclick={(e) => {
+						if (e.target === e.currentTarget) linoaCommunityModalOpen = false;
+					}}>
+					<div class="modal-card" role="dialog" aria-modal="true" aria-label="Linoa コミュニティ">
+						<h2>{linoaCommunityEditingId ? 'Linoa コミュニティを編集' : 'Linoa コミュニティを作成'}</h2>
+						<p class="muted small">
+							{linoaCommunityEditingId
+								? '名前・説明・公開範囲・参加方式を変更します。変更は Linoa に即時反映されます。'
+								: 'Linoa サーバー上に新しいコミュニティを作成します（既定の general チャンネルが自動作成されます）。'}
+						</p>
+						<label class="field">
+							コミュニティ名
+							<input bind:value={linoaCommunityName} maxlength="100" placeholder="例: KNOTIA 開発者" />
+						</label>
+						{#if !linoaCommunityEditingId}
+							<label class="field">
+								ローカルパート（任意）
+								<input bind:value={linoaCommunityLocalpart} maxlength="32" placeholder="例: knotia-dev（空欄で自動生成）" />
+							</label>
+						{/if}
+						<label class="field">
+							説明
+							<textarea bind:value={linoaCommunityDescription} rows="3" maxlength="1000" placeholder="コミュニティの説明"></textarea>
+						</label>
+						<div class="linoa-form-grid">
+							<label class="field">
+								公開範囲
+								<select bind:value={linoaCommunityVisibility}>
+									<option value="public">公開（ディレクトリに表示）</option>
+									<option value="unlisted">非公開（一覧外）</option>
+								</select>
+							</label>
+							<label class="field">
+								参加方式
+								<select bind:value={linoaCommunityJoinPolicy}>
+									<option value="invite">招待制</option>
+									<option value="open">誰でも参加</option>
+									<option value="approval">承認制</option>
+								</select>
+							</label>
+						</div>
+						<div class="composer-row">
+							<div class="spacer"></div>
+							<button class="ghost sm" onclick={() => (linoaCommunityModalOpen = false)} disabled={linoaCommunityBusy}>
+								キャンセル
+							</button>
+							<button class="primary sm" onclick={() => void saveLinoaCommunity()} disabled={linoaCommunityBusy || !linoaCommunityName.trim()}>
+								{linoaCommunityBusy ? '保存中…' : linoaCommunityEditingId ? '更新' : '作成'}
+							</button>
+						</div>
+					</div>
+				</div>
+			{/if}
+
+			{#if linoaDiscoverOpen}
+				<div
+					class="modal-backdrop"
+					role="presentation"
+					onclick={(e) => {
+						if (e.target === e.currentTarget) linoaDiscoverOpen = false;
+					}}>
+					<div class="modal-card linoa-discover-modal" role="dialog" aria-modal="true" aria-label="Linoa コミュニティを探す">
+						<div class="section-bar">
+							<h2>Linoa コミュニティを探す</h2>
+							<span class="spacer"></span>
+							<button class="icon-btn" onclick={() => (linoaDiscoverOpen = false)} aria-label="閉じる" title="閉じる">
+								<Icon name="close" size={18} />
+							</button>
+						</div>
+						<div class="dm-panel-search">
+							<Icon name="search" size={15} />
+							<input
+								bind:value={linoaDiscoverQuery}
+								placeholder="コミュニティ名・ハンドルで検索"
+								onkeydown={(e) => {
+									if (e.key === 'Enter') {
+										e.preventDefault();
+										void searchLinoaDiscover();
+									}
+								}} />
+							<button class="primary sm" onclick={() => void searchLinoaDiscover()} disabled={linoaDiscoverLoading}>
+								{linoaDiscoverLoading ? '検索中…' : '検索'}
+							</button>
+						</div>
+						{#if linoaDiscoverError}<div class="banner error">{linoaDiscoverError}</div>{/if}
+						<label class="field">
+							招待コード（招待制コミュニティに参加する場合）
+							<input bind:value={linoaDiscoverInviteCode} placeholder="招待コード / 招待 URL のコード" autocomplete="off" />
+						</label>
+						<div class="linoa-discover-list">
+							{#if !linoaDiscoverLoading && linoaDiscoverResults.length === 0}
+								<p class="muted small">該当する公開コミュニティはありません。</p>
+							{/if}
+							{#each linoaDiscoverResults as community (community.community_id)}
+								<div class="linoa-discover-row">
+									<span class="linoa-avatar">{(community.name || '?').slice(0, 1).toUpperCase()}</span>
+									<div class="linoa-member-main">
+										<strong>{community.name}</strong>
+										<span class="muted small">
+											{community.handle || community.community_id}{community.member_count ? ` · ${community.member_count} 人` : ''}{community.join_policy ? ` · ${linoaJoinPolicyLabel(community.join_policy)}` : ''}
+										</span>
+										{#if community.description}<span class="muted small">{community.description}</span>{/if}
+									</div>
+									<button class="primary sm" onclick={() => void joinLinoaCommunity(community)} disabled={linoaDiscoverBusy}>
+										参加
+									</button>
+								</div>
+							{/each}
+						</div>
+					</div>
+				</div>
+			{/if}
+
+			{#if linoaChannelModalOpen}
+				<div
+					class="modal-backdrop"
+					role="presentation"
+					onclick={(e) => {
+						if (e.target === e.currentTarget) linoaChannelModalOpen = false;
+					}}>
+					<div class="modal-card" role="dialog" aria-modal="true" aria-label="Linoa チャンネル">
+						<h2>{linoaChannelEditingId ? 'Linoa チャンネルを編集' : 'Linoa チャンネルを作成'}</h2>
+						<label class="field">
+							チャンネル名
+							<input bind:value={linoaChannelName} maxlength="64" placeholder="例: announcements" />
+						</label>
+						<label class="field">
+							トピック（任意）
+							<textarea bind:value={linoaChannelTopic} rows="2" maxlength="300" placeholder="チャンネルの説明"></textarea>
+						</label>
+						<div class="linoa-form-grid">
+							<label class="field">
+								公開範囲
+								<select bind:value={linoaChannelVisibility}>
+									<option value="public">公開（全メンバー）</option>
+									<option value="restricted">制限付き（ロール限定）</option>
+								</select>
+							</label>
+							<label class="field">
+								スローモード（秒・0 = オフ）
+								<input type="number" min="0" max="21600" bind:value={linoaChannelSlowmode} />
+							</label>
+						</div>
+						<div class="composer-row">
+							<div class="spacer"></div>
+							<button class="ghost sm" onclick={() => (linoaChannelModalOpen = false)} disabled={linoaChannelBusy}>
+								キャンセル
+							</button>
+							<button class="primary sm" onclick={() => void saveLinoaChannel()} disabled={linoaChannelBusy || !linoaChannelName.trim()}>
+								{linoaChannelBusy ? '保存中…' : linoaChannelEditingId ? '更新' : '作成'}
 							</button>
 						</div>
 					</div>
@@ -8351,156 +9320,546 @@
 						<p class="empty">該当する通知はありません。</p>
 					{/if}
 				</section>
-				{:else if view === 'messages'}
-					{#if activeDMId}
-						<section class="dm-thread">
-							<div class="dm-thread-head">
-								<button class="icon-btn" onclick={closeDM} title="会話一覧へ" aria-label="会話一覧へ">
-									<Icon name="arrowLeft" size={18} />
+{:else if view === 'messages'}
+				<div class="dm-workspace {chatSource === 'local' && activeDMId ? 'local-active' : ''} {chatSource === 'linoa' && linoaSelectedCommunityId ? 'linoa-active' : ''}" aria-label="メッセージ">
+					<aside class="dm-rail" aria-label="チャットサービス">
+						<div class="dm-rail-brand" title="KNOTIA メッセージ">
+							<img src="/logo.png" alt="" />
+						</div>
+						<button
+							class="dm-rail-btn {chatSource === 'local' ? 'active' : ''}"
+							onclick={() => selectChatSource('local')}
+							title="KNOTIA DM"
+							aria-label="KNOTIA DM">
+							<Icon name="mail" size={20} />
+							{#if dmUnreadCount > 0}<span class="dm-rail-badge">{dmUnreadCount > 99 ? '99+' : dmUnreadCount}</span>{/if}
+						</button>
+						<button
+							class="dm-rail-btn {chatSource === 'linoa' ? 'active' : ''}"
+							onclick={() => selectChatSource('linoa')}
+							title="Linoa"
+							aria-label="Linoa">
+							<span class="dm-rail-glyph linoa">L</span>
+							{#if linoaConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
+						</button>
+						<button
+							class="dm-rail-btn planned {chatSource === 'fluxer' ? 'active' : ''}"
+							onclick={() => selectChatSource('fluxer')}
+							title="Fluxer（準備中）"
+							aria-label="Fluxer（準備中）">
+							<span class="dm-rail-glyph fluxer">F</span>
+						</button>
+						<button
+							class="dm-rail-btn planned {chatSource === 'zulip' ? 'active' : ''}"
+							onclick={() => selectChatSource('zulip')}
+							title="Zulip（準備中）"
+							aria-label="Zulip（準備中）">
+							<span class="dm-rail-glyph zulip">Z</span>
+						</button>
+						<div class="dm-rail-spacer"></div>
+						<button
+							class="dm-rail-btn"
+							onclick={() => void openSettings('links', 'chats')}
+							title="チャット連携の設定"
+							aria-label="チャット連携の設定">
+							<Icon name="settings" size={19} />
+						</button>
+						<button
+							class="dm-rail-avatar"
+							onclick={() => void openSettings('profile')}
+							title="プロフィール設定"
+							aria-label="プロフィール設定">
+							{@render avatar(me, 'sm')}
+						</button>
+					</aside>
+
+					{#if chatSource === 'local'}
+						<aside class="dm-side-panel {activeDMId ? 'mobile-hide' : ''}">
+							<div class="dm-panel-head">
+								<h2>メッセージ</h2>
+								<button class="icon-btn" onclick={openDMCreate} title="新しいメッセージ" aria-label="新しいメッセージ">
+									<Icon name="plus" size={18} />
 								</button>
-								<div class="dm-thread-title">
-									<strong>{activeDM?.display_title || 'メッセージ'}</strong>
-									{#if activeDM?.kind === 'group'}
-										<span class="muted small">
-											{activeDM.participants.length} 人 ·
-											{activeDM.participants.map((p) => p.display_name || p.handle).join(' / ')}
-										</span>
-									{:else if activeDM?.other_participants?.[0]}
-										<span class="muted small">{activeDM.other_participants[0].handle}</span>
-									{/if}
-								</div>
 							</div>
-							<div class="dm-messages" bind:this={dmMessagesEl}>
-								{#if dmLoading}
-									<p class="empty">読み込み中…</p>
+							<div class="dm-panel-search">
+								<Icon name="search" size={15} />
+								<input bind:value={dmSearch} placeholder="検索" aria-label="会話を検索" />
+								{#if dmSearch}<button class="link-btn" onclick={() => (dmSearch = '')} aria-label="検索をクリア">×</button>{/if}
+							</div>
+							<div class="dm-panel-list">
+								{#if dmFilteredConversations.length === 0}
+									<p class="dm-panel-empty">{dmSearch ? '一致する会話はありません。' : 'まだ会話はありません。'}</p>
 								{/if}
-								{#if !dmLoading && dmMessages.length === 0}
-									<p class="empty">まだメッセージはありません。最初のメッセージを送ってみましょう。</p>
-								{/if}
-								{#each dmMessages as msg (msg.id)}
-									<div class="dm-message {msg.sender_id === me.id ? 'mine' : ''}">
-										{#if msg.sender_id !== me.id}
-											{@render avatar({ display_name: msg.sender.display_name, avatar_url: msg.sender.avatar_url }, 'xs')}
-										{/if}
-										<div class="dm-bubble-wrap">
-											{#if activeDM?.kind === 'group' && msg.sender_id !== me.id}
-												<div class="dm-sender">{msg.sender.display_name || msg.sender.handle || msg.sender.id}</div>
-											{/if}
-											<div class="dm-bubble">
-												{#if msg.content}<div class="dm-content">{msg.content}</div>{/if}
-												{#if msg.attachments && msg.attachments.length > 0}
-													<div class="dm-attachments">
-														{#each msg.attachments as att (att.url)}
-															{#if att.media_type?.startsWith('image/')}
-																<a href={att.url} target="_blank" rel="noreferrer">
-																	<img src={att.url} alt={att.description ?? ''} loading="lazy" />
-																</a>
-															{:else if att.media_type?.startsWith('video/')}
-																<!-- svelte-ignore a11y_media_has_caption -->
-																<video controls preload="metadata" src={att.url}></video>
-															{:else if att.media_type?.startsWith('audio/')}
-																<audio controls src={att.url}></audio>
-															{:else}
-																<a href={att.url} target="_blank" rel="noreferrer">{att.description || att.url}</a>
-															{/if}
-														{/each}
-													</div>
-												{/if}
+								{#each dmFilteredConversations as conv (conv.id)}
+									<button class="dm-conv-item {activeDMId === conv.id ? 'active' : ''}" onclick={() => openDM(conv)}>
+										{@render avatar({ display_name: conv.display_title, avatar_url: conv.other_participants?.[0]?.avatar_url }, 'sm')}
+										<div class="dm-conv-main">
+											<div class="dm-conv-top">
+												<strong>{conv.display_title}</strong>
+												{#if conv.kind === 'group'}<span class="vis-tag">グループ</span>{/if}
+												<span class="muted tiny dm-conv-time">{timeAgo(conv.updated_at)}</span>
 											</div>
-											<div class="dm-meta">
-												<span>{new Date(msg.created_at).toLocaleString('ja-JP')}</span>
-												{#if msg.sender_id === me.id}
-													<button class="link-btn" onclick={() => deleteDM(msg)} disabled={busy}>削除</button>
-												{/if}
+											<div class="dm-conv-preview">
+												<span class="muted small">
+													{#if conv.last_message}
+														{conv.last_message.sender_id === me?.id ? '自分: ' : ''}{conv.last_message.content || '添付ファイル'}
+													{:else}
+														メッセージはまだありません
+													{/if}
+												</span>
+												{#if conv.unread_count > 0}<span class="dm-unread-badge">{conv.unread_count}</span>{/if}
 											</div>
 										</div>
-									</div>
+									</button>
 								{/each}
 							</div>
-							<div class="dm-composer">
-								{#if dmAttachments.length > 0}
-									<div class="dm-attachment-preview">
-										{#each dmAttachments as att (att.url)}
-											<span class="dm-attachment-chip">
-												{att.media_type?.startsWith('image/')
-													? '画像'
-													: att.media_type?.startsWith('video/')
-														? '動画'
-														: att.media_type?.startsWith('audio/')
-															? '音声'
-															: '添付'}
-												<button
-													class="link-btn"
-													onclick={() => (dmAttachments = dmAttachments.filter((a) => a.url !== att.url))}
-													aria-label="添付を削除">×</button>
+						</aside>
+						<section class="dm-main-panel">
+							{#if activeDMId}
+								<header class="dm-thread-head">
+									<button class="icon-btn dm-mobile-back" onclick={closeDM} title="会話一覧へ" aria-label="会話一覧へ">
+										<Icon name="arrowLeft" size={18} />
+									</button>
+									{@render avatar({ display_name: activeDM?.display_title, avatar_url: activeDM?.other_participants?.[0]?.avatar_url }, 'sm')}
+									<div class="dm-thread-title">
+										<strong>{activeDM?.display_title || 'メッセージ'}</strong>
+										{#if activeDM?.kind === 'group'}
+											<span class="muted small">
+												{activeDM.participants.length} 人 ·
+												{activeDM.participants.map((p) => p.display_name || p.handle).join(' / ')}
 											</span>
-										{/each}
+										{:else if activeDM?.other_participants?.[0]}
+											<span class="muted small">{activeDM.other_participants[0].handle}</span>
+										{/if}
 									</div>
-								{/if}
-								<div class="dm-composer-row">
-									<label class="icon-btn dm-media-btn" title="メディアを添付">
+									<div class="spacer"></div>
+									<button class="icon-btn" onclick={() => void loadActiveDMMessages(true)} title="更新" aria-label="更新">
+										<Icon name="refresh" size={16} />
+									</button>
+								</header>
+								<div class="dm-messages" bind:this={dmMessagesEl}>
+									{#if dmLoading}
+										<p class="empty">読み込み中…</p>
+									{/if}
+									{#if !dmLoading && dmMessages.length === 0}
+										<p class="empty">まだメッセージはありません。最初のメッセージを送ってみましょう。</p>
+									{/if}
+									{#each dmMessages as msg (msg.id)}
+										<div class="dm-message {msg.sender_id === me.id ? 'mine' : ''}">
+											{#if msg.sender_id !== me.id}
+												{@render avatar({ display_name: msg.sender.display_name, avatar_url: msg.sender.avatar_url }, 'xs')}
+											{/if}
+											<div class="dm-bubble-wrap">
+												{#if activeDM?.kind === 'group' && msg.sender_id !== me.id}
+													<div class="dm-sender">{msg.sender.display_name || msg.sender.handle || msg.sender.id}</div>
+												{/if}
+												<div class="dm-bubble">
+													{#if msg.content}<div class="dm-content">{msg.content}</div>{/if}
+													{#if msg.attachments && msg.attachments.length > 0}
+														<div class="dm-attachments">
+															{#each msg.attachments as att (att.url)}
+																{#if att.media_type?.startsWith('image/')}
+																	<a href={att.url} target="_blank" rel="noreferrer">
+																		<img src={att.url} alt={att.description ?? ''} loading="lazy" />
+																	</a>
+																{:else if att.media_type?.startsWith('video/')}
+																	<!-- svelte-ignore a11y_media_has_caption -->
+																	<video controls preload="metadata" src={att.url}></video>
+																{:else if att.media_type?.startsWith('audio/')}
+																	<audio controls src={att.url}></audio>
+																{:else}
+																	<a href={att.url} target="_blank" rel="noreferrer">{att.description || att.url}</a>
+																{/if}
+															{/each}
+														</div>
+													{/if}
+												</div>
+												<div class="dm-meta">
+													<span>{new Date(msg.created_at).toLocaleString('ja-JP')}</span>
+													{#if msg.sender_id === me.id}
+														<button class="link-btn" onclick={() => deleteDM(msg)} disabled={busy}>削除</button>
+													{/if}
+												</div>
+											</div>
+										</div>
+									{/each}
+								</div>
+								<div class="dm-composer">
+									{#if dmAttachments.length > 0}
+										<div class="dm-attachment-preview">
+											{#each dmAttachments as att (att.url)}
+												<span class="dm-attachment-chip">
+													{att.media_type?.startsWith('image/')
+														? '画像'
+														: att.media_type?.startsWith('video/')
+															? '動画'
+															: att.media_type?.startsWith('audio/')
+																? '音声'
+																: '添付'}
+													<button
+														class="link-btn"
+														onclick={() => (dmAttachments = dmAttachments.filter((a) => a.url !== att.url))}
+														aria-label="添付を削除">×</button>
+												</span>
+											{/each}
+										</div>
+									{/if}
+									<div class="dm-composer-row">
+										<label class="icon-btn dm-media-btn" title="メディアを添付">
+											<Icon name="plus" size={18} />
+											<input
+												type="file"
+												accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,audio/mpeg"
+												onchange={onDMFile}
+												disabled={dmUploading} />
+										</label>
+										<textarea
+											bind:value={dmText}
+											rows="1"
+											maxlength="4000"
+											placeholder="メッセージを入力…（Enter で送信 / Shift+Enter で改行）"
+											onkeydown={(e) => {
+												if (e.key === 'Enter' && !e.shiftKey) {
+													e.preventDefault();
+													void sendDM();
+												}
+											}}></textarea>
+										<button
+											class="primary sm"
+											onclick={sendDM}
+											disabled={dmSending || dmUploading || (!dmText.trim() && dmAttachments.length === 0)}>
+											{dmSending ? '送信中…' : '送信'}
+										</button>
+									</div>
+								</div>
+							{:else}
+								<div class="dm-empty-main">
+									<div class="dm-empty-icon"><Icon name="mail" size={30} /></div>
+									<h2>新しいチャット（プレビュー）</h2>
+									<p>左の一覧から会話を選ぶか、新しい会話を始めてください。</p>
+									<button class="primary sm" onclick={openDMCreate}><Icon name="plus" size={15} /> 新しいメッセージ</button>
+								</div>
+							{/if}
+						</section>
+					{:else if chatSource === 'linoa'}
+						<aside class="dm-side-panel {linoaSelectedCommunityId ? 'mobile-hide' : ''}">
+							<div class="dm-panel-head">
+								<h2>Linoa</h2>
+								<div class="dm-panel-head-actions">
+									<button class="icon-btn" onclick={openLinoaDiscover} title="コミュニティを探す" aria-label="コミュニティを探す" disabled={!linoaConnected}>
+										<Icon name="search" size={17} />
+									</button>
+									<button class="icon-btn" onclick={openLinoaCreateCommunity} title="コミュニティを作成" aria-label="コミュニティを作成" disabled={!linoaConnected}>
 										<Icon name="plus" size={18} />
-										<input
-											type="file"
-											accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,audio/mpeg"
-											onchange={onDMFile}
-											disabled={dmUploading} />
-									</label>
-									<textarea
-										bind:value={dmText}
-										rows="1"
-										maxlength="4000"
-										placeholder="メッセージを入力…（Enter で送信 / Shift+Enter で改行）"
-										onkeydown={(e) => {
-											if (e.key === 'Enter' && !e.shiftKey) {
-												e.preventDefault();
-												void sendDM();
-											}
-										}}></textarea>
-									<button
-										class="primary sm"
-										onclick={sendDM}
-										disabled={dmSending || dmUploading || (!dmText.trim() && dmAttachments.length === 0)}>
-										{dmSending ? '送信中…' : '送信'}
 									</button>
 								</div>
 							</div>
-						</section>
-					{:else}
-						<section class="list-page dm-list-page">
-							<div class="section-bar">
-								<span>会話一覧</span>
-								<span class="spacer"></span>
-								<button class="primary sm" onclick={openDMCreate}>+ 新しいメッセージ</button>
-							</div>
-							{#if dmConversations.length === 0}
-								<p class="empty">まだ会話がありません。「新しいメッセージ」から始めましょう。</p>
-							{/if}
-							{#each dmConversations as conv (conv.id)}
-								<button class="dm-conv-row" onclick={() => openDM(conv)}>
-									{@render avatar({ display_name: conv.display_title, avatar_url: conv.other_participants?.[0]?.avatar_url }, 'sm')}
-									<div class="dm-conv-main">
-										<div class="dm-conv-top">
-											<strong>{conv.display_title}</strong>
-											{#if conv.kind === 'group'}<span class="vis-tag">グループ</span>{/if}
-											<span class="muted small dm-conv-time">{timeAgo(conv.updated_at)}</span>
-										</div>
-										<div class="dm-conv-preview">
-											{#if conv.last_message}
-												<span class="muted small">
-													{conv.last_message.sender_id === me?.id ? '自分: ' : ''}{conv.last_message.content || '添付ファイル'}
-												</span>
-											{:else}
-												<span class="muted small">メッセージはまだありません</span>
+							{#if !linoaConnected}
+								<div class="dm-linoa-connect">
+									<div class="dm-empty-icon"><span class="dm-rail-glyph linoa large">L</span></div>
+									<h3>Linoa に接続</h3>
+									<p class="muted small">Linoa アカウントでログインすると、KNOTIA から Linoa のコミュニティ・チャンネル・招待・メッセージを管理できます。</p>
+									{#if linoaConnection?.needs_reconnect}
+										<p class="banner error small">認証の有効期限が切れました。再接続してください。</p>
+									{/if}
+									<button class="primary sm" onclick={() => void openSettings('links', 'chats')}>接続設定を開く</button>
+								</div>
+							{:else}
+								<div class="dm-panel-search">
+									<Icon name="search" size={15} />
+									<input bind:value={linoaCommunitySearch} placeholder="コミュニティ・チャンネルを検索" aria-label="Linoa を検索" />
+									{#if linoaCommunitySearch}<button class="link-btn" onclick={() => (linoaCommunitySearch = '')} aria-label="検索をクリア">×</button>{/if}
+								</div>
+								{#if linoaConnection?.needs_reconnect}
+									<button class="banner error small dm-reconnect-banner" onclick={() => void openSettings('links', 'chats')}>再接続が必要です — 設定を開く</button>
+								{/if}
+								<div class="dm-panel-list">
+									{#if linoaCommunitiesLoading && linoaCommunities.length === 0}
+										<p class="dm-panel-empty">読み込み中…</p>
+									{:else if linoaFilteredCommunities.length === 0}
+										<p class="dm-panel-empty">{linoaCommunitySearch ? '一致する項目はありません。' : 'Linoa のコミュニティはまだありません。'}</p>
+									{/if}
+									{#each linoaFilteredCommunities as community (community.community_id)}
+										<div class="linoa-community-item">
+											<button class="dm-conv-item linoa-community-row {linoaSelectedCommunityId === community.community_id ? 'active' : ''}" onclick={() => void selectLinoaCommunity(community.community_id)}>
+												<span class="linoa-avatar">{(community.name || '?').slice(0, 1).toUpperCase()}</span>
+												<div class="dm-conv-main">
+													<div class="dm-conv-top">
+														<strong>{community.name}</strong>
+													</div>
+													<div class="dm-conv-preview">
+														<span class="muted small">{community.handle || community.community_id}{community.member_count ? ` · ${community.member_count} 人` : ''}</span>
+													</div>
+												</div>
+											</button>
+											{#if linoaSelectedCommunityId === community.community_id && linoaCommunityDetail?.community.community_id === community.community_id}
+												<div class="linoa-channel-list">
+													<button class="linoa-channel-row {linoaSelectedChannelId === null ? 'active' : ''}" onclick={() => openLinoaCommunityOverview()}>
+														<Icon name="settings" size={14} /><span>コミュニティ管理</span>
+													</button>
+													{#each sortedLinoaChannels as channel (channel.channel_id)}
+														<button class="linoa-channel-row {linoaSelectedChannelId === channel.channel_id ? 'active' : ''}" onclick={() => void openLinoaChannel(channel)}>
+															<span class="linoa-channel-hash">#</span>
+															<span>{channel.name}</span>
+															{#if channel.visibility === 'restricted'}<Icon name="lock" size={12} />{/if}
+														</button>
+													{/each}
+													<button class="linoa-channel-row add" onclick={openLinoaCreateChannel}><Icon name="plus" size={14} /><span>チャンネルを追加</span></button>
+												</div>
 											{/if}
-											{#if conv.unread_count > 0}<span class="dm-unread-badge">{conv.unread_count}</span>{/if}
+										</div>
+									{/each}
+									{#if linoaCommunities.length === 0 && !linoaCommunitiesLoading}
+										<div class="linoa-sidebar-actions">
+											<button class="ghost sm" onclick={openLinoaDiscover}><Icon name="search" size={14} /> コミュニティを探す</button>
+											<button class="ghost sm" onclick={openLinoaCreateCommunity}><Icon name="plus" size={14} /> 作成する</button>
+										</div>
+									{/if}
+								</div>
+								<div class="dm-panel-footer">
+									<span class="muted small linoa-account">{linoaConnection?.external_display_name || linoaConnection?.external_handle || 'Linoa'}</span>
+									<button class="link-btn small" onclick={() => void refreshLinoaCommunities()} disabled={linoaCommunitiesLoading}>
+										<Icon name="refresh" size={13} /> 更新
+									</button>
+								</div>
+							{/if}
+						</aside>
+						<section class="dm-main-panel">
+							{#if !linoaConnected}
+								<div class="dm-empty-main">
+									<div class="dm-empty-icon"><span class="dm-rail-glyph linoa large">L</span></div>
+									<h2>Linoa と連携</h2>
+									<p>Linoa にログインして、KNOTIA からコミュニティ・チャンネル・招待・メッセージをまとめて管理。</p>
+									<button class="primary sm" onclick={() => void openSettings('links', 'chats')}>Linoa に接続する</button>
+								</div>
+							{:else if linoaSelectedChannelId && linoaSelectedChannel}
+								<header class="dm-thread-head">
+									<button class="icon-btn dm-mobile-back" onclick={() => (linoaSelectedChannelId = null)} title="コミュニティ管理へ" aria-label="コミュニティ管理へ">
+										<Icon name="arrowLeft" size={18} />
+									</button>
+									<div class="dm-thread-title">
+										<strong><span class="linoa-channel-hash">#</span> {linoaSelectedChannel.name}</strong>
+										<span class="muted small">{linoaSelectedCommunity?.name}{linoaSelectedChannel.topic ? ` · ${linoaSelectedChannel.topic}` : ''}</span>
+									</div>
+									<div class="spacer"></div>
+									<button class="ghost sm" onclick={() => openLinoaCommunityOverview()}>
+										<Icon name="settings" size={14} /> 管理
+									</button>
+									<button class="icon-btn" onclick={() => void loadLinoaMessages(true)} title="更新" aria-label="更新" disabled={linoaMessagesLoading}>
+										<Icon name="refresh" size={16} />
+									</button>
+								</header>
+								{#if linoaWorkspaceError}<div class="banner error dm-main-banner">{linoaWorkspaceError}</div>{/if}
+								{#if linoaWorkspaceNotice}<div class="banner info dm-main-banner">{linoaWorkspaceNotice}</div>{/if}
+								<div class="dm-messages" bind:this={linoaMessagesEl}>
+									{#if linoaMessagesLoading && linoaChannelMessages.length === 0}
+										<p class="empty">読み込み中…</p>
+									{/if}
+									{#if !linoaMessagesLoading && linoaChannelMessages.length === 0}
+										<p class="empty">まだメッセージはありません。最初のメッセージを送ってみましょう。</p>
+									{/if}
+									{#each linoaChannelMessages as msg (msg.id)}
+										<div class="dm-message {linoaMessageIsMine(msg.actor) ? 'mine' : ''}">
+											{#if !linoaMessageIsMine(msg.actor)}
+												{@render avatar({ display_name: linoaDisplayName(msg.actor), avatar_url: undefined }, 'xs')}
+											{/if}
+											<div class="dm-bubble-wrap">
+												<div class="dm-sender">{linoaDisplayName(msg.actor)} <span class="muted tiny">{msg.actor}</span></div>
+												<div class="dm-bubble"><div class="dm-content">{msg.content}</div></div>
+												<div class="dm-meta">
+													<span>{msg.createdAt ? new Date(msg.createdAt).toLocaleString('ja-JP') : ''}</span>
+													{#if msg.edited}<span>編集済み</span>{/if}
+													{#if linoaMessageIsMine(msg.actor)}
+														<button class="link-btn" onclick={() => void deleteLinoaMessage(msg)} disabled={busy}>削除</button>
+													{/if}
+												</div>
+											</div>
+										</div>
+									{/each}
+								</div>
+								<div class="dm-composer">
+									<div class="dm-composer-row">
+										<textarea
+											bind:value={linoaMessageText}
+											rows="1"
+											maxlength="8000"
+											placeholder="#{linoaSelectedChannel.name} にメッセージを送信…（Enter で送信 / Shift+Enter で改行）"
+											onkeydown={(e) => {
+												if (e.key === 'Enter' && !e.shiftKey) {
+													e.preventDefault();
+													void sendLinoaMessage();
+												}
+											}}></textarea>
+										<button class="primary sm" onclick={() => void sendLinoaMessage()} disabled={linoaSending || !linoaMessageText.trim()}>
+											{linoaSending ? '送信中…' : '送信'}
+										</button>
+									</div>
+									<p class="muted tiny">Linoa のチャンネルへ送信します（KNOTIA には保存されません）。</p>
+								</div>
+							{:else if linoaSelectedCommunity}
+								<div class="linoa-manage-scroll">
+									<header class="dm-thread-head">
+										<button class="icon-btn dm-mobile-back" onclick={() => void selectLinoaCommunity('')} title="一覧へ" aria-label="一覧へ">
+											<Icon name="arrowLeft" size={18} />
+										</button>
+										<div class="dm-thread-title">
+											<strong>{linoaSelectedCommunity.name}</strong>
+											<span class="muted small">{linoaSelectedCommunity.handle || linoaSelectedCommunity.community_id}</span>
+										</div>
+										<div class="spacer"></div>
+										<button class="icon-btn" onclick={() => void loadLinoaCommunity(linoaSelectedCommunity.community_id)} title="更新" aria-label="更新">
+											<Icon name="refresh" size={16} />
+										</button>
+									</header>
+									{#if linoaCommunityLoading}<p class="empty">読み込み中…</p>{/if}
+									{#if linoaWorkspaceError}<div class="banner error dm-main-banner">{linoaWorkspaceError}</div>{/if}
+									{#if linoaWorkspaceNotice}<div class="banner info dm-main-banner">{linoaWorkspaceNotice}</div>{/if}
+									<div class="linoa-manage-body">
+										<div class="settings-card">
+											<div class="linoa-manage-head">
+												<div>
+													<h2>{linoaSelectedCommunity.name}</h2>
+													<p class="muted small">{linoaSelectedCommunity.description || '説明はありません。'}</p>
+												</div>
+												<div class="linoa-manage-actions">
+													<button class="ghost sm" onclick={() => openLinoaEditCommunity(linoaSelectedCommunity)}><Icon name="pen" size={14} /> 編集</button>
+													<button class="ghost sm danger" onclick={() => void deleteLinoaCommunity(linoaSelectedCommunity)} disabled={busy}><Icon name="trash" size={14} /> 削除</button>
+												</div>
+											</div>
+											<div class="linoa-meta-grid">
+												<div><span class="muted tiny">コミュニティ ID</span><strong>{linoaSelectedCommunity.community_id}</strong></div>
+												<div><span class="muted tiny">オーナー</span><strong>{linoaSelectedCommunity.owner || '-'}</strong></div>
+												<div><span class="muted tiny">公開範囲</span><strong>{linoaVisibilityLabel(linoaSelectedCommunity.visibility)}</strong></div>
+												<div><span class="muted tiny">参加方式</span><strong>{linoaJoinPolicyLabel(linoaSelectedCommunity.join_policy)}</strong></div>
+												<div><span class="muted tiny">メンバー</span><strong>{linoaSelectedCommunity.member_count ?? '-'} 人</strong></div>
+												<div><span class="muted tiny">権限</span><strong>{linoaSelectedCommunity.permissions?.length ? linoaSelectedCommunity.permissions?.join(', ') : '一般メンバー'}</strong></div>
+											</div>
+											<div class="composer-row" style="margin-top: 10px; flex-wrap: wrap">
+												<button class="ghost sm" onclick={() => void leaveLinoaCommunity(linoaSelectedCommunity)} disabled={busy}>コミュニティから退出</button>
+												{#if linoaSelectedCommunity.handle}<span class="muted small">Linoa ハンドル: <code>{linoaSelectedCommunity.handle}</code></span>{/if}
+											</div>
+										</div>
+
+										<div class="settings-card">
+											<div class="section-bar">
+												<h2><Icon name="hash" size={16} /> チャンネル</h2>
+												<span class="spacer"></span>
+												<button class="primary sm" onclick={openLinoaCreateChannel}><Icon name="plus" size={14} /> 追加</button>
+											</div>
+											{#each sortedLinoaChannels as channel (channel.channel_id)}
+												<div class="linoa-channel-manage-row">
+													<div class="linoa-channel-manage-main">
+														<strong># {channel.name}</strong>
+														<span class="muted small">{channel.topic || 'トピックなし'} · {linoaVisibilityLabel(channel.visibility)}{(channel.slowmode_seconds ?? 0) > 0 ? ` · スローモード ${channel.slowmode_seconds}s` : ''}</span>
+													</div>
+													<button class="ghost sm" onclick={() => void openLinoaChannel(channel)}>開く</button>
+													<button class="icon-btn" onclick={() => openLinoaEditChannel(channel)} title="編集" aria-label="編集"><Icon name="pen" size={15} /></button>
+													<button class="icon-btn danger" onclick={() => void deleteLinoaChannel(channel)} title="削除" aria-label="削除" disabled={busy}><Icon name="trash" size={15} /></button>
+												</div>
+											{/each}
+											{#if sortedLinoaChannels.length === 0}<p class="muted small">チャンネルはありません。</p>{/if}
+										</div>
+
+										<div class="settings-card">
+											<div class="section-bar">
+												<h2><Icon name="link" size={16} /> 招待コード</h2>
+												<span class="spacer"></span>
+											</div>
+											<div class="linoa-invite-form">
+												<label class="field">
+													<span>最大使用回数（0 = 無制限）</span>
+													<input type="number" min="0" bind:value={linoaInviteMaxUses} />
+												</label>
+												<label class="field">
+													<span>有効期限（任意・RFC3339 UTC）</span>
+													<input bind:value={linoaInviteExpiresAt} placeholder="2027-01-01T00:00:00Z" />
+												</label>
+												<button class="primary sm" onclick={() => void createLinoaInvite()} disabled={linoaInviteBusy}>
+													{linoaInviteBusy ? '発行中…' : '招待コードを発行'}
+												</button>
+											</div>
+											{#each linoaInvites as invite (invite.invite_id)}
+												<div class="linoa-invite-row">
+													<div class="linoa-invite-main">
+														<code>{invite.code}</code>
+														<span class="muted small">
+															使用 {invite.uses ?? 0}{invite.max_uses ? ` / ${invite.max_uses}` : ' / 無制限'}
+															{invite.expires_at ? ` · 期限 ${invite.expires_at}` : ''}
+															{invite.revoked ? ' · 失効' : ''}
+														</span>
+													</div>
+													<button class="ghost sm" onclick={() => void copyLinoaInvite(invite)}>コピー</button>
+													<button class="icon-btn danger" onclick={() => void revokeLinoaInvite(invite)} title="失効" aria-label="失効" disabled={busy || invite.revoked}>
+														<Icon name="trash" size={15} />
+													</button>
+												</div>
+											{/each}
+											{#if linoaInvites.length === 0}<p class="muted small">発行済みの招待コードはありません。</p>{/if}
+										</div>
+
+										<div class="settings-card">
+											<div class="section-bar">
+												<h2><Icon name="users" size={16} /> メンバー（{linoaMembers.length}）</h2>
+												<span class="spacer"></span>
+												<button class="ghost sm" onclick={() => void loadLinoaCommunity(linoaSelectedCommunity.community_id)}>更新</button>
+											</div>
+											<div class="linoa-member-list">
+												{#each linoaMembers as member (member.user.user_id)}
+													<div class="linoa-member-row">
+														<span class="linoa-avatar small">{(linoaMemberName(member) || '?').slice(0, 1).toUpperCase()}</span>
+														<div class="linoa-member-main">
+															<strong>{linoaMemberName(member)}</strong>
+															<span class="muted small">{member.user.handle}{member.home_server ? ` · ${member.home_server}` : ''}</span>
+														</div>
+														{#if member.timed_out_until}<span class="vis-tag">タイムアウト中</span>{/if}
+													</div>
+												{/each}
+												{#if linoaMembers.length === 0}<p class="muted small">メンバーを取得できませんでした。</p>{/if}
+											</div>
 										</div>
 									</div>
-								</button>
-							{/each}
+								</div>
+							{:else}
+								{#if linoaWorkspaceError}<div class="banner error dm-main-banner">{linoaWorkspaceError}</div>{/if}
+								{#if linoaWorkspaceNotice}<div class="banner info dm-main-banner">{linoaWorkspaceNotice}</div>{/if}
+								<div class="dm-empty-main">
+									<div class="dm-empty-icon"><span class="dm-rail-glyph linoa large">L</span></div>
+									<h2>新しいチャット（プレビュー）</h2>
+									<p>{linoaCommunities.length > 0 ? '左の一覧からコミュニティとチャンネルを選んでください。' : 'Linoa のコミュニティを作成するか、公開コミュニティを探して参加しましょう。'}</p>
+									<div class="composer-row" style="justify-content: center">
+										<button class="primary sm" onclick={openLinoaCreateCommunity}><Icon name="plus" size={14} /> コミュニティを作成</button>
+										<button class="ghost sm" onclick={openLinoaDiscover}><Icon name="search" size={14} /> コミュニティを探す</button>
+									</div>
+								</div>
+							{/if}
+						</section>
+					{:else}
+						<aside class="dm-side-panel">
+							<div class="dm-panel-head">
+								<h2>{plannedProvider?.name ?? chatSource}</h2>
+								<span class="vis-tag">準備中</span>
+							</div>
+							<div class="dm-panel-list">
+								<p class="dm-panel-empty">このサービスは将来の連携に向けて準備中です。</p>
+							</div>
+						</aside>
+						<section class="dm-main-panel">
+							<div class="dm-empty-main">
+								<div class="dm-empty-icon"><span class="dm-rail-glyph {chatSource} large">{plannedProvider?.name?.slice(0, 1) ?? '?'}</span></div>
+								<h2>{plannedProvider?.name ?? chatSource} 連携（準備中）</h2>
+								<p>{plannedProvider?.description || '将来の連携に向けてプロバイダーを予約済みです。'}</p>
+								{#if plannedProvider?.planned_capabilities?.length}
+									<div class="chips" style="justify-content: center">
+										{#each plannedProvider.planned_capabilities as cap}<span class="chip mini">{cap}</span>{/each}
+									</div>
+								{/if}
+								{#if plannedProvider?.notes}<p class="muted small">{plannedProvider.notes}</p>{/if}
+								<button class="ghost sm" onclick={() => void openSettings('links', 'chats')}>チャット連携の設定を開く</button>
+							</div>
 						</section>
 					{/if}
-				{:else if view === 'bookmarks'}
+				</div>
+								{:else if view === 'bookmarks'}
 					<section class="list-page">
 						<div class="section-bar">
 							<span>保存した投稿</span>
@@ -10733,6 +12092,133 @@
 									</div>
 								</div>
 						</div>
+								<div class="settings-card {settingsSub === 'chats' ? '' : 'subpage-hidden'}">
+									<h2><Icon name="feedback" size={16} /> チャット連携（Linoa / Fluxer / Zulip）</h2>
+									<p class="muted small">
+										Linoa などの外部チャットサービスに OAuth でログインし、KNOTIA からコミュニティ・チャンネル・招待・メッセージを管理できます。
+										Fluxer / Zulip は将来の連携に向けてプロバイダーを予約済みです。
+									</p>
+									{#if integrationError}<div class="banner error" role="alert">{integrationError}</div>{/if}
+									{#if integrationNotice}<div class="banner info">{integrationNotice}</div>{/if}
+									{#if integrationsLoading && !integrationsInfo}
+										<p class="muted small">読み込み中…</p>
+									{/if}
+									{#if linoaProviderInfo}
+										<div class="integration-card">
+											<div class="integration-head">
+												<div class="dm-rail-glyph linoa">L</div>
+												<div class="integration-head-main">
+													<strong>{linoaProviderInfo.name}</strong>
+													<span class="muted small">OAuth 2.0 PKCE · {linoaProviderInfo.scopes?.join(' ') || 'profile read write'}</span>
+												</div>
+												{#if linoaConnected}<span class="vis-tag">接続済み</span>{:else}<span class="vis-tag">未接続</span>{/if}
+											</div>
+											<p class="muted small">{linoaProviderInfo.description}</p>
+											{#if linoaConnected && linoaConnection}
+												<div class="integration-connected">
+													<div><span class="muted tiny">アカウント</span><strong>{linoaConnection.external_display_name || linoaConnection.external_handle || '-'}</strong></div>
+													<div><span class="muted tiny">ハンドル</span><strong>{linoaConnection.external_handle || '-'}</strong></div>
+													<div><span class="muted tiny">サーバー</span><strong>{linoaConnection.server_url}</strong></div>
+													<div><span class="muted tiny">スコープ</span><strong>{linoaConnection.scope || '-'}</strong></div>
+												</div>
+												{#if linoaConnection.needs_reconnect}
+													<div class="banner error small">認証の有効期限が切れました。下の「再接続」を押してください。</div>
+												{/if}
+												<div class="composer-row" style="flex-wrap: wrap; margin-top: 10px">
+													<button
+														class="primary sm"
+														onclick={() => {
+															view = 'messages';
+															chatSource = 'linoa';
+															settingsOpen = false;
+															void refreshLinoaCommunities();
+														}}>
+														Linoa を開く
+													</button>
+													<button class="ghost sm" onclick={() => void startLinoaConnect()} disabled={integrationBusy}>
+														{integrationBusy ? '接続中…' : '再接続'}
+													</button>
+													<button class="ghost sm danger" onclick={() => void disconnectLinoa()} disabled={integrationBusy}>
+														接続を解除
+													</button>
+												</div>
+												<details class="integration-help">
+													<summary>別のクライアント / サーバーで再接続する</summary>
+													<div class="linoa-connect-form">
+														<label class="field">
+															Linoa サーバー URL
+															<input bind:value={linoaServerUrl} placeholder="https://linoa.example" autocomplete="off" />
+														</label>
+														<label class="field">
+															OAuth クライアント ID
+															<input bind:value={linoaClientId} placeholder="cid_…" autocomplete="off" />
+														</label>
+														{#if linoaProviderInfo.redirect_uri}
+															<div class="integration-redirect">
+																<span class="muted small">Linoa アプリに登録するリダイレクト URI（完全一致）</span>
+																<code>{linoaProviderInfo.redirect_uri}</code>
+																<button class="link-btn" onclick={() => void copyToClipboard(linoaProviderInfo?.redirect_uri || '', 'リダイレクト URI をコピーしました')}>コピー</button>
+															</div>
+														{/if}
+													</div>
+												</details>
+											{:else}
+												<div class="linoa-connect-form">
+													<label class="field">
+														Linoa サーバー URL
+														<input bind:value={linoaServerUrl} placeholder="https://linoa.example" autocomplete="off" />
+													</label>
+													<label class="field">
+														OAuth クライアント ID
+														<input bind:value={linoaClientId} placeholder="cid_…（Linoa の Developer apps で発行）" autocomplete="off" />
+													</label>
+													{#if linoaProviderInfo.redirect_uri}
+														<div class="integration-redirect">
+															<span class="muted small">Linoa アプリに登録するリダイレクト URI（完全一致）</span>
+															<code>{linoaProviderInfo.redirect_uri}</code>
+															<button class="link-btn" onclick={() => void copyToClipboard(linoaProviderInfo?.redirect_uri || '', 'リダイレクト URI をコピーしました')}>コピー</button>
+														</div>
+													{/if}
+													<div class="composer-row" style="flex-wrap: wrap">
+														<button
+															class="primary sm"
+															onclick={() => void startLinoaConnect()}
+															disabled={integrationBusy || !(linoaServerUrl.trim() || linoaProviderInfo.default_server_url) || !(linoaClientId.trim() || linoaProviderInfo.default_client_id)}>
+															{integrationBusy ? '接続中…' : 'Linoa にログインして接続'}
+														</button>
+														{#if linoaProviderInfo.docs_url}
+															<a class="ghost sm" href={linoaProviderInfo.docs_url} target="_blank" rel="noreferrer">アプリ登録のドキュメント</a>
+														{/if}
+													</div>
+													<p class="muted small">
+														1. Linoa の「Developer apps」で public クライアントを作成（リダイレクト URI は上記を完全一致で登録、スコープは profile / read / write）。
+														2. client_id を入力して接続を押すと Linoa の認可画面が開きます。ポップアップがブロックされた場合は同じウィンドウで続行します。
+													</p>
+													{#if linoaProviderInfo.notes}<p class="muted small">{linoaProviderInfo.notes}</p>{/if}
+												</div>
+											{/if}
+										</div>
+									{/if}
+									{#each integrationsInfo?.providers?.filter((p) => p.id !== 'linoa') ?? [] as provider (provider.id)}
+										<div class="integration-card planned">
+											<div class="integration-head">
+												<div class="dm-rail-glyph {provider.id}">{provider.name.slice(0, 1)}</div>
+												<div class="integration-head-main">
+													<strong>{provider.name}</strong>
+													<span class="muted small">{provider.auth_type || '準備中'}</span>
+												</div>
+												<span class="vis-tag">準備中</span>
+											</div>
+											<p class="muted small">{provider.description}</p>
+											{#if provider.planned_capabilities?.length}
+												<div class="chips">
+													{#each provider.planned_capabilities as cap}<span class="chip mini">{cap}</span>{/each}
+												</div>
+											{/if}
+											{#if provider.notes}<p class="muted small">{provider.notes}</p>{/if}
+										</div>
+									{/each}
+								</div>
 					{:else if settingsSection === 'security'}
 						<div class="window-section">
 								<div class="settings-card {settingsSub === 'passkeys' ? '' : 'subpage-hidden'}">

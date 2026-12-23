@@ -55,7 +55,7 @@ func TestATProtoPersonalPublishLimitsAndSessionInfo(t *testing.T) {
 	if _, err := a.Publish(ctx, adapter.PublishRequest{Actor: actor, Content: strings.Repeat(family, 300), Visibility: model.VisibilityPublic}); err == nil {
 		t.Errorf("300 family emoji clusters exceed the 3000-byte limit and should be rejected")
 	}
-	// Attachments are rejected by the text-only adapter.
+	// Attachments require a configured media loader and image content type.
 	if _, err := a.Publish(ctx, adapter.PublishRequest{
 		Actor: actor, Content: "with image", Visibility: model.VisibilityPublic,
 		Attachments: []model.Attachment{{URL: "https://example.test/a.png", MediaType: "image/png"}},

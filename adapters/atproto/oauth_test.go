@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -29,7 +31,11 @@ type mockOAuthATProto struct {
 	tokenCalls     int
 	refreshCalls   int
 	createCalls    int
+	uploadCalls    int
 	lastRecordText string
+	lastRecord     map[string]any
+	uploadedTypes  []string
+	uploadedSizes  []int
 	expireNext     bool
 	challenge      string
 	redirectURI    string
@@ -155,17 +161,53 @@ func newMockOAuthATProto(t *testing.T) *mockOAuthATProto {
 				return
 			}
 			writeJSON(http.StatusUnauthorized, map[string]any{"error": "AuthenticationRequired"})
-		case r.Method == http.MethodPost && r.URL.Path == "/xrpc/com.atproto.repo.createRecord":
-			if err := verifyDPoPRequest(r, srv.URL+"/xrpc/com.atproto.repo.createRecord", "pds-nonce-1"); err != nil {
-				if err.Error() == "missing nonce" {
-					w.Header().Set("DPoP-Nonce", "pds-nonce-1")
-					writeJSON(http.StatusUnauthorized, map[string]any{"error": "use_dpop_nonce"})
+		case r.Method == http.MethodGet && r.URL.Path == "/xrpc/app.bsky.feed.getPosts":
+			uri := r.URL.Query().Get("uris")
+			writeJSON(http.StatusOK, map[string]any{"posts": []map[string]any{{
+				"uri": uri, "cid": "cid-quote", "record": map[string]any{"$type": "app.bsky.feed.post"},
+			}}})
+		case r.Method == http.MethodPost && r.URL.Path == "/xrpc/com.atproto.repo.uploadBlob":
+			auth := r.Header.Get("Authorization")
+			if auth != "Bearer password-access-1" {
+				if err := verifyDPoPRequest(r, srv.URL+"/xrpc/com.atproto.repo.uploadBlob", "pds-nonce-1"); err != nil {
+					if err.Error() == "missing nonce" {
+						w.Header().Set("DPoP-Nonce", "pds-nonce-1")
+						writeJSON(http.StatusUnauthorized, map[string]any{"error": "use_dpop_nonce"})
+						return
+					}
+					writeJSON(http.StatusBadRequest, map[string]any{"error": "invalid_dpop_proof", "error_description": err.Error()})
 					return
 				}
-				writeJSON(http.StatusBadRequest, map[string]any{"error": "invalid_dpop_proof", "error_description": err.Error()})
+			}
+			if auth != "DPoP access-oauth-1" && auth != "DPoP access-oauth-2" && auth != "Bearer password-access-1" {
+				writeJSON(http.StatusUnauthorized, map[string]any{"error": "bad token"})
 				return
 			}
+			data, _ := io.ReadAll(r.Body)
+			ct := r.Header.Get("Content-Type")
+			m.mu.Lock()
+			m.uploadCalls++
+			idx := m.uploadCalls
+			m.uploadedTypes = append(m.uploadedTypes, ct)
+			m.uploadedSizes = append(m.uploadedSizes, len(data))
+			m.mu.Unlock()
+			writeJSON(http.StatusOK, map[string]any{"blob": map[string]any{
+				"$type": "blob", "ref": map[string]any{"$link": fmt.Sprintf("bafyfake%d", idx)},
+				"mimeType": ct, "size": len(data),
+			}})
+		case r.Method == http.MethodPost && r.URL.Path == "/xrpc/com.atproto.repo.createRecord":
 			auth := r.Header.Get("Authorization")
+			if auth != "Bearer password-access-1" {
+				if err := verifyDPoPRequest(r, srv.URL+"/xrpc/com.atproto.repo.createRecord", "pds-nonce-1"); err != nil {
+					if err.Error() == "missing nonce" {
+						w.Header().Set("DPoP-Nonce", "pds-nonce-1")
+						writeJSON(http.StatusUnauthorized, map[string]any{"error": "use_dpop_nonce"})
+						return
+					}
+					writeJSON(http.StatusBadRequest, map[string]any{"error": "invalid_dpop_proof", "error_description": err.Error()})
+					return
+				}
+			}
 			m.mu.Lock()
 			expire := m.expireNext
 			if expire && auth == "DPoP access-oauth-1" {
@@ -175,7 +217,7 @@ func newMockOAuthATProto(t *testing.T) *mockOAuthATProto {
 				return
 			}
 			m.mu.Unlock()
-			if auth != "DPoP access-oauth-1" && auth != "DPoP access-oauth-2" {
+			if auth != "DPoP access-oauth-1" && auth != "DPoP access-oauth-2" && auth != "Bearer password-access-1" {
 				writeJSON(http.StatusUnauthorized, map[string]any{"error": "bad token"})
 				return
 			}
@@ -187,6 +229,7 @@ func newMockOAuthATProto(t *testing.T) *mockOAuthATProto {
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			m.mu.Lock()
 			m.createCalls++
+			m.lastRecord = req.Record
 			if text, ok := req.Record["text"].(string); ok {
 				m.lastRecordText = text
 			}

@@ -19,6 +19,26 @@ type Storage interface {
 	Delete(ctx context.Context, key string) error
 }
 
+var objectExtensions = map[string]string{
+	"image/jpeg": ".jpg",
+	"image/png":  ".png",
+	"image/gif":  ".gif",
+	"image/webp": ".webp",
+	"video/mp4":  ".mp4",
+	"video/webm": ".webm",
+	"audio/mpeg": ".mp3",
+}
+
+// ObjectKey returns the storage object key for an uploaded media ID and
+// content type.
+func ObjectKey(id, contentType string) string {
+	ext := objectExtensions[contentType]
+	if ext == "" {
+		ext = ".bin"
+	}
+	return id + ext
+}
+
 // Local stores media objects as files under a directory.
 type Local struct {
 	Dir string

@@ -1,0 +1,46 @@
+{
+  "version": "0.8.52",
+  "released_at": "2026-12-25T00:10:00+09:00",
+  "title": "アップデート: AT Protocol の画像投稿・引用投稿に対応",
+  "summary": "AT Protocol（Bluesky / PDS）への投稿で画像添付（最大4枚・ALTテキスト・2MBまで）と引用投稿に対応しました。画像と引用の併用は recordWithMedia で投稿されます。",
+  "sections": [
+    {
+      "title": "AT Protocol の画像投稿",
+      "items": [
+        "AT Protocol への投稿で、KNOTIA にアップロードした画像（JPEG / PNG / WebP / GIF）を最大4枚まで添付できるようにしました。",
+        "各画像は com.atproto.repo.uploadBlob で PDS にアップロードし、app.bsky.embed.images として投稿レコードに埋め込みます。ALT テキスト（KNOTIA の説明文）と、分かっている場合は aspectRatio（幅・高さ）も設定します。",
+        "画像は 1 枚あたり 2 MB（2,000,000 bytes）までです。2 MB を超える画像、動画・音声、KNOTIA の /media/ 以外の外部 URL は AT Protocol へ投稿せず、理由を表示します。",
+        "アプリパスワードのセッションと Bluesky OAuth（DPoP）セッションの両方で画像アップロードに対応しています。",
+        "AT Protocol を投稿先に含み、動画・音声を添付している場合は、コンポーザーに「AT Protocol は画像のみ添付できます」と警告を表示します。"
+      ]
+    },
+    {
+      "title": "AT Protocol の引用投稿",
+      "items": [
+        "AT Protocol 投稿の引用（app.bsky.embed.record）に対応しました。",
+        "画像と引用を同時に投稿する場合は app.bsky.embed.recordWithMedia を使い、引用レコードと画像埋め込みを1つの投稿にまとめます。",
+        "返信への画像添付、引用への返信など、既存の reply / quote / images の組み合わせも投稿できます。",
+        "AT Protocol 上に存在しない投稿（KNOTIA ネイティブ投稿など）を引用した場合、AT Protocol 側には引用 embed を作らず、本文と添付画像のみを投稿します。"
+      ]
+    },
+    {
+      "title": "確認",
+      "items": [
+        "Svelte チェック（0エラー/0警告）と本番ビルドを実行。",
+        "偽 PDS / OAuth サーバーで uploadBlob（OAuth の DPoP 認証・アプリパスワードの Bearer 認証）、画像 embed、引用 embed、recordWithMedia、2MB 超・動画・外部 URL・5枚以上の拒否をテスト。",
+        "Go テスト全体を実行。",
+        "Service Worker のキャッシュ名を v0.8.52 に更新しました。",
+        "バージョンを 0.8.52 に更新しました。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "AT Protocol へ投稿できる添付は画像のみです。動画・音声・投票・外部リンクカードは未対応です。",
+        "画像のアップロード先は接続している PDS です。KNOTIA 側の 25 MiB アップロード上限とは別に、AT Protocol の 2 MB 上限と 4 枚上限が適用されます。",
+        "引用 embed は AT Protocol 投稿（at:// URI と CID）に対してのみ作成されます。KNOTIA ネイティブ投稿を引用しても AT Protocol 側には引用カードが付きません。",
+        "AT Protocol の投稿は公開（public）のみ対応で、テキストは 300 graphemes / 3000 bytes 上限です。"
+      ]
+    }
+  ]
+}

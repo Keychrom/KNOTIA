@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -33,6 +34,7 @@ import (
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/knp"
 	matrixsync "github.com/knotia-project/knotia/server/matrix"
+	mediapkg "github.com/knotia-project/knotia/server/media"
 	"github.com/knotia-project/knotia/server/migration"
 	"github.com/knotia-project/knotia/server/model"
 	nostrsync "github.com/knotia-project/knotia/server/nostr"
@@ -141,6 +143,18 @@ func main() {
 		logger.Error("invalid media storage configuration", "err", err)
 		os.Exit(1)
 	}
+	var mediaStorageMu sync.RWMutex
+	activeMediaStorage := mediaStorage
+	currentMediaStorage := func() mediapkg.Storage {
+		mediaStorageMu.RLock()
+		defer mediaStorageMu.RUnlock()
+		return activeMediaStorage
+	}
+	setMediaStorage := func(storage mediapkg.Storage) {
+		mediaStorageMu.Lock()
+		activeMediaStorage = storage
+		mediaStorageMu.Unlock()
+	}
 	if mediaStorage != nil && mediaStorage.Name() == "s3" {
 		logger.Info("media storage backend: S3-compatible", "endpoint", cfg("s3_endpoint"),
 			"bucket", cfg("s3_bucket"), "prefix", cfg("s3_prefix"))
@@ -195,6 +209,28 @@ func main() {
 	}
 	logger.Info("nostr bridge identity ready", "npub", nostrBridgeKey.Npub, "key_file", nostrBridgePath)
 	atprotoAdapter := atproto.New()
+	atprotoAdapter.SetAttachmentLoader(func(ctx context.Context, rawURL string) ([]byte, string, error) {
+		if !strings.HasPrefix(rawURL, "/media/") {
+			return nil, "", fmt.Errorf("unsupported media URL")
+		}
+		id := strings.TrimPrefix(rawURL, "/media/")
+		if id == "" || strings.ContainsAny(id, "/\\?#") {
+			return nil, "", fmt.Errorf("invalid media URL")
+		}
+		media, err := st.GetMedia(id)
+		if err != nil {
+			return nil, "", fmt.Errorf("media not found")
+		}
+		storage := currentMediaStorage()
+		if storage == nil {
+			return nil, "", fmt.Errorf("media storage is disabled")
+		}
+		data, err := storage.Get(ctx, mediapkg.ObjectKey(media.ID, media.ContentType))
+		if err != nil {
+			return nil, "", fmt.Errorf("load media: %w", err)
+		}
+		return data, media.ContentType, nil
+	})
 	atprotoAdapter.SetSessionPersistence(st)
 	atprotoAdapter.SetPersistSessions(cfgBool("atproto_persist_sessions"))
 	restoreCtx, cancelRestore := context.WithTimeout(context.Background(), 15*time.Second)
@@ -446,6 +482,7 @@ func main() {
 		apiServer.SetEditWindow(window)
 		apiServer.SetCORSOrigin(values["cors_origin"])
 		feedService.SetAllowPrivate(boolSetting(values["feeds_allow_private"]))
+		setMediaStorage(storage)
 		if storage != nil {
 			apiServer.SetMediaStorage(storage)
 		} else {

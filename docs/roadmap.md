@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.51 — AT Protocol session persistence & startup restore (current)
+## v0.8.52 — AT Protocol image uploads & quote embeds (current)
+
+- [x] Image attachments on AT Protocol posts: up to 4 JPEG/PNG/WebP/GIF images from KNOTIA `/media/` (2 MB each), loaded through configured media storage (local or S3), uploaded with `com.atproto.repo.uploadBlob` (raw body + content type) and embedded as `app.bsky.embed.images` with ALT text + aspectRatio
+- [x] Quote embeds: `app.bsky.embed.record` for AT Protocol posts; `app.bsky.embed.recordWithMedia` when images + quote are combined; native KNOTIA quote targets publish text/images without an AT Protocol quote embed
+- [x] Validation and UI: reject external attachment URLs, non-image media, >4 images and >2 MB images; composer warning for video/audio sent to AT Protocol; updated destination hints, settings text and limits
+- [x] Tests: OAuth DPoP + app-password Bearer uploadBlob, image embed fields (blob ref, alt, aspectRatio), quote/recordWithMedia shapes, invalid attachment rejections; spec `interoperability/atproto.md` v0.8, READMEs, roadmap, release notes `0.8.52.json`
+
+## v0.8.51 — AT Protocol session persistence & startup restore
 
 - [x] Persist OAuth sessions in `model.ATProtoSession` / snapshot `atproto_sessions` (DID, handle, PDS, tokens, expiry, token endpoint, client ID, base64url DPoP private key)
 - [x] Adapter `SessionPersistence` bridge (`SetSessionPersistence`, `SetPersistSessions`, `RestoreSessions`, `SessionPersisted`, `PersistSessionsEnabled`): restore on startup, proactive refresh when expired/near expiry, drop revoked token records, persist rotated tokens

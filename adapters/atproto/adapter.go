@@ -46,6 +46,9 @@ type Adapter struct {
 	persistMu       sync.RWMutex
 	persistence     SessionPersistence
 	persistSessions bool
+
+	mediaMu          sync.RWMutex
+	attachmentLoader AttachmentLoader
 }
 
 var _ adapter.Adapter = (*Adapter)(nil)
@@ -183,9 +186,9 @@ func (a *Adapter) Capabilities(ctx context.Context) (adapter.CapabilitySet, erro
 		Visibilities: []model.Visibility{model.VisibilityPublic},
 		Notes: map[adapter.Capability]string{
 			adapter.CapEmojiReaction: "AT Protocol has no native emoji reactions.",
-			adapter.CapQuote:         "Quote posts are represented with embed records; client support varies.",
+			adapter.CapQuote:         "Quote posts use app.bsky.embed.record (or recordWithMedia with images) for AT Protocol posts.",
 			adapter.CapEdit:          "Records can be replaced, but there is no edit history.",
-			adapter.CapPublish:       "Repository writes use a PDS session created with an app password (POST /api/v1/atproto/session).",
+			adapter.CapPublish:       "Repository writes use a PDS session created with Bluesky OAuth or an app password; images use com.atproto.repo.uploadBlob.",
 			adapter.CapReply:         "Replies are app.bsky.feed.post records with reply root/parent refs.",
 			adapter.CapFollow:        "Follows are app.bsky.graph.follow records.",
 			adapter.CapLike:          "Likes are app.bsky.feed.like records.",

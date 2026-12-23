@@ -1,6 +1,7 @@
 package atproto
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -448,12 +449,18 @@ func dpopHTU(endpoint string) string {
 
 func (a *Adapter) doJSONDPoP(ctx context.Context, method, endpoint string, body any, accessToken string, key *ecdsa.PrivateKey, nonce string) (int, []byte, http.Header, error) {
 	var reader io.Reader
+	contentType := "application/json"
 	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return 0, nil, nil, err
+		if raw, ok := body.(rawHTTPBody); ok {
+			reader = bytes.NewReader(raw.Data)
+			contentType = raw.ContentType
+		} else {
+			raw, err := json.Marshal(body)
+			if err != nil {
+				return 0, nil, nil, err
+			}
+			reader = bytes.NewReader(raw)
 		}
-		reader = strings.NewReader(string(raw))
 	}
 	proof, err := signDPoP(key, method, endpoint, nonce)
 	if err != nil {
@@ -466,7 +473,7 @@ func (a *Adapter) doJSONDPoP(ctx context.Context, method, endpoint string, body 
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", a.userAgent)
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	req.Header.Set("Authorization", "DPoP "+accessToken)
 	req.Header.Set("DPoP", proof)

@@ -729,7 +729,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.51');
+	let currentVersion = $state('0.8.52');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1117,7 +1117,7 @@
 						? '設定 → 連携・Identity で AT Protocol Identity をリンクし、PDS セッションを作成してください（ユーザーごとの設定）'
 						: !connected
 							? 'AT Protocol に未ログインです。設定 → 連携・Identity → AT Protocol から Bluesky でログインしてください（セッションはサーバー再起動で消えます）'
-							: `あなたの AT Protocol アカウント（${atprotoSession?.handle || atprotoSession?.did || ''}${atprotoSession?.pds ? ` @ ${atprotoSession.pds}` : ''}）で投稿します（テキストのみ・300 graphemes 上限）`;
+							: `あなたの AT Protocol アカウント（${atprotoSession?.handle || atprotoSession?.did || ''}${atprotoSession?.pds ? ` @ ${atprotoSession.pds}` : ''}）で投稿します（テキスト + 画像最大4枚・300 graphemes 上限）`;
 					break;
 				}
 				case 'concrnt':
@@ -1173,6 +1173,11 @@
 			if (composerTextStats.graphemes > 300 || composerTextStats.bytes > 3000) {
 				messages.push(
 					`AT Protocol の上限を超えています（${composerTextStats.graphemes}/300 graphemes・${composerTextStats.bytes}/3000 bytes）`
+				);
+			}
+			if (composerAttachments.some((att) => !(att.media_type ?? '').startsWith('image/'))) {
+				messages.push(
+					'AT Protocol は画像（JPEG / PNG / WebP / GIF）のみ添付できます。動画・音声は AT Protocol に投稿されません。'
 				);
 			}
 		}
@@ -12925,7 +12930,7 @@
 									<p class="muted small">
 										ログイン後は、公開（public）投稿が AT Protocol（PDS）にもクロスポストされ、AT Protocol 投稿への返信・いいね・リポストも行えます。
 										投稿先の「AT Protocol」は、リンク済み Identity と PDS セッションが両方有効な場合のみ選択できます。
-										テキストのみ・300 graphemes / 3000 bytes 上限に従い、メディア・投票・引用は未対応です。
+										テキストは 300 graphemes / 3000 bytes 上限、画像は最大4枚（各2MBまで・ALTテキスト対応）を投稿できます。AT Protocol 投稿の引用（embed）と画像との併用（recordWithMedia）に対応し、動画・音声・投票は未対応です。
 									</p>
 								</div>
 								<div class="settings-card {settingsSub === 'concrnt' ? '' : 'subpage-hidden'}">

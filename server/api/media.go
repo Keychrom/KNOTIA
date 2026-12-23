@@ -30,11 +30,7 @@ var mediaExtensions = map[string]string{
 }
 
 func mediaKey(media *model.Media) string {
-	ext := mediaExtensions[media.ContentType]
-	if ext == "" {
-		ext = ".bin"
-	}
-	return media.ID + ext
+	return mediapkg.ObjectKey(media.ID, media.ContentType)
 }
 
 // handleUploadMedia accepts a multipart upload (field "file"), validates it as

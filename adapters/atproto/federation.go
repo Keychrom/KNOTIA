@@ -45,14 +45,26 @@ type didDocument struct {
 	} `json:"service"`
 }
 
+// rawHTTPBody sends raw bytes with an explicit content type instead of JSON.
+type rawHTTPBody struct {
+	Data        []byte
+	ContentType string
+}
+
 func (a *Adapter) doJSON(ctx context.Context, method, endpoint string, body any, bearer string) (int, []byte, error) {
 	var reader io.Reader
+	contentType := "application/json"
 	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return 0, nil, err
+		if raw, ok := body.(rawHTTPBody); ok {
+			reader = bytes.NewReader(raw.Data)
+			contentType = raw.ContentType
+		} else {
+			raw, err := json.Marshal(body)
+			if err != nil {
+				return 0, nil, err
+			}
+			reader = bytes.NewReader(raw)
 		}
-		reader = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
 	if err != nil {
@@ -61,7 +73,7 @@ func (a *Adapter) doJSON(ctx context.Context, method, endpoint string, body any,
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", a.userAgent)
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
@@ -587,9 +599,6 @@ func (a *Adapter) Publish(ctx context.Context, req adapter.PublishRequest) (*ada
 	if err != nil {
 		return nil, err
 	}
-	if len(req.Attachments) > 0 {
-		return nil, fmt.Errorf("atproto: media attachments are not supported by this adapter (text-only post)")
-	}
 	text := req.Content
 	if err := validatePostText(text); err != nil {
 		return nil, err
@@ -606,15 +615,20 @@ func (a *Adapter) Publish(ctx context.Context, req adapter.PublishRequest) (*ada
 			"parent": map[string]string{"uri": parent, "cid": cid},
 		}
 	}
+	var quote map[string]string
 	if req.Quoted != nil && req.Quoted.Identifier != "" {
 		cid, _, _, err := a.resolvePostRef(ctx, req.Quoted.Identifier)
 		if err != nil {
 			return nil, err
 		}
-		record["embed"] = map[string]any{
-			"$type":  "app.bsky.embed.record",
-			"record": map[string]string{"uri": req.Quoted.Identifier, "cid": cid},
-		}
+		quote = map[string]string{"uri": req.Quoted.Identifier, "cid": cid}
+	}
+	images, err := a.uploadImages(ctx, sess, req.Attachments)
+	if err != nil {
+		return nil, err
+	}
+	if embed := buildPostEmbed(images, quote); embed != nil {
+		record["embed"] = embed
 	}
 	uri, _, err := a.createRecord(ctx, sess, "app.bsky.feed.post", record)
 	if err != nil {

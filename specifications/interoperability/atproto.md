@@ -3,7 +3,7 @@
 - Spec: `interoperability/atproto`
 - Protocol: AT Protocol (Bluesky, PDS, Lexicon)
 - Priority: 2
-- Version: 0.7 (reads, identity proofs, PDS sessions, repository writes, OAuth login and session persistence implemented)
+- Version: 0.8 (reads, identity proofs, PDS sessions, repository writes, OAuth login, session persistence, image uploads and quote embeds implemented)
 
 ## 1. Scope
 
@@ -138,11 +138,26 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
   `DELETE /api/v1/atproto/session` logs out and deletes any persisted OAuth
   record. The home composer's AT Protocol destination is enabled only when
   both the linked Identity and PDS session are active.
-- **Limits:** posts are public text-only through the standard
-  `app.bsky.feed.post` record (attachments, polls and quotes are rejected);
-  text is limited to 300 graphemes and 3000 UTF-8 bytes (grapheme clusters
-  such as family emoji count as one grapheme, and the byte limit is enforced
-  independently). Replies, likes, reposts and follows use existing AT
+- **Images and quotes (v0.8.52):** `Publish` attaches up to 4 images from
+  KNOTIA uploaded media (`/media/{id}`, loaded through the configured media
+  storage with the uploader's content type). Images must be JPEG, PNG, WebP
+  or GIF and at most 2,000,000 bytes each. Each image is uploaded with
+  `com.atproto.repo.uploadBlob` (raw body and original content type) and
+  embedded as `app.bsky.embed.images` with `alt` (KNOTIA attachment
+  description) and `aspectRatio` when width/height are known. Quote posts use
+  `app.bsky.embed.record` for an AT Protocol target (resolved CID); when images
+  and a quote are combined the embed is `app.bsky.embed.recordWithMedia` with
+  the record wrapper and images media. External attachment URLs, videos,
+  audio, more than 4 images and images over 2 MB are rejected before creating
+  the post record. KNOTIA native posts quoted into AT Protocol do not produce a
+  quote embed (only AT Protocol records have a URI/CID); text and images are
+  still published. Unreferenced blobs are cleaned up by the PDS.
+- **Limits:** posts are public through the standard `app.bsky.feed.post`
+  record; text is limited to 300 graphemes and 3000 UTF-8 bytes (grapheme
+  clusters such as family emoji count as one grapheme, and the byte limit is
+  enforced independently) and up to 4 images (JPEG/PNG/WebP/GIF, at most 2 MB
+  each, ALT text supported). Polls, video/audio attachments and external link
+  cards are unsupported. Replies, likes, reposts and follows use existing AT
   Protocol records through the user's own PDS session.
 - **Deletion (v0.8.29):** deleting a native post deletes its linked
   `app.bsky.feed.post` record via `com.atproto.repo.deleteRecord` using the
@@ -150,13 +165,14 @@ Connect KNOTIA with AT Protocol services (Bluesky and other PDS/AppView implemen
   absent or the request fails, the deletion failure is recorded/reported while
   the local post is still deleted.
 - **Not yet:** confidential-client OAuth (`private_key_jwt`), record
-  replacement/editing, media uploads, and Blacksky/AppView-specific custom
-  lexicons (`community.blacksky.feed.*`).
+  replacement/editing, video/audio uploads, external link cards, polls, and
+  Blacksky/AppView-specific custom lexicons (`community.blacksky.feed.*`).
 
 ## 6. Limitations
 
 - No native emoji reactions; emoji reactions are refused (no like fallback is attempted for AT Protocol in target capabilities unless explicitly enabled — conversion rules are decided by the Capability Manager, not the adapter).
 - Non-public posts cannot be represented.
+- Attachments are image-only (JPEG/PNG/WebP/GIF, max 4 images, max 2 MB each, from KNOTIA `/media/` uploads); videos, audio, polls and external link cards are not supported by this adapter. Quotes embed only AT Protocol posts (URI + CID); quoting a KNOTIA-native post into AT Protocol publishes its text/images without a quote embed.
 - AT Protocol publishing requires a user's own account on some PDS
   (Bluesky, Blacksky, or self-hosted); there is no server-level shared bridge
   and no account-less global write. Users log in at Settings → 連携・Identity →

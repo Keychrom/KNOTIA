@@ -1,0 +1,326 @@
+package api
+
+import (
+	"encoding/json"
+	"html"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/knotia-project/knotia/server/release"
+)
+
+type apiEndpointDoc struct {
+	Method      string
+	Path        string
+	Tag         string
+	Auth        string // public | optional | required | admin
+	Description string
+}
+
+var apiEndpointDocs = []apiEndpointDoc{
+	// Discovery
+	{"GET", "/healthz", "Discovery", "public", "Service health and running version."},
+	{"GET", "/api/v1/meta", "Discovery", "public", "Instance metadata, API version, protocols and documentation links."},
+	{"GET", "/api/v1/capabilities", "Discovery", "public", "Capability matrix for every registered protocol adapter."},
+	{"GET", "/api/v1/updates", "Discovery", "public", "List release notes (newest first)."},
+	{"GET", "/api/v1/updates/{version}", "Discovery", "public", "Get release notes for one version."},
+	// Auth
+	{"POST", "/api/v1/auth/register", "Authentication", "public", "Create an account (first account becomes admin). Returns session and token."},
+	{"POST", "/api/v1/auth/login", "Authentication", "public", "Sign in with username and password."},
+	{"POST", "/api/v1/auth/logout", "Authentication", "optional", "Revoke the current session."},
+	{"GET", "/api/v1/auth/me", "Authentication", "required", "Current account with linked identities and stats."},
+	{"GET", "/api/v1/auth/tokens", "Authentication", "required", "List API tokens for the current account."},
+	{"POST", "/api/v1/auth/tokens", "Authentication", "required", "Create an API token (Bearer authentication for third-party clients)."},
+	{"DELETE", "/api/v1/auth/tokens/{id}", "Authentication", "required", "Revoke an API token."},
+	// Accounts
+	{"GET", "/api/v1/accounts", "Accounts", "public", "List local accounts."},
+	{"GET", "/api/v1/accounts/{id}", "Accounts", "public", "Get a local account by ID or handle."},
+	{"PATCH", "/api/v1/accounts/me", "Accounts", "required", "Update display name, bio or avatar URL."},
+	{"GET", "/api/v1/accounts/{id}/posts", "Accounts", "public", "List posts authored by an account."},
+	{"GET", "/api/v1/accounts/me/following", "Accounts", "required", "List accounts followed by the current account."},
+	{"GET", "/api/v1/accounts/me/followers", "Accounts", "required", "List followers of the current account."},
+	{"POST", "/api/v1/follows", "Accounts", "required", "Follow a local or remote account."},
+	{"DELETE", "/api/v1/follows/{id}", "Accounts", "required", "Unfollow."},
+	{"POST", "/api/v1/accounts/{id}/identities", "Accounts", "required", "Link an external identity with a proof."},
+	{"POST", "/api/v1/accounts/me/move", "Accounts", "required", "Move the account to a successor (local KNOTIA, remote KNOTIA or ActivityPub)."},
+	{"POST", "/api/v1/accounts/me/import", "Accounts", "required", "Import an account archive (posts, media, DMs, feeds, views, following)."},
+	// Timeline
+	{"GET", "/api/v1/timeline", "Timeline", "optional", "Timeline posts. Query: scope=home|local|global, protocol, community, limit."},
+	{"GET", "/api/v1/timeline/views", "Timeline", "required", "List saved custom timeline tabs."},
+	{"POST", "/api/v1/timeline/views", "Timeline", "required", "Create a custom timeline tab."},
+	{"PATCH", "/api/v1/timeline/views/{id}", "Timeline", "required", "Update a custom timeline tab."},
+	{"DELETE", "/api/v1/timeline/views/{id}", "Timeline", "required", "Delete a custom timeline tab."},
+	{"GET", "/api/v1/stream", "Timeline", "optional", "Server-Sent Events stream (refresh events)."},
+	// Posts
+	{"POST", "/api/v1/posts", "Posts", "required", "Create a native post. Optional targets select KNOTIA/ActivityPub/Nostr/AT Protocol/Concrnt/Matrix delivery."},
+	{"GET", "/api/v1/posts/{id}", "Posts", "optional", "Get one post with reactions and viewer state."},
+	{"PATCH", "/api/v1/posts/{id}", "Posts", "required", "Edit an owned native post."},
+	{"DELETE", "/api/v1/posts/{id}", "Posts", "required", "Delete a post. Add ?results=1 for delete delivery results across services."},
+	{"POST", "/api/v1/posts/{id}/reply", "Posts", "required", "Reply to a post."},
+	{"GET", "/api/v1/posts/{id}/thread", "Posts", "optional", "Get thread ancestors, focused post and nested replies."},
+	{"GET", "/api/v1/posts/{id}/revisions", "Posts", "optional", "List edit revisions of a native post."},
+	{"POST", "/api/v1/posts/{id}/like", "Posts", "required", "Like a post."},
+	{"POST", "/api/v1/posts/{id}/react", "Posts", "required", "Send an emoji reaction."},
+	{"POST", "/api/v1/posts/{id}/repost", "Posts", "required", "Repost / announce a post."},
+	{"POST", "/api/v1/posts/{id}/poll/vote", "Posts", "required", "Vote in a poll."},
+	{"GET", "/api/v1/posts/{id}/crossposts", "Posts", "required", "List registered browser-side crossposts for deletion propagation."},
+	{"POST", "/api/v1/posts/{id}/crossposts", "Posts", "required", "Register a Nostr/Concrnt/Matrix crosspost remote ID for deletion propagation."},
+	// Media
+	{"POST", "/api/v1/media", "Media", "required", "Upload media (multipart field \"file\"; JPEG/PNG/GIF/WebP, MP4/WebM, MP3, max 25 MiB)."},
+	{"GET", "/api/v1/media", "Media", "required", "List media owned by the current account."},
+	{"DELETE", "/api/v1/media/{id}", "Media", "required", "Delete an owned media object."},
+	{"GET", "/media/{id}", "Media", "public", "Serve an uploaded media object."},
+	// Discovery & social
+	{"GET", "/api/v1/search", "Discovery", "public", "Search posts and accounts. Query: q, protocol, scope."},
+	{"GET", "/api/v1/trends", "Discovery", "public", "Trending hashtags."},
+	{"GET", "/api/v1/notifications", "Social", "required", "List notifications."},
+	{"POST", "/api/v1/notifications/read", "Social", "required", "Mark notifications read."},
+	{"GET", "/api/v1/deliveries", "Social", "required", "Outbound delivery/retry log for the current account."},
+	{"GET", "/api/v1/bookmarks", "Social", "required", "List bookmarked posts."},
+	{"POST", "/api/v1/posts/{id}/bookmark", "Social", "required", "Bookmark a post."},
+	{"DELETE", "/api/v1/posts/{id}/bookmark", "Social", "required", "Remove a bookmark."},
+	// DMs
+	{"GET", "/api/v1/dm/conversations", "Direct Messages", "required", "List local DM conversations with unread counts."},
+	{"POST", "/api/v1/dm/conversations", "Direct Messages", "required", "Create or find a direct/group conversation."},
+	{"GET", "/api/v1/dm/conversations/{id}", "Direct Messages", "required", "Get one conversation."},
+	{"GET", "/api/v1/dm/conversations/{id}/messages", "Direct Messages", "required", "List messages in a conversation."},
+	{"POST", "/api/v1/dm/conversations/{id}/messages", "Direct Messages", "required", "Send a DM message (optional attachments)."},
+	{"POST", "/api/v1/dm/conversations/{id}/read", "Direct Messages", "required", "Mark a conversation read."},
+	{"DELETE", "/api/v1/dm/messages/{id}", "Direct Messages", "required", "Delete an owned DM message."},
+	// Drafts
+	{"GET", "/api/v1/drafts", "Drafts", "required", "List drafts and scheduled posts."},
+	{"POST", "/api/v1/drafts", "Drafts", "required", "Create a draft or scheduled post."},
+	{"GET", "/api/v1/drafts/{id}", "Drafts", "required", "Get a draft."},
+	{"PUT", "/api/v1/drafts/{id}", "Drafts", "required", "Update a draft."},
+	{"DELETE", "/api/v1/drafts/{id}", "Drafts", "required", "Delete a draft."},
+	{"POST", "/api/v1/drafts/{id}/publish", "Drafts", "required", "Publish a draft immediately."},
+	// Lists / saved searches
+	{"GET", "/api/v1/lists", "Lists", "required", "List private user lists."},
+	{"POST", "/api/v1/lists", "Lists", "required", "Create a list."},
+	{"PATCH", "/api/v1/lists/{id}", "Lists", "required", "Update a list."},
+	{"DELETE", "/api/v1/lists/{id}", "Lists", "required", "Delete a list."},
+	{"GET", "/api/v1/lists/{id}/timeline", "Lists", "required", "Timeline for a list."},
+	{"GET", "/api/v1/saved-searches", "Lists", "required", "List saved searches."},
+	{"POST", "/api/v1/saved-searches", "Lists", "required", "Save a search query."},
+	{"DELETE", "/api/v1/saved-searches/{id}", "Lists", "required", "Delete a saved search."},
+	// Feeds / feedback / announcements
+	{"GET", "/api/v1/feeds", "Feeds", "required", "List subscribed RSS/Atom feeds."},
+	{"POST", "/api/v1/feeds", "Feeds", "required", "Subscribe to a feed URL (or site URL for auto-discovery)."},
+	{"DELETE", "/api/v1/feeds/{id}", "Feeds", "required", "Unsubscribe a feed."},
+	{"POST", "/api/v1/feeds/{id}/refresh", "Feeds", "required", "Refresh a feed now."},
+	{"GET", "/api/v1/feeds/items", "Feeds", "required", "List feed items."},
+	{"GET", "/api/v1/feeds/opml", "Feeds", "required", "Export subscriptions as OPML."},
+	{"POST", "/api/v1/feeds/opml", "Feeds", "required", "Import OPML subscriptions."},
+	{"POST", "/api/v1/feedback", "Feedback", "required", "Submit feedback."},
+	{"GET", "/api/v1/feedback", "Feedback", "required", "List own feedback."},
+	{"GET", "/api/v1/announcements", "Feedback", "optional", "List active instance announcements."},
+	// Protocol integrations
+	{"GET", "/api/v1/bridges", "Integrations", "public", "Instance bridge status (Nostr bridge identity)."},
+	{"POST", "/api/v1/nostr/events", "Integrations", "required", "Broadcast a client-signed Nostr event (pubkey must match a verified linked identity)."},
+	{"POST", "/api/v1/nostr/bridge/post", "Integrations", "required", "Publish a public text note via the instance Nostr bridge."},
+	{"GET", "/api/v1/atproto/session", "Integrations", "required", "Current user's in-memory AT Protocol PDS session status."},
+	{"POST", "/api/v1/atproto/session", "Integrations", "required", "Create a per-user AT Protocol PDS session from handle/DID + password."},
+	{"GET", "/api/v1/concrnt/communities", "Integrations", "public", "Discover public Concrnt communities."},
+	{"POST", "/api/v1/concrnt/commit", "Integrations", "required", "Forward a client-signed Concrnt record/delete document."},
+	{"GET", "/api/v1/matrix/rooms", "Integrations", "public", "List public Matrix rooms for configured homeservers."},
+	{"GET", "/api/v1/matrix/rooms/{roomID}/messages", "Integrations", "public", "Read room messages mapped to KNOTIA posts."},
+	// Admin
+	{"GET", "/api/v1/admin/overview", "Admin", "admin", "Instance statistics overview."},
+	{"GET", "/api/v1/admin/users", "Admin", "admin", "List users."},
+	{"PATCH", "/api/v1/admin/users/{id}", "Admin", "admin", "Change role or disable/enable a user."},
+	{"GET", "/api/v1/admin/settings", "Admin", "admin", "Read instance settings (secrets masked)."},
+	{"PATCH", "/api/v1/admin/settings", "Admin", "admin", "Update instance settings."},
+	{"GET", "/api/v1/admin/relays", "Admin", "admin", "List configured protocol relays."},
+	{"POST", "/api/v1/admin/relays", "Admin", "admin", "Add a relay."},
+	{"PATCH", "/api/v1/admin/relays/{id}", "Admin", "admin", "Enable/disable a relay."},
+	{"DELETE", "/api/v1/admin/relays/{id}", "Admin", "admin", "Remove a relay."},
+	{"GET", "/api/v1/admin/deliveries", "Admin", "admin", "Admin delivery log."},
+	{"GET", "/api/v1/admin/audit", "Admin", "admin", "Admin audit log."},
+}
+
+func (s *Server) handleAPIMeta(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"name":         "KNOTIA",
+		"version":      release.CurrentVersion,
+		"api_version":  "v1",
+		"domain":       s.domain,
+		"instance_url": s.instanceURL,
+		"protocols":    []string{"knotia", "activitypub", "nostr", "atproto", "concrnt", "matrix", "rss", "atom"},
+		"features": []string{
+			"timeline", "posts", "targets", "crossposts", "media", "direct_messages",
+			"drafts", "lists", "feeds", "search", "notifications", "sse",
+			"knp", "activitypub", "nostr", "atproto", "concrnt", "matrix",
+			"nostr_bridge", "account_export", "account_migration", "admin",
+		},
+		"links": map[string]string{
+			"docs":         "/api/docs",
+			"openapi":      "/api/openapi.json",
+			"stream":       "/api/v1/stream",
+			"capabilities": "/api/v1/capabilities",
+			"updates":      "/api/v1/updates",
+			"sdk":          "sdk/src/index.ts (@knotia/sdk)",
+			"health":       "/healthz",
+		},
+		"server_time": s.clock().UTC().Format(time.RFC3339),
+	})
+}
+
+func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
+	byTag := make(map[string][]apiEndpointDoc)
+	tags := make([]string, 0)
+	for _, ep := range apiEndpointDocs {
+		if _, ok := byTag[ep.Tag]; !ok {
+			tags = append(tags, ep.Tag)
+		}
+		byTag[ep.Tag] = append(byTag[ep.Tag], ep)
+	}
+	sort.Strings(tags)
+	var b strings.Builder
+	b.WriteString(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`)
+	b.WriteString(`<title>KNOTIA API Reference</title><style>
+body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:#0f1117;color:#e6e9ef;margin:0;line-height:1.55}
+main{max-width:1000px;margin:0 auto;padding:32px 20px 80px}
+h1{color:#8ea8ff;margin-bottom:4px}h2{margin-top:32px;border-bottom:1px solid #2a2f3a;padding-bottom:6px}
+code{background:#1a1e28;padding:2px 6px;border-radius:5px;color:#b9c8ff;font-size:.9em}
+pre{background:#1a1e28;padding:14px;border-radius:10px;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:7px 8px;border-bottom:1px solid #232837;text-align:left;vertical-align:top}
+.method{font-family:ui-monospace,monospace;font-weight:700;border-radius:5px;padding:2px 6px;font-size:12px}
+.GET{background:#153a2a;color:#7ee2a8}.POST{background:#1e335c;color:#93b8ff}.PATCH{background:#47351a;color:#ffd28a}.DELETE{background:#4a1f24;color:#ff9da7}.PUT{background:#3b2453;color:#d3a6ff}
+.muted{color:#93a0b8}.badge{font-size:11px;color:#93a0b8;border:1px solid #343b4d;border-radius:999px;padding:1px 7px;margin-left:6px}
+a{color:#8ea8ff}
+</style></head><body><main>`)
+	b.WriteString(`<h1>KNOTIA API Reference</h1><p class="muted">Beyond Protocol Boundaries. REST API v1 · running version ` + html.EscapeString(release.CurrentVersion) + `</p>`)
+	b.WriteString(`<p>Machine-readable metadata: <a href="/api/v1/meta"><code>GET /api/v1/meta</code></a> · OpenAPI 3.1: <a href="/api/openapi.json"><code>GET /api/openapi.json</code></a></p>`)
+	b.WriteString(`<h2>Authentication</h2><p>Use an API token (<code>POST /api/v1/auth/tokens</code>) as <code>Authorization: Bearer ktk_…</code>, or use the session cookie from <code>/api/v1/auth/login</code>. Most read endpoints are public or accept optional auth for viewer state.</p>`)
+	b.WriteString(`<pre>curl -H "Authorization: Bearer $KNOTIA_TOKEN" ` + html.EscapeString(strings.TrimRight(s.instanceURL, "/")+"/api/v1/timeline") + `</pre>`)
+	b.WriteString(`<h2>Errors</h2><p>Errors use <code>{"error":{"code":"invalid_input","message":"…"}}</code> with the matching HTTP status (400, 401, 403, 404, 409, 429, 502).</p>`)
+	b.WriteString(`<h2>JavaScript / TypeScript SDK</h2><pre>import { KnotiaClient } from '@knotia/sdk';
+const client = new KnotiaClient({ baseUrl: '` + html.EscapeString(strings.TrimRight(s.instanceURL, "/")) + `', token: process.env.KNOTIA_TOKEN });
+const { posts } = await client.timeline({ scope: 'global' });
+const created = await client.createPost({ content: 'Hello from the SDK', targets: ['knotia', 'activitypub'] });</pre>`)
+	b.WriteString(`<h2>Realtime</h2><p><code>GET /api/v1/stream</code> is a Server-Sent Events stream; <code>client.streamUrl()</code> builds the URL with an optional token and visible protocol headers.</p>`)
+	for _, tag := range tags {
+		b.WriteString(`<h2>` + html.EscapeString(tag) + `</h2><table><thead><tr><th>Method</th><th>Path</th><th>Auth</th><th>Description</th></tr></thead><tbody>`)
+		for _, ep := range byTag[tag] {
+			auth := ep.Auth
+			if auth == "optional" {
+				auth = "optional"
+			}
+			b.WriteString(`<tr><td><span class="method ` + html.EscapeString(ep.Method) + `">` + html.EscapeString(ep.Method) + `</span></td><td><code>` + html.EscapeString(ep.Path) + `</code></td><td>` + html.EscapeString(auth) + `</td><td>` + html.EscapeString(ep.Description) + `</td></tr>`)
+		}
+		b.WriteString(`</tbody></table>`)
+	}
+	b.WriteString(`<p class="muted" style="margin-top:40px">Generated at request time from the server's endpoint catalog. See <code>specifications/api/rest-api.md</code> and <code>sdk/src/index.ts</code>.</p></main></body></html>`)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(b.String()))
+}
+
+func openAPIOperationID(method, path string) string {
+	clean := strings.NewReplacer("/", "_", "{", "", "}", "", "-", "_").Replace(path)
+	return strings.ToLower(method) + strings.TrimRight(clean, "_")
+}
+
+func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
+	paths := make(map[string]map[string]any)
+	sec := []map[string][]string{{"bearerAuth": {}}}
+	for _, ep := range apiEndpointDocs {
+		method := strings.ToLower(ep.Method)
+		op := map[string]any{
+			"tags":        []string{ep.Tag},
+			"summary":     ep.Description,
+			"description": ep.Description,
+			"operationId": openAPIOperationID(ep.Method, ep.Path),
+			"responses": map[string]any{
+				"200": map[string]any{"description": "Success"},
+				"default": map[string]any{
+					"description": "Error",
+					"content": map[string]any{"application/json": map[string]any{
+						"schema": map[string]any{"$ref": "#/components/schemas/Error"},
+					}},
+				},
+			},
+		}
+		if ep.Auth == "required" || ep.Auth == "admin" {
+			op["security"] = sec
+		}
+		if ep.Method == "POST" || ep.Method == "PATCH" || ep.Method == "PUT" || ep.Method == "DELETE" {
+			op["requestBody"] = map[string]any{
+				"required": false,
+				"content": map[string]any{
+					"application/json": map[string]any{"schema": map[string]any{"type": "object", "additionalProperties": true}},
+				},
+			}
+		}
+		if strings.Contains(ep.Path, "{") {
+			params := make([]map[string]any, 0)
+			for _, part := range strings.Split(ep.Path, "/") {
+				if strings.HasPrefix(part, "{") && strings.HasSuffix(part, "}") {
+					name := strings.Trim(part, "{}")
+					params = append(params, map[string]any{
+						"name": name, "in": "path", "required": true,
+						"schema": map[string]any{"type": "string"},
+					})
+				}
+			}
+			op["parameters"] = params
+		}
+		if _, ok := paths[ep.Path]; !ok {
+			paths[ep.Path] = make(map[string]any)
+		}
+		paths[ep.Path][method] = op
+	}
+	doc := map[string]any{
+		"openapi": "3.1.0",
+		"info": map[string]any{
+			"title":       "KNOTIA API",
+			"version":     release.CurrentVersion,
+			"description": "KNOTIA REST API v1 — decentralized social networking across KNOTIA, ActivityPub, Nostr, AT Protocol, Concrnt and Matrix.",
+			"license":     map[string]any{"name": "AGPL-3.0"},
+		},
+		"servers": []map[string]any{{"url": strings.TrimRight(s.instanceURL, "/")}},
+		"tags": func() []map[string]string {
+			seen := make(map[string]bool)
+			out := make([]map[string]string, 0)
+			for _, ep := range apiEndpointDocs {
+				if !seen[ep.Tag] {
+					seen[ep.Tag] = true
+					out = append(out, map[string]string{"name": ep.Tag})
+				}
+			}
+			return out
+		}(),
+		"paths": paths,
+		"components": map[string]any{
+			"securitySchemes": map[string]any{
+				"bearerAuth": map[string]any{"type": "http", "scheme": "bearer", "bearerFormat": "KNOTIA API token"},
+				"cookieAuth": map[string]any{"type": "apiKey", "in": "cookie", "name": "knotia_session"},
+			},
+			"schemas": map[string]any{
+				"Error": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"error": map[string]any{
+							"type": "object",
+							"properties": map[string]any{
+								"code":    map[string]any{"type": "string"},
+								"message": map[string]any{"type": "string"},
+							},
+							"required": []string{"code", "message"},
+						},
+					},
+					"required": []string{"error"},
+				},
+			},
+		},
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(doc)
+}

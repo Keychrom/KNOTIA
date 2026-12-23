@@ -25,6 +25,9 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [core/threads.md](core/threads.md) — conversation threads (ancestors, focused post, nested replies)
 - [core/follows.md](core/follows.md) — follow lists, unfollow, user profile pages and actor post lookup
 
+### API
+- [api/rest-api.md](api/rest-api.md) — public REST API v1, discovery, auth, OpenAPI/docs and SDK
+
 ### Federation
 - [federation/knp-0001.md](federation/knp-0001.md) — KNOTIA Network Protocol overview
 - [federation/authentication.md](federation/authentication.md) — instance and request authentication

@@ -432,7 +432,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Settings → AT Protocol UI explains custom-domain handles and direct DID entry fallback (`did:plc:…` / `did:web:…`); placeholder includes a custom-domain example
 - [x] Atproto spec documents custom-domain handle resolution and DID fallback; release notes `server/release/releases/0.8.28.json`
 
-## v0.8.29 — Cross-service post deletion propagation (current)
+## v0.8.29 — Cross-service post deletion propagation
 
 - [x] AT Protocol: deleting a native post calls `com.atproto.repo.deleteRecord` for linked `app.bsky.feed.post` publish deliveries using the author's PDS session; failures recorded in delete deliveries
 - [x] Nostr: bridge-signed notes receive a server-signed NIP-09 kind 5 deletion event; browser-signed personal notes are deleted by signing kind 5 with the user's Nostr signer and publishing via `/api/v1/nostr/events`
@@ -441,6 +441,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Crosspost mapping: `Delivery.PostID` + `GET/POST /api/v1/posts/{id}/crossposts`; home composer registers Nostr/Concrnt/Matrix remote IDs after posting; `DELETE /api/v1/posts/{id}?results=1` returns delete deliveries; UI shows linked-service success/failure summary
 - [x] Tests: router ATProto/Nostr bridge delete propagation, Nostr bridge kind 5, Concrnt delete validation/cleanup, API crosspost register/list/delete results; full Go/Svelte checks
 - [x] Specs (`core/objects.md`, nostr/atproto/concrnt/matrix), READMEs and release notes `server/release/releases/0.8.29.json`
+
+## v0.8.30 — Third-party clients: public API discovery, OpenAPI/docs & SDK v0.2 (current)
+
+- [x] Public discovery: `GET /api/v1/meta` (version, domain, instance URL, protocols, features, documentation links, server time)
+- [x] Self-contained HTML API reference at `GET /api/docs` generated from the server endpoint catalog; OpenAPI 3.1 document at `GET /api/openapi.json` with paths, auth schemes (Bearer API token / session cookie), path parameters and error schema
+- [x] TypeScript SDK v0.2 (`@knotia/sdk`): Bearer token support (`token` option / `setToken`), FormData media upload, full current API coverage (timeline scopes/views, posts+targets+delete results+crossposts, media, DMs, drafts, lists, saved searches, feeds+OPML, feedback/announcements, bridges/ATProto session/Nostr/Concrnt/Matrix endpoints)
+- [x] SDK runtime tests with mocked fetch (token header, timeline query, post targets, crosspost registration, delete results, FormData upload, error mapping) and TypeScript typecheck
+- [x] API meta/docs/OpenAPI tests; spec (`api/rest-api.md`), READMEs and release notes `server/release/releases/0.8.30.json`
 
 ## Later
 

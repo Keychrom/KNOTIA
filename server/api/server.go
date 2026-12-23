@@ -281,6 +281,9 @@ func New(
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /api/v1/meta", s.handleAPIMeta)
+	mux.HandleFunc("GET /api/docs", s.handleAPIDocs)
+	mux.HandleFunc("GET /api/openapi.json", s.handleOpenAPI)
 	mux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
 	s.registerSafetyRoutes(mux)
 	s.registerDMRoutes(mux)

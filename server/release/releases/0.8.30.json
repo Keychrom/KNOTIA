@@ -1,0 +1,39 @@
+{
+  "version": "0.8.30",
+  "released_at": "2026-12-27T00:00:00+09:00",
+  "title": "大幅アップデート: 公開 API の整備と TypeScript SDK v0.2（第三者クライアント向け）",
+  "summary": "KNOTIA を外部クライアント・ボット・SDK から利用しやすくするため、公開メタ情報 API、HTML API リファレンス、OpenAPI 3.1 定義を追加し、TypeScript SDK を v0.2 へ更新しました。SDK は Bearer API トークン認証、投稿先 targets、削除結果・クロスポスト、メディアアップロード、DM、下書き、リスト、フィード、各プロトコル連携 API に対応します。",
+  "sections": [
+    {
+      "title": "追加・変更",
+      "items": [
+        "GET /api/v1/meta（公開）: サービス名・実行バージョン・API バージョン・ドメイン・インスタンス URL・対応プロトコル・機能一覧・ドキュメントリンク（/api/docs, /api/openapi.json, /api/v1/stream 等）・サーバー時刻を返します。",
+        "GET /api/docs（公開）: 自己完結 HTML の API リファレンスを追加。認証（API トークン Bearer / セッション Cookie）、エラー形式、SSE、SDK サンプル、全エンドポイントをカテゴリ別に表示します。",
+        "GET /api/openapi.json（公開）: OpenAPI 3.1 形式の機械可読 API 定義を追加。paths / operationId / tags / 認証スキーム（bearerAuth・cookieAuth）/ パスパラメータ / エラースキーマを含みます。",
+        "TypeScript SDK を v0.2 に更新（sdk/src/index.ts）:",
+        "  - Bearer API トークン対応: KnotiaClient({ baseUrl, token }) と setToken()。Cookie セッションも従来どおり credentials: 'include' で利用可能。",
+        "  - FormData を使う uploadMedia(Blob, filename)（Content-Type を自動設定）、listMedia/deleteMedia。",
+        "  - 現行 API への対応を拡充: meta/updates、プロフィール更新・フォロー管理、timeline({scope, protocol, community, limit})・タイムラインビュー CRUD/並び替え、createPost({targets, attachments, poll, quoted_post_id})、updatePost、deletePost（?results=1 で削除結果を返却）、thread、revisions、crossposts 登録/一覧、投票、ブックマーク、検索/トレンド、通知の個別既読、DM 会話/メッセージ/既読/削除、下書き CRUD/予定投稿公開、リスト・保存検索、フィード/OPML、フィードバック・お知らせ、bridges/AT Protocol セッション/Nostr/Concrnt/Matrix 連携 API。",
+        "  - SDK v0.2 は @knotia/sdk パッケージバージョン 0.2.0 とし、README にクイックスタートと認証方法を追加しました。",
+        "仕様書 specifications/api/rest-api.md を追加し、specifications/README.md の索引に追加しました。"
+      ]
+    },
+    {
+      "title": "テスト",
+      "items": [
+        "API: /api/v1/meta の内容、/api/docs の HTML、/api/openapi.json の OpenAPI 3.1 構造・主要パス（timeline, crossposts 等）を検証。",
+        "SDK: Node の組み込みテストランナーでモック fetch を使い、Bearer トークンヘッダー、timeline クエリ、createPost targets、crossposts 登録、deletePost ?results=1、FormData アップロード（JSON Content-Type を付けない）、KnotiaApiError のマッピングを検証。",
+        "SDK TypeScript typecheck（tsc --noEmit）、全 Go テスト / go vet / Svelte チェック / ビルドを実行。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "SDK v0.2 の deletePost は削除結果（DeletePostResult）を返すようになりました（従来の void から変更）。",
+        "OpenAPI 定義はエンドポイントカタログから生成する概要スキーマであり、リクエスト/レスポンスの詳細型は specifications/api/rest-api.md と各 API 実装を参照してください。",
+        "第三者ブラウザークライアントは KNOTIA_CORS_ORIGIN の設定が必要です（Authorization / Content-Type ヘッダーは許可済み）。",
+        "バージョンを 0.8.30 に更新しました。"
+      ]
+    }
+  ]
+}

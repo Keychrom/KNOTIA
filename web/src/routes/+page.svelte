@@ -7128,7 +7128,8 @@
 				<button class="link-btn" onclick={() => openUpdates()}>更新履歴</button> ·
 				<button class="link-btn" onclick={() => switchView('settings')}>設定</button> ·
 				<a class="link-btn" href="/feed.xml">RSS</a> ·
-				<a class="link-btn" href="/atom.xml">Atom</a><br />
+				<a class="link-btn" href="/atom.xml">Atom</a> ·
+				<a class="link-btn" href="/api/docs" target="_blank" rel="noopener">API</a><br />
 				<span>{apiBaseLabel()}</span>
 			</div>
 		</aside>

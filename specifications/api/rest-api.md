@@ -1,0 +1,116 @@
+# KNOTIA Public REST API v1
+
+- Spec: `api/rest-api`
+- Version: 1.0
+
+KNOTIA exposes a protocol-agnostic REST API plus an SSE stream for third-party
+clients and bots. The TypeScript SDK (`@knotia/sdk`, `sdk/src/index.ts`)
+wraps the same endpoints.
+
+## 1. Discovery
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/healthz` | Service health and running version |
+| `GET` | `/api/v1/meta` | Instance metadata, API version, protocols, features and links |
+| `GET` | `/api/v1/capabilities` | Protocol adapter capability matrix |
+| `GET` | `/api/v1/updates` | Release notes list |
+| `GET` | `/api/v1/updates/{version}` | Release notes for one version |
+| `GET` | `/api/docs` | Self-contained HTML API reference |
+| `GET` | `/api/openapi.json` | OpenAPI 3.1 description generated from the endpoint catalog |
+
+`/api/v1/meta` returns `{name, version, api_version, domain, instance_url,
+protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
+`stream`, `capabilities`, `updates` and `health`.
+
+## 2. Authentication
+
+- **API tokens (recommended for scripts and third-party clients):**
+  `POST /api/v1/auth/tokens` (authenticated) creates a token; send it as
+  `Authorization: Bearer <token>`. `GET /api/v1/auth/tokens` lists tokens and
+  `DELETE /api/v1/auth/tokens/{id}` revokes one.
+- **Session cookies:** `POST /api/v1/auth/login` (or register) sets an HttpOnly
+  session cookie; browser clients use `credentials: 'include'`.
+- Endpoints marked *required* need a session or token; *optional* endpoints
+  use auth only to add viewer state (reactions, bookmarks, poll votes).
+  Admin endpoints require an account with role `admin`.
+
+## 3. Errors
+
+Errors use JSON:
+
+```json
+{ "error": { "code": "invalid_input", "message": "human-readable detail" } }
+```
+
+Status codes follow HTTP semantics (`400`, `401`, `403`, `404`, `409`, `429`,
+`502`, `503`). Common codes include `invalid_input`, `forbidden`,
+`account_moved`, `invalid_password`, `too_many_requests`.
+
+## 4. Posting and targets
+
+`POST /api/v1/posts` creates a native post and optionally restricts fan-out
+with `targets` (`knotia`, `activitypub`, `nostr`, `atproto`, `concrnt`,
+`matrix`). Omitted/empty targets preserve legacy fan-out. Request fields:
+`content`, `visibility`, `content_warning`, `attachments`, `tags`, `mentions`,
+`quoted_post_id`, `poll`, `targets`.
+
+Deleting a post (`DELETE /api/v1/posts/{id}`) propagates deletion to KNP,
+ActivityPub, AT Protocol and the Nostr bridge; add `?results=1` to receive
+`{post_id, deleted, deliveries}` with per-service delete results. Browser-side
+crosspost IDs (personal Nostr, Concrnt, Matrix) are registered with
+`POST /api/v1/posts/{id}/crossposts` and listed with
+`GET /api/v1/posts/{id}/crossposts`.
+
+## 5. Realtime
+
+`GET /api/v1/stream` is a Server-Sent Events stream emitting `refresh` events
+with a topic such as `posts`, `notifications`, `dm`, `feeds`, `settings` or
+`relays`. Browsers can use `EventSource`; Node clients can send the API token
+as an `Authorization` header when using an SSE-capable fetch client.
+
+## 6. Endpoint groups
+
+The full endpoint catalog is rendered by `/api/docs` and encoded in
+`/api/openapi.json`. Groups:
+
+- **Authentication:** register/login/logout/me, API tokens.
+- **Accounts:** list/get profiles, profile update, posts, following/followers,
+  follows, linked identities, account archive import/export, Move migration.
+- **Timeline:** home/local/global timelines with `protocol`, `community` and
+  `limit`; saved custom timeline views and reorder; SSE stream.
+- **Posts & interactions:** create/update/delete, replies, threads, revisions,
+  likes, emoji reactions, reposts, polls, bookmarks, crossposts.
+- **Media:** multipart upload (`file`, max 25 MiB, JPEG/PNG/GIF/WebP,
+  MP4/WebM, MP3), owner library list/delete, public `/media/{id}` serving.
+- **Social:** search, trends, notifications (mark read / individual read),
+  delivery/retry log.
+- **Direct messages:** local conversations, messages, read markers, delete.
+- **Drafts, lists, feeds, saved searches, feedback, announcements.**
+- **Protocol integrations:** bridges status, Nostr client-signed event and
+  bridge posting, AT Protocol per-user PDS session status/create, Concrnt
+  communities/commit, Matrix public room/message reads.
+- **Admin:** overview, users, instance settings, relays, deliveries, audit.
+  Admin routes require the `admin` role.
+
+## 7. TypeScript SDK
+
+`@knotia/sdk` (v0.2) is dependency-free and supports both Bearer tokens and
+session cookies:
+
+```ts
+import { KnotiaClient } from '@knotia/sdk';
+const client = new KnotiaClient({ baseUrl: 'https://knotia.example', token: process.env.KNOTIA_TOKEN });
+const { posts } = await client.timeline({ scope: 'global', protocol: 'concrnt' });
+const created = await client.createPost({ content: 'Hello', targets: ['knotia', 'activitypub'] });
+const deleted = await client.deletePost(created.post.id);
+```
+
+See `sdk/README.md` for the method overview.
+
+## 8. CORS and deployment
+
+Browser-based third-party clients depend on the `KNOTIA_CORS_ORIGIN` setting
+(an allowed Origin or `*`; empty disables CORS). API tokens are passed as
+`Authorization: Bearer …`, so the CORS middleware must allow the
+`Authorization` and `Content-Type` headers (KNOTIA does).

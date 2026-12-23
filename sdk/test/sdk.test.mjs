@@ -97,3 +97,37 @@ test('media upload uses FormData without JSON content-type and surfaces API erro
 		mock.restore();
 	}
 });
+
+test('standalone crossposts and remote handover methods', async () => {
+	const mock = mockFetch((url, init) => {
+		if (url.endsWith('/api/v1/crossposts') && init.method === 'POST') {
+			return jsonResponse({ crosspost: { id: 'c1', protocol: 'nostr', remote_id: 'ev1', target: 'personal:pk' }, created: true }, 201);
+		}
+		if (url.endsWith('/api/v1/crossposts')) {
+			return jsonResponse({ crossposts: [{ id: 'c1', protocol: 'nostr', remote_id: 'ev1' }], count: 1 });
+		}
+		if (url.endsWith('/api/v1/crossposts/c1/delete')) {
+			return jsonResponse({ deleted: true, accepted_relays: 2, total_relays: 2 });
+		}
+		if (url.endsWith('/api/v1/accounts/me/import/remote')) {
+			return jsonResponse({ account: { id: 'a1', username: 'alice' }, imported: { posts: 1 }, errors: [], dm_unmatched_peers: ['@bob@old.example'] });
+		}
+		return jsonResponse({});
+	});
+	try {
+		const client = new KnotiaClient({ baseUrl: 'https://knotia.example', token: 'tk' });
+		const reg = await client.registerStandaloneCrosspost({ protocol: 'nostr', remote_id: 'ev1', target: 'personal:pk' });
+		assert.equal(reg.created, true);
+		const listed = await client.crossposts();
+		assert.equal(listed.count, 1);
+		const deleted = await client.deleteCrosspostRemote('c1');
+		assert.equal(deleted.deleted, true);
+		const handover = await client.importAccountRemote({ source_url: 'https://old.example', token: 'ks_old' });
+		assert.equal(handover.imported.posts, 1);
+		assert.deepEqual(handover.dm_unmatched_peers, ['@bob@old.example']);
+		const sent = JSON.parse(mock.calls.at(-1).init.body);
+		assert.equal(sent.source_url, 'https://old.example');
+	} finally {
+		mock.restore();
+	}
+});

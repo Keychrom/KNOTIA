@@ -221,5 +221,16 @@ linked destinations:
   results after deleting.
 - Cross-service deletion is best-effort: relays, remote servers and Matrix
   homeservers may reject or ignore deletion requests; failures are reported in
-  the result list and delivery log. Deleting a standalone Concrnt/Matrix/Nostr
-  post created without a native KNOTIA post is outside this flow.
+  the result list and delivery log.
+- **Standalone crosspost hub (v0.8.38):** posts sent to Nostr/Concrnt/Matrix
+  without creating a native KNOTIA post are registered with
+  `POST /api/v1/crossposts` (idempotent per account+protocol+remote_id).
+  `GET /api/v1/crossposts` lists every crosspost registered by the account
+  (including linked `post_id`), `DELETE /api/v1/crossposts/{id}` removes the
+  registry entry, and `POST /api/v1/crossposts/{id}/delete` deletes
+  bridge-signed Nostr notes server-side with NIP-09. Crosspost views expose
+  `post_id` and `server_delete` (true only when the target bridge pubkey
+  matches the current instance bridge). The Web UI 「クロスポスト」 view deletes
+  personal Nostr with browser NIP-09, Concrnt with a client-signed delete
+  document, Matrix with the browser access token, and bridge Nostr via the
+  server endpoint.

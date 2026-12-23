@@ -1,0 +1,54 @@
+{
+  "version": "0.8.38",
+  "released_at": "2026-12-28T10:00:00+09:00",
+  "title": "大型アップデート: クロスポスト管理ハブとリモート引き継ぎ（旧インスタンスからのワンクリック移行）",
+  "summary": "KNOTIA のネイティブ投稿を作らずに Nostr・Concrnt・Matrix へ投稿した単独クロスポストも登録・一覧・削除できる「クロスポスト」ハブを追加しました。さらに、旧 KNOTIA インスタンスの URL と API トークンを入力するだけで、旧アカウントのアーカイブ（プロフィール・投稿・メディアファイル・DM・フィード・カスタムタブ・フォロー）を現在のアカウントへ直接取り込める「リモート引き継ぎ」を実装しました。DM の相手が見つからない場合は未解決の相手を一覧で案内します。",
+  "sections": [
+    {
+      "title": "クロスポスト管理ハブ",
+      "items": [
+        "単独クロスポスト API を追加: POST /api/v1/crossposts（ネイティブ投稿なしで Nostr/Concrnt/Matrix のリモート ID を登録）、GET /api/v1/crossposts（アカウントの全クロスポスト一覧）、DELETE /api/v1/crossposts/{id}（登録解除）、POST /api/v1/crossposts/{id}/delete（ブリッジ署名 Nostr の NIP-09 削除）。",
+        "投稿画面（モーダル）でネイティブ投稿を作らず Nostr・Concrnt・Matrix のみに投稿した場合も、自動的にスタンドアロンクロスポストとして登録されます。",
+        "サイドバー／モバイルメニューに「クロスポスト」ビューを追加。プロトコル・リモート ID・宛先・作成日時を一覧し、ネイティブ投稿にリンクされたものは「元の投稿」を開けます。",
+        "削除はプロトコルごとの方式に対応: Nostr 個人鍵はブラウザー署名の NIP-09 kind 5、Nostr ブリッジはサーバー署名 NIP-09（server_delete フラグ）、Concrnt はクライアント署名 delete ドキュメント、Matrix はブラウザーのアクセストークンによる redaction。",
+        "削除確認ダイアログでリモート ID と、ネイティブ投稿が残る旨を表示します。"
+      ]
+    },
+    {
+      "title": "リモート引き継ぎ（旧インスタンスからの直接インポート）",
+      "items": [
+        "POST /api/v1/accounts/me/import/remote を追加。source_url（旧 KNOTIA インスタンスの URL。export エンドポイント URL でも可）と旧アカウントの API トークンを受け取り、サーバーが /api/v1/accounts/me/export を一度だけ取得して既存のインポート処理を再利用して復元します。トークンは保存・ログ出力しません。",
+        "SSRF 対策: 解決した IP を検証してからその IP に接続し、ループバック・プライベート・リンクローカル・マルチキャスト・CGNAT を既定で拒否。リダイレクトは同一ホストのみ・最大3回。タイムアウト90秒、本文上限96 MiB。自己ホストの検証時のみ KNOTIA_HANDOVER_ALLOW_PRIVATE=1 で許可できます。",
+        "設定 → データ・移行 に「リモート引き継ぎ」サブ項目を追加。旧インスタンス URL と API トークンの入力フォーム、結果サマリー、実行後の各種データ再読込を実装しました。",
+        "インポート結果に dm_unmatched_peers を追加。DM の相手が現在のインスタンスに存在せずスキップされた場合、未解決の相手ハンドルを一覧表示し、相手を作成・移行してから再インポートするよう案内します（ファイルインポートでも表示）。",
+        "アカウント移行（Move）画面に、別インスタンスへ移る場合は移行先で先にリモート引き継ぎを実行する旨のガイダンスを追加しました。"
+      ]
+    },
+    {
+      "title": "その他",
+      "items": [
+        "TypeScript SDK に crossposts / registerStandaloneCrosspost / deleteCrosspostEntry / deleteCrosspostRemote / importAccountRemote を追加し、CrosspostInfo（post_id / server_delete）と AccountImportResult（dm_unmatched_peers / source_url）を更新しました。",
+        "API ドキュメントカタログ（/api/docs・OpenAPI）、仕様書（objects / account-export / account-migration / rest-api）、ロードマップ、README を更新しました。",
+        "Service Worker のキャッシュ名を v0.8.38 に更新しました。"
+      ]
+    },
+    {
+      "title": "テスト・確認",
+      "items": [
+        "API テスト: スタンドアロンクロスポストの登録・重複・所有者検査・一覧・登録解除、ブリッジ Nostr のサーバー削除（NIP-09）、個人鍵クロスポストへのサーバー削除拒否。",
+        "API テスト: リモート引き継ぎのプライベートアドレス拒否、誤トークン拒否、正常インポート、投稿復元、DM 未解決ピア案内。",
+        "SDK テストにスタンドアロンクロスポストとリモート引き継ぎメソッドを追加。",
+        "全 Go テスト / go vet、Svelte チェック（0エラー）、本番ビルド、SDK typecheck・テストを実行。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "リモート引き継ぎは旧インスタンス側で API トークン（設定 → 認証・API）の発行が必要です。旧インスタンスが KNOTIA の export エンドポイントを公開している必要があります。",
+        "DM は相手アカウントが現在のインスタンスに存在する会話のみ復元されます。未解決の相手は dm_unmatched_peers に表示されます。",
+        "クロスポスト削除は各サービスの削除ポリシーに依存します（Nostr リレーが NIP-09 を尊重しない場合、Concrnt/Matrix 側の権限がない場合などは失敗として表示されます）。",
+        "バージョンを 0.8.38 に更新しました。"
+      ]
+    }
+  ]
+}

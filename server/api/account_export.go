@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -85,9 +86,11 @@ type accountImportSummary struct {
 }
 
 type accountImportResponse struct {
-	Account  accountView          `json:"account"`
-	Imported accountImportSummary `json:"imported"`
-	Errors   []string             `json:"errors"`
+	Account          accountView          `json:"account"`
+	Imported         accountImportSummary `json:"imported"`
+	Errors           []string             `json:"errors"`
+	DMUnmatchedPeers []string             `json:"dm_unmatched_peers,omitempty"`
+	SourceURL        string               `json:"source_url,omitempty"`
 }
 
 func exportFollowTarget(a model.Author) string {
@@ -205,61 +208,53 @@ func (s *Server) handleExportAccount(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte("\n"))
 }
 
-// handleImportAccount restores an archive created by handleExportAccount into
-// the authenticated account. Imported posts are created locally without
-// federation delivery; failures for individual items are reported in errors.
-func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
-	current, ok := s.requireAccount(w, r)
-	if !ok {
-		return
-	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxAccountImportBytes+1))
-	if err != nil {
-		s.writeError(w, newInvalidInput("could not read archive"))
-		return
-	}
+// parseAccountArchive decodes and validates an account archive document.
+func parseAccountArchive(raw []byte) (*accountExportDocument, error) {
 	if len(raw) > maxAccountImportBytes {
-		s.writeError(w, newInvalidInput("archive is too large (max 8 MiB)"))
-		return
+		return nil, newInvalidInput("archive is too large (max 96 MiB)")
 	}
 	var doc accountExportDocument
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		s.writeError(w, newInvalidInput("invalid archive JSON: "+err.Error()))
-		return
+		return nil, newInvalidInput("invalid archive JSON: " + err.Error())
 	}
 	if doc.Format != accountExportFormat {
-		s.writeError(w, newInvalidInput(fmt.Sprintf("unsupported archive format %q", doc.Format)))
-		return
+		return nil, newInvalidInput(fmt.Sprintf("unsupported archive format %q", doc.Format))
 	}
 	if doc.Version < accountExportMinVersion || doc.Version > accountExportVersion {
-		s.writeError(w, newInvalidInput(fmt.Sprintf("unsupported archive version %d", doc.Version)))
-		return
+		return nil, newInvalidInput(fmt.Sprintf("unsupported archive version %d", doc.Version))
 	}
 	if len(doc.Posts) > maxImportedPosts {
-		s.writeError(w, newInvalidInput(fmt.Sprintf("too many posts in archive (max %d)", maxImportedPosts)))
-		return
+		return nil, newInvalidInput(fmt.Sprintf("too many posts in archive (max %d)", maxImportedPosts))
 	}
 	if len(doc.Following) > maxImportedFollowing {
-		s.writeError(w, newInvalidInput(fmt.Sprintf("too many following entries in archive (max %d)", maxImportedFollowing)))
-		return
+		return nil, newInvalidInput(fmt.Sprintf("too many following entries in archive (max %d)", maxImportedFollowing))
 	}
 	if len(doc.Media) > maxImportedMedia {
-		s.writeError(w, newInvalidInput(fmt.Sprintf("too many media entries in archive (max %d)", maxImportedMedia)))
-		return
+		return nil, newInvalidInput(fmt.Sprintf("too many media entries in archive (max %d)", maxImportedMedia))
 	}
 	if len(doc.DMConversations) > maxImportedDMConversations {
-		s.writeError(w, newInvalidInput(fmt.Sprintf("too many DM conversations in archive (max %d)", maxImportedDMConversations)))
-		return
+		return nil, newInvalidInput(fmt.Sprintf("too many DM conversations in archive (max %d)", maxImportedDMConversations))
 	}
 	dmMessageCount := 0
 	for _, ec := range doc.DMConversations {
 		dmMessageCount += len(ec.Messages)
 	}
 	if dmMessageCount > maxImportedDMMessages {
-		s.writeError(w, newInvalidInput(fmt.Sprintf("too many DM messages in archive (max %d)", maxImportedDMMessages)))
-		return
+		return nil, newInvalidInput(fmt.Sprintf("too many DM messages in archive (max %d)", maxImportedDMMessages))
 	}
+	if utf8.RuneCountInString(strings.TrimSpace(doc.Account.DisplayName)) > maxDisplayNameLen {
+		return nil, newInvalidInput("archive display_name is too long (max 80 characters)")
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(doc.Account.Bio)) > maxBioLen {
+		return nil, newInvalidInput("archive bio is too long (max 500 characters)")
+	}
+	return &doc, nil
+}
 
+// importAccountDocument applies a validated archive to current. Imported posts
+// are created locally without federation delivery; per-item failures are
+// reported in Errors.
+func (s *Server) importAccountDocument(ctx context.Context, current *model.Account, doc *accountExportDocument) (accountImportResponse, error) {
 	now := s.clock().UTC()
 	summary := accountImportSummary{}
 	errs := make([]string, 0)
@@ -269,8 +264,7 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 	profileChanged := false
 	if v := strings.TrimSpace(doc.Account.DisplayName); v != "" {
 		if utf8.RuneCountInString(v) > maxDisplayNameLen {
-			s.writeError(w, newInvalidInput("archive display_name is too long (max 80 characters)"))
-			return
+			return accountImportResponse{}, newInvalidInput("archive display_name is too long (max 80 characters)")
 		}
 		if v != displayName {
 			displayName = v
@@ -279,8 +273,7 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	if v := strings.TrimSpace(doc.Account.Bio); v != "" {
 		if utf8.RuneCountInString(v) > maxBioLen {
-			s.writeError(w, newInvalidInput("archive bio is too long (max 500 characters)"))
-			return
+			return accountImportResponse{}, newInvalidInput("archive bio is too long (max 500 characters)")
 		}
 		if v != bio {
 			bio = v
@@ -300,15 +293,14 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 	if profileChanged {
 		updated, uerr := s.store.UpdateAccountProfile(current.ID, displayName, bio, avatarURL)
 		if uerr != nil {
-			s.writeError(w, uerr)
-			return
+			return accountImportResponse{}, uerr
 		}
 		account = updated
 		summary.Profile = true
 	}
 
 	// Media: restore media files first so post/DM attachments can be remapped.
-	mediaMap, mediaImported, mediaSkipped := s.importAccountMedia(r.Context(), current.ID, doc.Media, now, &errs)
+	mediaMap, mediaImported, mediaSkipped := s.importAccountMedia(ctx, current.ID, doc.Media, now, &errs)
 	summary.Media = mediaImported
 	summary.MediaSkipped = mediaSkipped
 
@@ -418,7 +410,7 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Local DMs (v2 archives).
-	dmConvs, dmConvsSkipped, dmMsgs, dmMsgsSkipped := s.importAccountDMConversations(
+	dmConvs, dmConvsSkipped, dmMsgs, dmMsgsSkipped, unmatchedPeers := s.importAccountDMConversations(
 		current.ID, doc.Account.ID, doc.Account.Username, doc.DMConversations, mediaMap, now, &errs,
 	)
 	summary.DMConversations = dmConvs
@@ -447,7 +439,7 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 			summary.FeedsSkipped++
 			continue
 		}
-		if _, ferr := s.feeds.Add(r.Context(), current.ID, url); ferr != nil {
+		if _, ferr := s.feeds.Add(ctx, current.ID, url); ferr != nil {
 			errs = append(errs, fmt.Sprintf("feed %s: %v", url, ferr))
 			summary.FeedsSkipped++
 			continue
@@ -517,7 +509,7 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 			summary.FollowingSkipped++
 			continue
 		}
-		if _, ferr := s.router.Follow(r.Context(), current.ID, target); ferr != nil {
+		if _, ferr := s.router.Follow(ctx, current.ID, target); ferr != nil {
 			errs = append(errs, fmt.Sprintf("follow %s: %v", target, ferr))
 			summary.FollowingSkipped++
 			continue
@@ -541,11 +533,37 @@ func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
 	if summary.DMMessages > 0 || summary.DMConversations > 0 {
 		s.hub.publish("refresh", map[string]any{"topic": "dm", "account_id": current.ID})
 	}
-	writeJSON(w, http.StatusOK, accountImportResponse{
-		Account:  s.accountView(account),
-		Imported: summary,
-		Errors:   errs,
-	})
+	return accountImportResponse{
+		Account:          s.accountView(account),
+		Imported:         summary,
+		Errors:           errs,
+		DMUnmatchedPeers: unmatchedPeers,
+	}, nil
+}
+
+// handleImportAccount restores an archive created by handleExportAccount into
+// the authenticated account.
+func (s *Server) handleImportAccount(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxAccountImportBytes+1))
+	if err != nil {
+		s.writeError(w, newInvalidInput("could not read archive"))
+		return
+	}
+	doc, perr := parseAccountArchive(raw)
+	if perr != nil {
+		s.writeError(w, perr)
+		return
+	}
+	resp, ierr := s.importAccountDocument(r.Context(), current, doc)
+	if ierr != nil {
+		s.writeError(w, ierr)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func importPostKey(content string, createdAt time.Time, visibility model.Visibility) string {

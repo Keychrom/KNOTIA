@@ -91,6 +91,7 @@ Following targets use the normal KNOTIA identifier syntax
 | --- | --- | --- |
 | `GET` | `/api/v1/accounts/me/export` | Download the archive (`Content-Disposition: attachment`, `Cache-Control: no-store`); auth required |
 | `POST` | `/api/v1/accounts/me/import` | Restore an archive into the authenticated account; auth required, body ≤ 96 MiB |
+| `POST` | `/api/v1/accounts/me/import/remote` | Fetch `GET /api/v1/accounts/me/export` from another KNOTIA instance using `{source_url, token}` and import it; token is never stored/logged; SSRF-guarded |
 
 Import rules:
 
@@ -135,13 +136,33 @@ Import rules:
   "posts", "posts_skipped", "media", "media_skipped", "dm_conversations",
   "dm_conversations_skipped", "dm_messages", "dm_messages_skipped", "feeds",
   "feeds_skipped", "timeline_views", "timeline_views_skipped", "following",
-  "following_skipped" }, "errors": [] }`.
+  "following_skipped" }, "errors": [], "dm_unmatched_peers": ["@bob@old.example"], "source_url": "https://old.example" }`.
+  `dm_unmatched_peers` lists distinct unresolved DM participant handles/IDs
+  so users know whose accounts must exist on the destination before retrying;
+  `source_url` is present for remote handover responses.
+
+### 3.1 Remote handover (v0.8.38)
+
+`POST /api/v1/accounts/me/import/remote` accepts
+`{ "source_url": "https://old.example", "token": "ks_..." }` (the full
+`/api/v1/accounts/me/export` URL is also accepted). The server validates the
+source URL, resolves and checks every dialed IP (blocking loopback, private,
+link-local, multicast, unspecified and CGNAT ranges unless
+`KNOTIA_HANDOVER_ALLOW_PRIVATE=1`), allows only same-host redirects (max 3),
+uses a 90-second timeout and the 96 MiB archive limit, fetches the source
+export with `Authorization: Bearer <token>`, and runs the same
+`parseAccountArchive` / `importAccountDocument` pipeline as file import.
+Authentication failures from the source return `400 source_auth_failed`; other
+fetch/status failures return `502 handover_fetch_failed`; invalid source
+archives return `400 invalid_source_archive`.
 
 ## 4. Web UI
 
 設定 → データ・移行 offers an export button (downloads
-`knotia-export-<username>-<YYYYMMDD>.json`) and an archive file picker that
-imports after confirmation. Results are shown in the settings notice banner.
+`knotia-export-<username>-<YYYYMMDD>.json`), an archive file picker, and a
+**リモート引き継ぎ** sub-page that asks for an old KNOTIA instance URL and API
+token to import directly. Results are shown in the settings card; unresolved
+DM peers are listed with guidance to create/migrate those accounts and retry.
 
 The archive is plaintext JSON: it contains post/media data and local DM
 messages. Users should store the downloaded file securely. Secrets (password

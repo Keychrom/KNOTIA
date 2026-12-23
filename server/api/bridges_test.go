@@ -22,6 +22,7 @@ type fakeNostrBridge struct {
 	npub       string
 	contents   []string
 	tags       [][][]string
+	deleted    [][]string
 }
 
 func (f *fakeNostrBridge) BridgeInfo() (bool, string, string) {
@@ -32,6 +33,11 @@ func (f *fakeNostrBridge) PublishBridgeNote(ctx context.Context, content string,
 	f.contents = append(f.contents, content)
 	f.tags = append(f.tags, tags)
 	return &nostradapter.PublishReport{EventID: "ev-bridge", AcceptedRelays: []string{"wss://relay.test"}, RejectedRelays: []string{}}, nil
+}
+
+func (f *fakeNostrBridge) PublishBridgeDeletion(ctx context.Context, eventIDs []string) (string, int, int, error) {
+	f.deleted = append(f.deleted, append([]string(nil), eventIDs...))
+	return "del-evt", 1, 1, nil
 }
 
 func newBridgeTestServer(t *testing.T) (http.Handler, *fakeNostrBridge) {

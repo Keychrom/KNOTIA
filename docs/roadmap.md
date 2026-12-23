@@ -467,7 +467,17 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.37 — Resting active state = icon color only; circle background on hover/press (current)
+## v0.8.38 — Major update: crosspost hub & remote handover (current)
+
+- [x] Standalone crosspost registry API: `GET/POST /api/v1/crossposts`, `DELETE /api/v1/crossposts/{id}`, `POST /api/v1/crossposts/{id}/delete` (Nostr bridge NIP-09)
+- [x] Composer registers standalone Nostr/Concrnt/Matrix crossposts when no native post is created; `server_delete` flag for bridge-signed Nostr
+- [x] Web 「クロスポスト」 hub view: list, open linked native post, delete via NIP-09 / Concrnt delete doc / Matrix redaction / server bridge delete
+- [x] Remote handover API `POST /api/v1/accounts/me/import/remote`: fetch old instance export with API token, shared archive import pipeline (profile/posts/media/DMs/feeds/views/follows), SSRF guard (blocked private/loopback/link-local/CGNAT, same-host redirects, 96 MiB / 90 s), `KNOTIA_HANDOVER_ALLOW_PRIVATE=1` for local verification
+- [x] `dm_unmatched_peers` guidance in import responses and Settings → データ・移行 → リモート引き継ぎ UI; Move guidance updated
+- [x] SDK methods/types, API docs/OpenAPI catalog, specs (`objects`, `account-export`, `account-migration`, `rest-api`), READMEs, `.env.example`
+- [x] Tests (crosspost API/standalone/bridge delete, remote handover security & import, SDK), Svelte check/build, full Go tests, release notes `server/release/releases/0.8.38.json`
+
+## v0.8.37 — Resting active state = icon color only; circle background on hover/press
 
 - [x] Liked/selected action buttons show only accent-colored icon (filled star) at rest; accent-soft circle background appears only on hover/focus/press
 - [x] Applies to like, bookmark, repost, reply, quote, reaction picker, edit; counts stay plain
@@ -510,8 +520,8 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 
 ## Later
 
-- [ ] Cross-instance handover tooling (remote media import, DM peer mapping guidance)
-- [ ] Deleting standalone crosspost-only posts (posts created without a native KNOTIA post)
+- [x] Cross-instance handover tooling (remote media import, DM peer mapping guidance) — v0.8.38
+- [x] Deleting standalone crosspost-only posts (posts created without a native KNOTIA post) — v0.8.38
 - [ ] Matrix E2EE decryption and full incremental sync (browser room joining and writes shipped in v0.8.20)
 - [ ] Blacksky/AppView-specific custom lexicons and private community posts
 - [ ] Plugin adapter sandboxing/isolation beyond HTTP process boundaries

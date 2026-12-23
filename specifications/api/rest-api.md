@@ -60,7 +60,11 @@ ActivityPub, AT Protocol and the Nostr bridge; add `?results=1` to receive
 `{post_id, deleted, deliveries}` with per-service delete results. Browser-side
 crosspost IDs (personal Nostr, Concrnt, Matrix) are registered with
 `POST /api/v1/posts/{id}/crossposts` and listed with
-`GET /api/v1/posts/{id}/crossposts`.
+`GET /api/v1/posts/{id}/crossposts`. Standalone crossposts (no native post) use
+`GET/POST /api/v1/crossposts`, `DELETE /api/v1/crossposts/{id}` and
+`POST /api/v1/crossposts/{id}/delete` (server-side NIP-09 for bridge-signed
+Nostr notes); `POST /api/v1/accounts/me/import/remote` imports an archive
+directly from another KNOTIA instance with `{source_url, token}`.
 
 ## 5. Realtime
 

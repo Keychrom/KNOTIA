@@ -46,6 +46,7 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"POST", "/api/v1/accounts/{id}/identities", "Accounts", "required", "Link an external identity with a proof."},
 	{"POST", "/api/v1/accounts/me/move", "Accounts", "required", "Move the account to a successor (local KNOTIA, remote KNOTIA or ActivityPub)."},
 	{"POST", "/api/v1/accounts/me/import", "Accounts", "required", "Import an account archive (posts, media, DMs, feeds, views, following)."},
+	{"POST", "/api/v1/accounts/me/import/remote", "Accounts", "required", "Fetch an account archive from another KNOTIA instance with an API token and import it."},
 	// Timeline
 	{"GET", "/api/v1/timeline", "Timeline", "optional", "Timeline posts. Query: scope=home|local|global, protocol, community, limit."},
 	{"GET", "/api/v1/timeline/views", "Timeline", "required", "List saved custom timeline tabs."},
@@ -70,6 +71,10 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"POST", "/api/v1/posts/{id}/poll/vote", "Posts", "required", "Vote in a poll."},
 	{"GET", "/api/v1/posts/{id}/crossposts", "Posts", "required", "List registered browser-side crossposts for deletion propagation."},
 	{"POST", "/api/v1/posts/{id}/crossposts", "Posts", "required", "Register a Nostr/Concrnt/Matrix crosspost remote ID for deletion propagation."},
+	{"GET", "/api/v1/crossposts", "Posts", "required", "List all crossposts registered by the current account (including standalone crossposts)."},
+	{"POST", "/api/v1/crossposts", "Posts", "required", "Register a standalone crosspost not linked to a native post."},
+	{"DELETE", "/api/v1/crossposts/{id}", "Posts", "required", "Remove a crosspost registry entry."},
+	{"POST", "/api/v1/crossposts/{id}/delete", "Posts", "required", "Delete a bridge-signed Nostr crosspost on the relay pool (NIP-09)."},
 	// Media
 	{"POST", "/api/v1/media", "Media", "required", "Upload media (multipart field \"file\"; JPEG/PNG/GIF/WebP, MP4/WebM, MP3, max 25 MiB)."},
 	{"GET", "/api/v1/media", "Media", "required", "List media owned by the current account."},

@@ -73,3 +73,84 @@ func TestPostCrosspostsRegistrationAndDeleteResults(t *testing.T) {
 		t.Errorf("default delete status=%d, want 204", rec.Code)
 	}
 }
+
+func TestStandaloneCrosspostsAndBridgeDeletion(t *testing.T) {
+	h, bridge := newBridgeTestServer(t)
+	_, aliceToken, _ := registerAccount(t, h, "alice")
+	_, bobToken, _ := registerAccount(t, h, "bob")
+
+	// Register a standalone personal Nostr crosspost (no native post).
+	rec, out := doJSON(t, h, http.MethodPost, "/api/v1/crossposts", map[string]any{
+		"protocol": "nostr", "remote_id": "event-standalone-1", "target": "personal:abc",
+	}, aliceToken)
+	if rec.Code != http.StatusCreated || out["created"] != true {
+		t.Fatalf("register standalone: %d %s", rec.Code, rec.Body.String())
+	}
+	cp := out["crosspost"].(map[string]any)
+	if cp["post_id"] != nil || cp["server_delete"] == true {
+		t.Errorf("standalone crosspost view = %v", cp)
+	}
+	// Duplicate registration is idempotent.
+	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/crossposts", map[string]any{
+		"protocol": "nostr", "remote_id": "event-standalone-1", "target": "personal:abc",
+	}, aliceToken)
+	if rec.Code != http.StatusOK || out["created"] != false {
+		t.Errorf("duplicate standalone: %d %s", rec.Code, rec.Body.String())
+	}
+	// Invalid protocol rejected.
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/crossposts", map[string]any{
+		"protocol": "activitypub", "remote_id": "x",
+	}, aliceToken)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("invalid protocol status = %d, want 400", rec.Code)
+	}
+	// Listing is per-account.
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/crossposts", nil, bobToken)
+	if rec.Code != http.StatusOK || out["count"].(float64) != 0 {
+		t.Errorf("bob crossposts = %d %s", rec.Code, rec.Body.String())
+	}
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/crossposts", nil, aliceToken)
+	if rec.Code != http.StatusOK || out["count"].(float64) != 1 {
+		t.Fatalf("alice crossposts = %d %s", rec.Code, rec.Body.String())
+	}
+	id := out["crossposts"].([]any)[0].(map[string]any)["id"].(string)
+	// Another account cannot remove it.
+	rec, _ = doJSON(t, h, http.MethodDelete, "/api/v1/crossposts/"+id, nil, bobToken)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("foreign crosspost delete status = %d, want 403", rec.Code)
+	}
+	// Server-side deletion is refused for personal-key crossposts.
+	rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/crossposts/"+id+"/delete", nil, aliceToken)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("personal server delete status = %d, want 400", rec.Code)
+	}
+	rec, _ = doJSON(t, h, http.MethodDelete, "/api/v1/crossposts/"+id, nil, aliceToken)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete crosspost registry status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Bridge-signed Nostr crosspost is marked server_delete and can be deleted
+	// by the server with NIP-09.
+	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/crossposts", map[string]any{
+		"protocol": "nostr", "remote_id": "ev-bridge", "target": "bridge:abcdef",
+	}, aliceToken)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register bridge crosspost: %d %s", rec.Code, rec.Body.String())
+	}
+	bridgeCP := out["crosspost"].(map[string]any)
+	if bridgeCP["server_delete"] != true {
+		t.Fatalf("bridge crosspost server_delete = %v", bridgeCP["server_delete"])
+	}
+	bridgeID := bridgeCP["id"].(string)
+	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/crossposts/"+bridgeID+"/delete", nil, aliceToken)
+	if rec.Code != http.StatusOK || out["deleted"] != true {
+		t.Fatalf("server delete bridge crosspost: %d %s", rec.Code, rec.Body.String())
+	}
+	if len(bridge.deleted) != 1 || len(bridge.deleted[0]) != 1 || bridge.deleted[0][0] != "ev-bridge" {
+		t.Errorf("bridge deletions = %v", bridge.deleted)
+	}
+	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/crossposts", nil, aliceToken)
+	if rec.Code != http.StatusOK || out["count"].(float64) != 0 {
+		t.Errorf("crossposts after server delete = %s", rec.Body.String())
+	}
+}

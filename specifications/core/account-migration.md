@@ -103,7 +103,26 @@ hands over local data before marking the old account moved:
 - Remote KNOTIA and ActivityPub migrations cannot transfer local media or
   local DMs (DMs are local-only and media remains on the origin instance).
 
-## 5. Limits
+## 5. Cross-instance handover workflow (v0.8.38)
+
+For moving to a new KNOTIA account on another instance:
+
+1. Create the successor account on the destination instance and create an API
+   token on the old account (Settings → 認証・API → API トークン).
+2. On the destination account run **Settings → データ・移行 → リモート引き継ぎ**
+   with the old instance URL and token. KNOTIA fetches the old account archive
+   server-side (SSRF-guarded, token used once and not stored) and restores
+   profile, native posts, media files (base64 archive payloads), local DMs,
+   feeds, timeline views and following.
+3. DM conversations are restored only when every participant exists on the
+   destination instance; skipped conversations report unresolved peers in
+   `dm_unmatched_peers`. Create/migrate those peers first and re-run the
+   handover (imports are idempotent).
+4. Run Move from the old account to the successor so followers are redirected
+   and remote instances receive Move. Media/DM transfer from Move itself still
+   only applies to a local successor on the same instance.
+
+## 6. Limits
 
 - Migration does not move posts or account credentials.
 - Local media/DM transfer only applies when the target is a local KNOTIA

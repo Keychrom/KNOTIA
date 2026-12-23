@@ -146,6 +146,7 @@
 		],
 		data: [
 			{ key: 'move', label: 'アカウント移行' },
+			{ key: 'handover', label: 'リモート引き継ぎ' },
 			{ key: 'export', label: 'エクスポート' },
 			{ key: 'import', label: 'インポート' }
 		]
@@ -204,6 +205,7 @@
 		| 'bookmarks'
 		| 'lists'
 		| 'drafts'
+		| 'crossposts'
 		| 'feedback'
 		| 'concrnt'
 		| 'matrix'
@@ -214,6 +216,14 @@
 		| 'admin'
 		| 'updates'
 	>('home');
+	let crossposts = $state<CrosspostInfo[]>([]);
+	let crosspostsLoading = $state(false);
+	let crosspostBusyId = $state<string | null>(null);
+	let importUnmatchedPeers = $state<string[]>([]);
+	let handoverSource = $state('');
+	let handoverToken = $state('');
+	let handoverBusy = $state(false);
+	let handoverResult = $state('');
 	let drafts = $state<DraftInfo[]>([]);
 	let draftsLoading = $state(false);
 	let editingDraftId = $state<string | null>(null);
@@ -266,6 +276,7 @@
 		| 'bookmarks'
 		| 'lists'
 		| 'drafts'
+		| 'crossposts'
 		| 'feedback'
 		| 'profile'
 		| 'user'
@@ -302,6 +313,7 @@
 		| 'bookmarks'
 		| 'lists'
 		| 'drafts'
+		| 'crossposts'
 		| 'feedback'
 		| 'profile'
 		| 'thread'
@@ -351,6 +363,7 @@
 		| 'bookmarks'
 		| 'lists'
 		| 'drafts'
+		| 'crossposts'
 		| 'feedback'
 		| 'thread'
 		| 'user'
@@ -710,7 +723,7 @@
 									? 'リスト'
 									: view === 'drafts'
 										? '下書き・予約'
-										: view === 'feedback'
+										: view === 'crossposts' ? 'クロスポスト' : view === 'feedback'
 											? 'フィードバック'
 											: view === 'thread'
 												? 'スレッド'
@@ -1128,12 +1141,84 @@
 		remoteId: string,
 		target: string
 	): Promise<string> {
-		if (!postId || !remoteId) return '';
+		if (!remoteId) return '';
 		try {
-			await api.registerCrosspost(postId, { protocol, remote_id: remoteId, target });
+			if (postId) {
+				await api.registerCrosspost(postId, { protocol, remote_id: remoteId, target });
+			} else {
+				await api.registerStandaloneCrosspost({ protocol, remote_id: remoteId, target });
+			}
 			return '';
 		} catch (e) {
 			return `（削除連携の登録に失敗: ${describeError(e)}）`;
+		}
+	}
+
+	async function loadCrossposts() {
+		if (!me) return;
+		crosspostsLoading = true;
+		error = '';
+		try {
+			const res = await api.crossposts();
+			crossposts = res.crossposts ?? [];
+		} catch (e) {
+			crossposts = [];
+			error = describeError(e);
+		} finally {
+			crosspostsLoading = false;
+		}
+	}
+
+	async function openCrosspostPost(cp: CrosspostInfo) {
+		if (!cp.post_id) return;
+		try {
+			const post = await api.post(cp.post_id);
+			await openThread(post);
+		} catch (e) {
+			error = describeError(e);
+		}
+	}
+
+	function crosspostLabel(cp: CrosspostInfo): string {
+		if (cp.protocol === 'nostr') {
+			return cp.target?.startsWith('bridge:') ? 'Nostr（ブリッジ）' : 'Nostr';
+		}
+		return protocolLabel(cp.protocol);
+	}
+
+	async function deleteCrosspostEntry(cp: CrosspostInfo) {
+		if (!me || crosspostBusyId) return;
+		const label = crosspostLabel(cp);
+		const message = `${label} のクロスポストを削除しますか？\n${cp.remote_id}${cp.post_id ? '\n（元の KNOTIA 投稿は残ります）' : ''}`;
+		if (!window.confirm(message)) return;
+		crosspostBusyId = cp.id;
+		error = '';
+		try {
+			if (cp.server_delete) {
+				await api.deleteCrosspostRemote(cp.id);
+			} else if (cp.protocol === 'nostr') {
+				await deleteNostrCrosspost(cp.remote_id, cp.target ?? '');
+				await api.deleteCrosspostEntry(cp.id);
+			} else if (cp.protocol === 'concrnt') {
+				await commitConcrntDelete(cp.remote_id);
+				await api.deleteCrosspostEntry(cp.id);
+			} else if (cp.protocol === 'matrix') {
+				if (!matrixSession) {
+					throw new Error('Matrix に接続されていません。設定 → 連携・Identity → Matrix で接続してください。');
+				}
+				const roomId = cp.target || '';
+				if (!roomId) throw new Error('Matrix の対象ルームが記録されていません。');
+				const client = new MatrixClient(matrixSession);
+				await client.redactEvent(roomId, cp.remote_id);
+				await api.deleteCrosspostEntry(cp.id);
+			} else {
+				throw new Error('このプロトコルのクロスポスト削除には対応していません。');
+			}
+			crossposts = crossposts.filter((item) => item.id !== cp.id);
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			crosspostBusyId = null;
 		}
 	}
 
@@ -2837,6 +2922,7 @@
 			const res = await api.importAccount(archive);
 			me = res.account;
 			syncProfileForm();
+			importUnmatchedPeers = res.dm_unmatched_peers ?? [];
 			await Promise.all([loadTimelineViews(), loadFeeds(), loadTimeline(), loadNotifications(), loadTrends(), loadMediaLibrary(), loadDMConversations()]);
 			const imp = res.imported;
 			notice = `インポート完了: 投稿 ${imp.posts} 件 / メディア ${imp.media} 件 / DM ${imp.dm_conversations} 会話・${imp.dm_messages} メッセージ / フィード ${imp.feeds} 件 / カスタムタブ ${imp.timeline_views} 件 / フォロー ${imp.following} 件${imp.profile ? ' / プロフィール更新' : ''}`;
@@ -2851,6 +2937,50 @@
 			}
 		} finally {
 			importBusy = false;
+		}
+	}
+
+	async function runRemoteHandover() {
+		if (!me || handoverBusy || !handoverSource.trim() || !handoverToken.trim()) return;
+		if (
+			!window.confirm(
+				'旧インスタンスからアカウントデータ（プロフィール・投稿・メディア・DM・フィード・カスタムタブ・フォロー）を取得して現在のアカウントへインポートします。よろしいですか？'
+			)
+		) {
+			return;
+		}
+		handoverBusy = true;
+		error = '';
+		notice = '';
+		handoverResult = '';
+		importUnmatchedPeers = [];
+		try {
+			const res = await api.importAccountRemote({
+				source_url: handoverSource.trim(),
+				token: handoverToken.trim()
+			});
+			me = res.account;
+			syncProfileForm();
+			handoverToken = '';
+			importUnmatchedPeers = res.dm_unmatched_peers ?? [];
+			await Promise.all([
+				loadTimelineViews(),
+				loadFeeds(),
+				loadTimeline(),
+				loadNotifications(),
+				loadTrends(),
+				loadMediaLibrary(),
+				loadDMConversations()
+			]);
+			const imp = res.imported;
+			handoverResult = `インポート完了: 投稿 ${imp.posts} 件 / メディア ${imp.media} 件 / DM ${imp.dm_conversations} 会話・${imp.dm_messages} メッセージ / フィード ${imp.feeds} 件 / カスタムタブ ${imp.timeline_views} 件 / フォロー ${imp.following} 件${imp.profile ? ' / プロフィール更新' : ''}`;
+			if (res.errors?.length) {
+				error = `一部スキップされました: ${res.errors.slice(0, 3).join(' / ')}`;
+			}
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			handoverBusy = false;
 		}
 	}
 
@@ -2876,6 +3006,7 @@
 			| 'bookmarks'
 		| 'lists'
 		| 'drafts'
+		| 'crossposts'
 		| 'feedback'
 		| 'profile'
 		| 'settings'
@@ -2922,6 +3053,8 @@
 				if (activeListId) await loadActiveList();
 			} else if (target === 'drafts') {
 				await loadDrafts();
+			} else if (target === 'crossposts') {
+				await loadCrossposts();
 			} else if (target === 'feedback') {
 				await loadMyFeedback();
 			} else if (target === 'profile') {
@@ -5758,6 +5891,9 @@
 					<Icon name="clock" /><span>下書き・予約</span>
 					{#if drafts.length > 0}<span class="nav-badge">{drafts.length}</span>{/if}
 				</button>
+				<button class="nav-item mobile-secondary {view === 'crossposts' ? 'active' : ''}" onclick={() => switchView('crossposts')}>
+					<Icon name="link" /><span>クロスポスト</span>
+				</button>
 				<button class="nav-item mobile-secondary {view === 'feedback' ? 'active' : ''}" onclick={() => switchView('feedback')}>
 					<Icon name="feedback" /><span>フィードバック</span>
 				</button>
@@ -6412,6 +6548,50 @@
 						<p class="empty">ブックマークした投稿はありません。</p>
 					{/if}
 				</section>
+				{:else if view === 'crossposts'}
+					<section class="list-page crossposts-page">
+						<div class="section-bar">
+							<span>クロスポスト</span>
+							<span class="spacer"></span>
+							<button class="ghost sm" onclick={loadCrossposts} disabled={crosspostsLoading}>
+								{crosspostsLoading ? '読み込み中…' : '更新'}
+							</button>
+							<span>{crossposts.length} 件</span>
+						</div>
+						<p class="muted small" style="padding: 0 16px 8px">
+							ホームの投稿画面から Nostr・Concrnt・Matrix へ投稿したクロスポストの一覧です。KNOTIA にネイティブ投稿を作らなかった単独クロスポストもここから削除できます（Nostr 個人鍵・Concrnt はブラウザー署名、Nostr ブリッジはサーバー署名、Matrix はブラウザーのアクセストークンを使用）。
+						</p>
+						{#if crosspostsLoading && crossposts.length === 0}
+							<p class="empty">読み込み中…</p>
+						{/if}
+						{#each crossposts as cp (cp.id)}
+							<div class="crosspost-row">
+								<div class="crosspost-main">
+									<div>
+										<span class="proto-pill proto-{cp.protocol}">{crosspostLabel(cp)}</span>
+										<strong class="crosspost-remote">{cp.remote_id}</strong>
+									</div>
+									<div class="muted small">
+										{#if cp.target}宛先: {cp.target} · {/if}
+										{#if cp.post_id}KNOTIA 投稿にリンク{/if}
+										{cp.created_at ? ` · ${timeAgo(cp.created_at)}` : ''}
+									</div>
+								</div>
+								{#if cp.post_id}
+									<button class="ghost sm" onclick={() => void openCrosspostPost(cp)}>元の投稿</button>
+								{/if}
+								<button
+									class="ghost sm"
+									onclick={() => void deleteCrosspostEntry(cp)}
+									disabled={crosspostBusyId === cp.id}>
+									{crosspostBusyId === cp.id ? '削除中…' : '削除'}
+								</button>
+							</div>
+						{/each}
+						{#if !crosspostsLoading && crossposts.length === 0}
+							<p class="empty">登録されたクロスポストはありません。</p>
+						{/if}
+					</section>
 				{:else if view === 'lists'}
 					<section class="list-page lists-page">
 						{#if activeListId && activeList}
@@ -7253,6 +7433,9 @@
 					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('drafts')}>
 						<Icon name="clock" size={18} /><span>下書き・予約</span>
 						{#if drafts.length > 0}<span class="nav-badge">{drafts.length}</span>{/if}
+					</button>
+					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('crossposts')}>
+						<Icon name="link" size={18} /><span>クロスポスト</span>
 					</button>
 					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('feeds')}>
 						<Icon name="globe" size={18} /><span>フィード</span>
@@ -8261,6 +8444,7 @@
 										同一インスタンスの KNOTIA アカウントへ移行する場合、フォロワーに加えてアップロード済みメディアと
 										ローカル DM（会話・メッセージ・既読状態）も移行先へ引き継ぎます。
 										リモートフォロワーには Move アクティビティを送信します。リモート KNOTIA・ActivityPub へのメディア/DM の移行はできません。
+										別インスタンスへ移る場合は、移行先アカウントで先に「リモート引き継ぎ」を実行してデータを復元してから Move してください。
 										移行後、このアカウントからは新規投稿・返信・編集・削除ができなくなります。
 									</p>
 									{#if me.actor_url}
@@ -8294,6 +8478,53 @@
 									</button>
 								{/if}
 							</div>
+							<div class="settings-card {settingsSub === 'handover' ? '' : 'subpage-hidden'}">
+								<h2><Icon name="download" size={16} /> リモート引き継ぎ（旧インスタンスからインポート）</h2>
+								<p class="muted small">
+									別の KNOTIA インスタンスにある旧アカウントのデータを、現在のアカウントへ直接取り込みます。
+									旧インスタンスで API トークンを作成し、下に入力してください。サーバーが旧インスタンスの
+									<code>/api/v1/accounts/me/export</code> を一度だけ取得し、既存のインポート処理と同じように復元します
+									（プロフィール・投稿・メディアファイル・DM・フィード・カスタムタブ・フォロー）。
+									トークンはこのリクエストのためだけに使用され、保存・ログ出力されません。
+								</p>
+								<label class="field">
+									旧インスタンスの URL（例: <code>https://knotia.example</code>）
+									<input
+										bind:value={handoverSource}
+										placeholder="https://old-knotia.example"
+										autocomplete="off" />
+								</label>
+								<label class="field">
+									旧アカウントの API トークン（旧インスタンスの 設定 → 認証・API → API トークン で作成）
+									<input
+										type="password"
+										bind:value={handoverToken}
+										placeholder="ks_..."
+										autocomplete="off" />
+								</label>
+								<p class="muted small">
+									DM は相手アカウントが現在のインスタンスに存在する会話のみ復元されます。自分自身はインポート先アカウントへ対応付けられます。
+									プライベート/ループバックアドレスへの接続は既定で拒否されます（自己ホストの検証時のみ <code>KNOTIA_HANDOVER_ALLOW_PRIVATE=1</code>）。
+								</p>
+								<button
+									class="primary sm"
+									onclick={runRemoteHandover}
+									disabled={handoverBusy || !handoverSource.trim() || !handoverToken.trim()}>
+									{handoverBusy ? '取得・インポート中…' : '旧インスタンスからインポート'}
+								</button>
+								{#if handoverResult}
+									<div class="banner info" style="margin-top: 10px">{handoverResult}</div>
+								{/if}
+								{#if importUnmatchedPeers.length > 0}
+									<div class="dm-unmatched-hint">
+										<strong>DM の相手が見つからずスキップされた会話があります</strong>
+										<p class="muted small">
+											次の相手を現在のインスタンスに作成・移行してから、もう一度インポートすると会話を復元できます:
+											{importUnmatchedPeers.join(', ')}
+										</p>
+									</div>
+								{/if}
+							</div>
 							<div class="settings-card {settingsSub === 'export' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="download" size={16} /> アカウントデータのエクスポート</h2>
 								<p class="muted small">
@@ -8324,6 +8555,15 @@
 									<Icon name="upload" size={15} />
 									{importBusy ? 'インポート中…' : 'JSON アーカイブを選択'}
 								</label>
+								{#if importUnmatchedPeers.length > 0}
+									<div class="dm-unmatched-hint">
+										<strong>DM の相手が見つからずスキップされた会話があります</strong>
+										<p class="muted small">
+											次の相手を現在のインスタンスに作成・移行してから、もう一度インポートすると会話を復元できます:
+											{importUnmatchedPeers.join(', ')}
+										</p>
+									</div>
+								{/if}
 							</div>
 						</div>
 					{/if}

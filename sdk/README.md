@@ -40,11 +40,13 @@ console.log(deleted.deliveries);
 - Discovery: `health`, `meta`, `capabilities`, `updates`
 - Auth: `register`, `login`, `logout`, `me`, `listTokens`, `createToken`, `revokeToken`
 - Accounts/profiles: `listAccounts`, `getAccount`, `updateProfile`, `accountPosts`,
-  `following`, `followers`, `listIdentities`, `linkIdentity`, `exportAccount`, `importAccount`
+  `following`, `followers`, `listIdentities`, `linkIdentity`, `exportAccount`, `importAccount`,
+  `importAccountRemote({source_url, token})`
 - Timeline: `timeline({scope, protocol, community, limit})`, `timelineViews` CRUD/reorder, `streamUrl`
 - Posts: `createPost({targets})`, `getPost`, `updatePost`, `deletePost` (returns delete results),
   `reply`, `thread`, `postRevisions`, `like`, `react`, `repost`, `votePoll`,
-  `postCrossposts`, `registerCrosspost`
+  `postCrossposts`, `registerCrosspost`, `crossposts`, `registerStandaloneCrosspost`,
+  `deleteCrosspostEntry`, `deleteCrosspostRemote`
 - Media: `uploadMedia(Blob, filename)`, `listMedia`, `deleteMedia`
 - Social: `search`, `trends`, `follow`, `unfollow`, `notifications`, `markNotificationsRead`,
   `markNotificationRead`, `deliveries`, `bookmarks`, `bookmarkPost`, `unbookmarkPost`

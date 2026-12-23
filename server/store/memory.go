@@ -781,6 +781,31 @@ func (m *Memory) SoftDeletePost(id string, at time.Time) error {
 	return nil
 }
 
+// GetDelivery returns one delivery record by ID.
+func (m *Memory) GetDelivery(id string) (model.Delivery, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for i := len(m.deliveries) - 1; i >= 0; i-- {
+		if m.deliveries[i].ID == id {
+			return m.deliveries[i], true
+		}
+	}
+	return model.Delivery{}, false
+}
+
+// RemoveDelivery deletes a delivery record by ID and reports whether it existed.
+func (m *Memory) RemoveDelivery(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.deliveries {
+		if m.deliveries[i].ID == id {
+			m.deliveries = append(m.deliveries[:i], m.deliveries[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
 // ListDeliveries returns deliveries, newest first. An empty accountID returns
 // all deliveries.
 func (m *Memory) ListDeliveries(accountID string) []model.Delivery {

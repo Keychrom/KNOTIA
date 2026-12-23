@@ -98,12 +98,13 @@ func sameParticipantSet(a, b []string) bool {
 // own participant/sender entries are mapped to the importing account. Direct
 // conversations merge into an existing thread with the same peer and message
 // duplicates are skipped by sender + timestamp + content.
-func (s *Server) importAccountDMConversations(accountID, sourceAccountID, sourceUsername string, convs []accountExportConversation, mediaMap map[string]string, now time.Time, errs *[]string) (conversationsImported, conversationsSkipped, messagesImported, messagesSkipped int) {
+func (s *Server) importAccountDMConversations(accountID, sourceAccountID, sourceUsername string, convs []accountExportConversation, mediaMap map[string]string, now time.Time, errs *[]string) (conversationsImported, conversationsSkipped, messagesImported, messagesSkipped int, unmatched []string) {
 	current, err := s.store.GetAccount(accountID)
 	if err != nil {
 		*errs = append(*errs, "DM import skipped: current account not found")
-		return 0, 0, 0, 0
+		return 0, 0, 0, 0, nil
 	}
+	unmatchedSeen := make(map[string]bool)
 	resolveAccount := func(p accountExportParticipant) *model.Account {
 		if p.ID != "" && sourceAccountID != "" && p.ID == sourceAccountID {
 			return current
@@ -145,6 +146,17 @@ func (s *Server) importAccountDMConversations(accountID, sourceAccountID, source
 			acct := resolveAccount(p)
 			if acct == nil {
 				missing = true
+				label := strings.TrimSpace(p.Handle)
+				if label == "" {
+					label = strings.TrimSpace(p.Username)
+				}
+				if label == "" {
+					label = strings.TrimSpace(p.ID)
+				}
+				if label != "" && !unmatchedSeen[label] {
+					unmatchedSeen[label] = true
+					unmatched = append(unmatched, label)
+				}
 				*errs = append(*errs, fmt.Sprintf("dm conversation %d skipped: participant %q was not found", i, p.Handle))
 				break
 			}
@@ -285,7 +297,7 @@ func (s *Server) importAccountDMConversations(accountID, sourceAccountID, source
 			_ = s.store.MarkConversationRead(conv.ID, accountID, lastMessageID)
 		}
 	}
-	return conversationsImported, conversationsSkipped, messagesImported, messagesSkipped
+	return conversationsImported, conversationsSkipped, messagesImported, messagesSkipped, unmatched
 }
 
 func containsLocalID(ids []string, want string) bool {

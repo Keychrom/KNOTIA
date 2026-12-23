@@ -3804,3 +3804,54 @@ button.action-count {
 .bookmark-btn.active svg {
 	fill: currentColor;
 }
+
+
+/* ---------- v0.8.38: crosspost hub & remote handover ---------- */
+
+.crosspost-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 12px 16px;
+	border-bottom: 1px solid var(--border);
+}
+
+.crosspost-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.crosspost-remote {
+	display: inline-block;
+	max-width: 100%;
+	vertical-align: bottom;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 13px;
+	margin-left: 6px;
+}
+
+.dm-unmatched-hint {
+	margin-top: 12px;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--bg-elev-2);
+}
+
+.dm-unmatched-hint p {
+	margin: 4px 0 0;
+}
+
+@media (max-width: 760px) {
+	.crosspost-row {
+		flex-wrap: wrap;
+	}
+	.crosspost-main {
+		flex-basis: 100%;
+	}
+}

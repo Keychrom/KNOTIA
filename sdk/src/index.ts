@@ -199,9 +199,11 @@ export interface Delivery {
 
 export interface CrosspostInfo {
 	id: string;
+	post_id?: string;
 	protocol: Protocol;
 	remote_id: string;
 	target?: string;
+	server_delete?: boolean;
 	created_at: string;
 }
 
@@ -333,6 +335,8 @@ export interface AccountImportResult {
 	account: Account;
 	imported: Record<string, number | boolean>;
 	errors: string[];
+	dm_unmatched_peers?: string[];
+	source_url?: string;
 }
 
 export class KnotiaApiError extends Error {
@@ -513,6 +517,13 @@ export class KnotiaClient {
 		return this.request('/api/v1/accounts/me/import', { method: 'POST', body: JSON.stringify(archive) });
 	}
 
+	importAccountRemote(body: { source_url: string; token: string }): Promise<AccountImportResult> {
+		return this.request('/api/v1/accounts/me/import/remote', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		});
+	}
+
 	// ---- Timeline ----
 
 	timeline(
@@ -641,6 +652,31 @@ export class KnotiaClient {
 			method: 'POST',
 			body: JSON.stringify(body)
 		});
+	}
+
+	crossposts(): Promise<{ crossposts: CrosspostInfo[]; count: number }> {
+		return this.request('/api/v1/crossposts');
+	}
+
+	registerStandaloneCrosspost(body: {
+		protocol: 'nostr' | 'concrnt' | 'matrix';
+		remote_id: string;
+		target?: string;
+	}): Promise<{ crosspost: CrosspostInfo; created: boolean }> {
+		return this.request('/api/v1/crossposts', { method: 'POST', body: JSON.stringify(body) });
+	}
+
+	deleteCrosspostEntry(id: string): Promise<void> {
+		return this.request(`/api/v1/crossposts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+	}
+
+	deleteCrosspostRemote(id: string): Promise<{
+		deleted: boolean;
+		event_id?: string;
+		accepted_relays?: number;
+		total_relays?: number;
+	}> {
+		return this.request(`/api/v1/crossposts/${encodeURIComponent(id)}/delete`, { method: 'POST' });
 	}
 
 	// ---- Media ----

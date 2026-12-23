@@ -306,6 +306,8 @@ export interface AccountImportResult {
 	account: Account;
 	imported: AccountImportSummary;
 	errors: string[];
+	dm_unmatched_peers?: string[];
+	source_url?: string;
 }
 
 export interface LinkedIdentity {
@@ -653,9 +655,11 @@ export interface BridgeStatus {
 
 export interface CrosspostInfo {
 	id: string;
+	post_id?: string;
 	protocol: Protocol;
 	remote_id: string;
 	target?: string;
+	server_delete?: boolean;
 	created_at: string;
 }
 
@@ -1207,6 +1211,11 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify(archive)
 		}),
+	importAccountRemote: (body: { source_url: string; token: string }) =>
+		request<AccountImportResult>('/api/v1/accounts/me/import/remote', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
 	exportOPML: async (): Promise<string> => {
 		const res = await fetch(`${API_BASE}/api/v1/feeds/opml`, { credentials: 'include' });
 		if (!res.ok) {
@@ -1295,6 +1304,19 @@ export const api = {
 		request<{ crosspost: CrosspostInfo; created: boolean }>(
 			`/api/v1/posts/${encodeURIComponent(postId)}/crossposts`,
 			{ method: 'POST', body: JSON.stringify(body) }
+		),
+	crossposts: () => request<{ crossposts: CrosspostInfo[]; count: number }>('/api/v1/crossposts'),
+	registerStandaloneCrosspost: (body: { protocol: string; remote_id: string; target?: string }) =>
+		request<{ crosspost: CrosspostInfo; created: boolean }>('/api/v1/crossposts', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	deleteCrosspostEntry: (id: string) =>
+		request<void>(`/api/v1/crossposts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	deleteCrosspostRemote: (id: string) =>
+		request<{ deleted: boolean; event_id?: string; accepted_relays?: number; total_relays?: number }>(
+			`/api/v1/crossposts/${encodeURIComponent(id)}/delete`,
+			{ method: 'POST' }
 		),
 	like: (postId: string) =>
 		request<InteractionResponse>(`/api/v1/posts/${encodeURIComponent(postId)}/like`, {

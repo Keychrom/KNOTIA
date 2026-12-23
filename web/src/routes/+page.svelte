@@ -1229,7 +1229,12 @@
 			me = res.account;
 			moveTarget = '';
 			movePassword = '';
-			notice = `アカウントを ${res.result.target_handle} へ移行しました（フォロワー ${res.result.followers_moved} 件を引き継ぎ）`;
+			const extra: string[] = [];
+			if (res.result.media_moved) extra.push(`メディア ${res.result.media_moved} 件`);
+			if (res.result.dm_conversations_moved) {
+				extra.push(`DM ${res.result.dm_conversations_moved} 会話 / ${res.result.dm_messages_moved ?? 0} メッセージ`);
+			}
+			notice = `アカウントを ${res.result.target_handle} へ移行しました（フォロワー ${res.result.followers_moved} 件${extra.length ? `・${extra.join('・')}` : ''}を引き継ぎ）`;
 			await loadTimeline();
 		} catch (e) {
 			error = describeError(e);
@@ -7569,10 +7574,20 @@
 								{:else}
 									<p class="muted small">
 										別の KNOTIA アカウントまたは ActivityPub アカウントへアカウントを移行します。
-										このインスタンス内のフォロワーは移行先へ引き継がれ、リモートフォロワーには Move
-										アクティビティを送信します（ActivityPub は移行先 Actor の alsoKnownAs が必要）。
+										同一インスタンスの KNOTIA アカウントへ移行する場合、フォロワーに加えてアップロード済みメディアと
+										ローカル DM（会話・メッセージ・既読状態）も移行先へ引き継ぎます。
+										リモートフォロワーには Move アクティビティを送信します。リモート KNOTIA・ActivityPub へのメディア/DM の移行はできません。
 										移行後、このアカウントからは新規投稿・返信・編集・削除ができなくなります。
 									</p>
+									{#if me.actor_url}
+										<p class="muted small">
+											このアカウントの ActivityPub Actor URL:
+											<code>{me.actor_url}</code>
+											<br />
+											ActivityPub へ移行する場合は、移行先アカウントのプロフィールの
+											<code>alsoKnownAs</code> にこの URL を事前に登録してください（未登録の場合は移行を拒否します）。
+										</p>
+									{/if}
 									<label class="field">
 										移行先（例: 同一インスタンスは <code>@new@example.com</code>、リモート KNOTIA は <code>knotia:@new@other.example</code>、ActivityPub は <code>@new@mastodon.example</code>）
 										<input

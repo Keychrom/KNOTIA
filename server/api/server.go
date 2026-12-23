@@ -447,6 +447,7 @@ type accountView struct {
 	Stats            accountStats           `json:"stats"`
 	IsFollowing      bool                   `json:"is_following,omitempty"`
 	FollowID         string                 `json:"follow_id,omitempty"`
+	ActorURL         string                 `json:"actor_url,omitempty"`
 }
 
 type pollView struct {
@@ -1196,6 +1197,10 @@ func (s *Server) accountView(a *model.Account) accountView {
 	if identities == nil {
 		identities = []model.LinkedIdentity{}
 	}
+	actorURL := ""
+	if base := strings.TrimRight(strings.TrimSpace(s.instanceURL), "/"); base != "" && a != nil && a.Username != "" {
+		actorURL = base + "/users/" + a.Username
+	}
 	return accountView{
 		Account:          a,
 		LinkedIdentities: identities,
@@ -1204,6 +1209,7 @@ func (s *Server) accountView(a *model.Account) accountView {
 			Following: len(s.store.ListFollowing(a.ID)),
 			Followers: len(s.store.ListFollowers(a.ID)),
 		},
+		ActorURL: actorURL,
 	}
 }
 

@@ -1,7 +1,7 @@
 # KNOTIA Core — Account Migration (Move)
 
 - Spec: `core/account-migration`
-- Version: 0.1 (draft)
+- Version: 0.2 (draft)
 
 Account migration lets an account hand over its social graph to a successor
 account and mark the old account as moved. It covers local KNOTIA accounts,
@@ -25,7 +25,14 @@ remote KNOTIA accounts (KNP) and ActivityPub accounts.
   already moved local account is rejected.
 - Response: `200 { "account": accountView, "result": MigrationResult }` where
   `MigrationResult` includes `target_handle`, `target_account_id`,
-  `target_actor_url`, `followers_moved`, `deliveries`, `moved_at`.
+  `target_actor_url`, `followers_moved`, `media_moved`,
+  `dm_conversations_moved`, `dm_messages_moved`, `deliveries`, `moved_at`.
+- Remote ActivityPub targets must list the moving account's ActivityPub actor
+  URL (`https://<instance>/users/<username>`, exposed as `actor_url` in
+  `accountView`) in their actor document `alsoKnownAs`. KNOTIA fetches and
+  checks the target actor before making any changes; if the alias is missing
+  or the actor cannot be fetched the request fails with `400 invalid_input`
+  explaining that `alsoKnownAs` must be configured first.
 - Audit action: `account.move`.
 
 ## 2. Account state
@@ -67,11 +74,42 @@ rejected with `403 account_moved`.
   actor in `alsoKnownAs`. Inbound `Move` activities from remote actors redirect
   local follow edges targeting the old actor to the successor actor.
 
-## 4. Limits
+## 4. Local data transfer (v0.8.25)
 
-- Migration does not move posts, media, direct messages, or account credentials.
+When moving to another local KNOTIA account on the same instance, KNOTIA also
+hands over local data before marking the old account moved:
+
+- **Media:** uploaded media owned by the old account has its `account_id`
+  rewritten to the successor. Media URLs and existing post attachments remain
+  valid, and the successor sees the items in its media library and can manage
+  (delete) them.
+- **Local DMs:** conversations containing the old account are transferred to
+  the successor:
+  - Direct conversations are moved to successor↔peer. If the successor
+    already has a direct conversation with that peer, the old messages are
+    merged into the existing conversation (chronological order preserved) and
+    the old conversation is removed.
+  - Group conversations replace the old participant with the successor,
+    deduplicating if the successor was already a member; `created_by` is
+    updated too.
+  - Message `sender_id`/author snapshots that belonged to the old account are
+    rewritten to the successor, and read markers are moved to the successor
+    (the newer marker wins when both exist).
+  - A direct conversation between the old account and the successor itself
+    (which would become a self-conversation) is removed.
+- The response reports `media_moved`, `dm_conversations_moved` and
+  `dm_messages_moved`. The UI shows these counts in the move confirmation
+  result.
+- Remote KNOTIA and ActivityPub migrations cannot transfer local media or
+  local DMs (DMs are local-only and media remains on the origin instance).
+
+## 5. Limits
+
+- Migration does not move posts or account credentials.
+- Local media/DM transfer only applies when the target is a local KNOTIA
+  account on the same instance.
 - Remote servers that do not implement Move processing keep following the old
   actor.
-- ActivityPub Move acceptance is decided by each remote server (typically
-  requires the same-domain `alsoKnownAs` relationship between old and new
-  actors).
+- ActivityPub Move acceptance is decided by each remote server; KNOTIA
+  validates the target actor `alsoKnownAs` before sending Move, but the remote
+  server still performs its own checks.

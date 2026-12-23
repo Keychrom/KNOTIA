@@ -393,15 +393,24 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: bridge publish through an explicit arbitrary/custom PDS using DID identifier; existing PDS/session/bridge tests; full checks
 - [x] Spec/README/env/release notes `server/release/releases/0.8.23.json` (including Blacksky standard posts vs AppView-only `community.blacksky.feed.*`)
 
-## v0.8.24 — Concrnt subkey persistence fix (current)
+## v0.8.24 — Concrnt subkey persistence fix
 
 - [x] Fixed Settings → Concrnt key form: the configured view previously replaced the input/Save button as soon as a pasted `concrnt-subkey` became locally valid, so the key could be used in-session but was never written to localStorage and disappeared on reload
 - [x] Track persisted key (`knotia-concrnt-key`) separately from draft input; show preview + always-visible save button + unsaved warning until saved; auto-save valid key on blur; configured view only for a stored valid key
 - [x] Spec, READMEs and release notes `server/release/releases/0.8.24.json`; full tests/check/build verified
 
+## v0.8.25 — Account migration polish: media/DM handover & ActivityPub alsoKnownAs guidance (current)
+
+- [x] Local Move transfers uploaded media ownership to the successor (`TransferMediaOwnership`); URLs/posts stay valid and successor can manage the media library
+- [x] Local Move transfers local DMs (`TransferDMs`): direct conversations transferred or merged chronologically with existing successor↔peer conversations, group participant replacement/dedup, sender snapshots and read states moved, self-conversation old↔successor removed; stats returned (`media_moved`, `dm_conversations_moved`, `dm_messages_moved`)
+- [x] Remote ActivityPub Move prerequisite check: KNOTIA fetches target actor `alsoKnownAs` and rejects with actionable `400 invalid_input` before any mutation if old actor URL is missing/unverifiable; `accountView.actor_url` exposed and shown in Settings → データ・移行 guidance
+- [x] Migration UI shows transferred media/DM counts and updated explanation for local vs remote limits
+- [x] Tests: store media/DM transfer & merge, migration service local transfer, remote AP alsoKnownAs validation success/failure; full checks
+- [x] Spec (`core/account-migration.md` v0.2), READMEs and release notes `server/release/releases/0.8.25.json`
+
 ## Later
 
-- [ ] Additional migration polish (remote ActivityPub alsoKnownAs setup guidance, moving media/DMs)
+- [ ] Additional migration polish (import/export of DM/media archives, cross-instance handover tooling)
 - [ ] Matrix E2EE decryption and full incremental sync (browser room joining and writes shipped in v0.8.20)
 - [ ] Blacksky/AppView-specific custom lexicons and private community posts
 - [ ] Custom protocol support via external adapter plugins

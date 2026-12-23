@@ -310,6 +310,7 @@ export interface Account {
 	stats?: { posts: number; following: number; followers: number };
 	is_following?: boolean;
 	follow_id?: string;
+	actor_url?: string;
 }
 
 export interface FollowInfo {
@@ -754,6 +755,9 @@ export const api = {
 				target_account_id?: string;
 				target_actor_url?: string;
 				followers_moved: number;
+				media_moved?: number;
+				dm_conversations_moved?: number;
+				dm_messages_moved?: number;
 				moved_at?: string;
 			};
 		}>('/api/v1/accounts/me/move', {

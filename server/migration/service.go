@@ -151,6 +151,26 @@ func (s *Service) MoveAccount(ctx context.Context, account *model.Account, targe
 			return nil, fmt.Errorf("%w: target account has itself moved", interop.ErrInvalidInput)
 		}
 	}
+	// Remote ActivityPub Move requires the successor actor to declare the old
+	// actor in alsoKnownAs. Verify this before making any local changes so the
+	// user gets actionable guidance.
+	if tgt.LocalAccountID == "" && tgt.Author.Protocol == model.ProtocolActivityPub && tgt.ActorURL != "" && s.apub != nil {
+		oldActor := s.apub.ActorURL(account)
+		aliases, aliasErr := s.apub.ActorAliases(ctx, tgt.ActorURL)
+		if aliasErr != nil {
+			return nil, fmt.Errorf("%w: could not verify target ActivityPub actor alsoKnownAs; add %s to the target account's alsoKnownAs profile field and retry (%v)", interop.ErrInvalidInput, oldActor, aliasErr)
+		}
+		matched := false
+		for _, alias := range aliases {
+			if strings.EqualFold(strings.TrimRight(strings.TrimSpace(alias), "/"), strings.TrimRight(oldActor, "/")) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return nil, fmt.Errorf("%w: ActivityPub migration requires the target account to list this account's actor URL %s in its alsoKnownAs profile field before moving", interop.ErrInvalidInput, oldActor)
+		}
+	}
 	now := s.clock().UTC()
 	// Make the successor accept the old ActivityPub actor as an alias before
 	// sending Move, so remote ActivityPub servers can validate alsoKnownAs.
@@ -171,16 +191,30 @@ func (s *Service) MoveAccount(ctx context.Context, account *model.Account, targe
 		deliveries = append(deliveries, s.apub.DeliverMove(ctx, account, tgt.ActorURL)...)
 	}
 	followersMoved := s.store.RedirectFollowee(account.ID, tgt.Author, now)
+	mediaMoved := 0
+	dmConversationsMoved := 0
+	dmMessagesMoved := 0
+	if tgt.LocalAccountID != "" {
+		if targetAcct, err := s.store.GetAccount(tgt.LocalAccountID); err == nil {
+			mediaMoved = s.store.TransferMediaOwnership(account.ID, tgt.LocalAccountID)
+			dmConversationsMoved, dmMessagesMoved = s.store.TransferDMs(
+				account.ID, tgt.LocalAccountID, model.AuthorFromAccount(targetAcct), now,
+			)
+		}
+	}
 	updated, err := s.store.SetAccountMoved(account.ID, tgt.LocalAccountID, tgt.Author.Handle, tgt.ActorURL, now)
 	if err != nil {
 		return nil, err
 	}
 	s.logger.Info("migration: account moved",
 		"from", account.ID, "to", tgt.Author.ID, "followers_moved", followersMoved,
-		"deliveries", len(deliveries))
+		"media_moved", mediaMoved, "dm_conversations_moved", dmConversationsMoved,
+		"dm_messages_moved", dmMessagesMoved, "deliveries", len(deliveries))
 	return &model.MigrationResult{
 		Account: *updated, TargetHandle: tgt.Author.Handle, TargetAccountID: tgt.Author.ID,
-		TargetActorURL: tgt.ActorURL, FollowersMoved: followersMoved, Deliveries: deliveries,
+		TargetActorURL: tgt.ActorURL, FollowersMoved: followersMoved,
+		MediaMoved: mediaMoved, DMConversationsMoved: dmConversationsMoved,
+		DMMessagesMoved: dmMessagesMoved, Deliveries: deliveries,
 		MovedAt: now.Format(time.RFC3339),
 	}, nil
 }

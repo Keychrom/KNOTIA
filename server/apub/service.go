@@ -869,6 +869,16 @@ func (s *Service) apply(ctx context.Context, act *Activity, remote *Actor) error
 	}
 }
 
+// ActorAliases fetches the remote actor document and returns its
+// alsoKnownAs alias URLs (used to verify ActivityPub Move prerequisites).
+func (s *Service) ActorAliases(ctx context.Context, actorURL string) ([]string, error) {
+	actor, err := s.fetchActor(ctx, strings.TrimSpace(actorURL))
+	if err != nil {
+		return nil, err
+	}
+	return append([]string(nil), actor.AlsoKnownAs...), nil
+}
+
 // ActorURL returns the canonical ActivityPub actor URL for a local account.
 func (s *Service) ActorURL(a *model.Account) string {
 	if a == nil {

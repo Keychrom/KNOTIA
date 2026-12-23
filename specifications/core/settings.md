@@ -77,11 +77,15 @@ multiple cards expand into indented sub-items in the sidebar while active, and
 the same sub-items are available as chips above the content (useful on mobile
 where the nested sidebar list is hidden):
 
+- 表示設定 → テーマ・外観 / ナビゲーション
 - 連携・Identity → リンク済み Identity / Nostr / AT Protocol / Concrnt / Matrix
 - 認証・API → パスキー（WebAuthn） / API トークン
 - ミュート・ブロック → キーワードミュート / アカウントミュート / ブロック
-- プロトコル・配信 → 対応プロトコル / 最近の配信
-- データ・移行 → アカウント移行 / エクスポート / インポート
+- プロトコル・配信 → タイムライン表示 / 対応プロトコル / 最近の配信
+- データ・移行 → アカウント移行 / リモート引き継ぎ / エクスポート / インポート
+
+サポート → フィードバック（送信フォームと送信履歴）も設定ウィンドウ内に表示します。
+サイドバー下部とモバイルドロワーのテーマ切替・フィードバック項目は v0.8.44 で設定へ集約しました。
 
 Only the selected sub-page's card is rendered; deep links from other screens
 (for example Concrnt key setup or Matrix settings) open the matching sub-item

@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.43 — Lightbox zoom/swipe, emoji history/custom emoji, MFM preview, Concrnt selector, auto infinite scroll/pull-to-refresh/read position, ALT editor (current)
+## v0.8.44 — Customizable sidebar/mobile navigation; feedback and theme consolidated into Settings (current)
+
+- [x] Navigation registry + localStorage config (`knotia-nav-config-v1`) for sidebar and mobile bottom bar item order/visibility
+- [x] Settings → 表示設定 → ナビゲーション: サイドバー / モバイルナビゲーション tabs with drag-and-drop + up/down reorder, add/remove items, max 4 mobile items, drawer de-duplication toggle, reset to defaults
+- [x] Moved feedback into Settings → サポート → フィードバック and theme/appearance into Settings → 表示設定 → テーマ・外観; removed sidebar/mobile-drawer theme and feedback buttons
+- [x] Specs (`core/settings.md`, `core/web-pwa.md`), READMEs, release notes `server/release/releases/0.8.44.json`; Svelte check/build verified
+
+## v0.8.43 — Lightbox zoom/swipe, emoji history/custom emoji, MFM preview, Concrnt selector, auto infinite scroll/pull-to-refresh/read position, ALT editor
 
 - [x] Lightbox: 100–400% zoom (buttons, wheel, double-click, pinch, +/-/0 keys) + touch swipe navigation and swipe-down close
 - [x] Emoji picker: recent history (24, localStorage), local custom emoji manager in Settings → 外観, custom tab with images, `:shortcode:` insertion

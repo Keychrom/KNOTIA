@@ -135,8 +135,12 @@
 		{ value: 'concrnt', label: 'Concrnt' },
 		{ value: 'matrix', label: 'Matrix' }
 	];
-	type SettingsSection = 'profile' | 'links' | 'security' | 'safety' | 'protocols' | 'media' | 'data';
+	type SettingsSection = 'profile' | 'links' | 'appearance' | 'security' | 'safety' | 'protocols' | 'media' | 'data' | 'feedback';
 	const SETTINGS_SUBS: Record<string, { key: string; label: string }[]> = {
+		appearance: [
+			{ key: 'theme', label: 'テーマ・外観' },
+			{ key: 'navigation', label: 'ナビゲーション' }
+		],
 		links: [
 			{ key: 'identity', label: 'リンク済み Identity' },
 			{ key: 'nostr', label: 'Nostr' },
@@ -165,6 +169,69 @@
 			{ key: 'import', label: 'インポート' }
 		]
 	};
+	type NavItemId =
+		| 'home'
+		| 'notifications'
+		| 'messages'
+		| 'search'
+		| 'bookmarks'
+		| 'lists'
+		| 'drafts'
+		| 'crossposts'
+		| 'connections'
+		| 'feeds'
+		| 'concrnt'
+		| 'matrix'
+		| 'updates'
+		| 'profile';
+	interface NavItemDef {
+		id: NavItemId;
+		label: string;
+		icon: string;
+	}
+	interface NavConfig {
+		sidebar: NavItemId[];
+		mobile: NavItemId[];
+		mobileHideDuplicates: boolean;
+	}
+	const NAV_ITEMS: NavItemDef[] = [
+		{ id: 'home', label: 'ホーム', icon: 'home' },
+		{ id: 'notifications', label: '通知', icon: 'bell' },
+		{ id: 'messages', label: 'メッセージ', icon: 'mail' },
+		{ id: 'bookmarks', label: 'ブックマーク', icon: 'bookmark' },
+		{ id: 'lists', label: 'リスト', icon: 'list' },
+		{ id: 'drafts', label: '下書き・予約', icon: 'clock' },
+		{ id: 'crossposts', label: 'クロスポスト', icon: 'link' },
+		{ id: 'connections', label: 'マイ連携', icon: 'key' },
+		{ id: 'search', label: '検索', icon: 'search' },
+		{ id: 'feeds', label: 'フィード', icon: 'globe' },
+		{ id: 'concrnt', label: 'Concrnt', icon: 'hash' },
+		{ id: 'matrix', label: 'Matrix', icon: 'grid' },
+		{ id: 'updates', label: '更新履歴', icon: 'history' },
+		{ id: 'profile', label: 'プロフィール', icon: 'user' }
+	];
+	const DEFAULT_NAV_CONFIG: NavConfig = {
+		sidebar: [
+			'home',
+			'notifications',
+			'messages',
+			'bookmarks',
+			'lists',
+			'drafts',
+			'crossposts',
+			'connections',
+			'search',
+			'feeds',
+			'concrnt',
+			'matrix',
+			'updates',
+			'profile'
+		],
+		mobile: ['home', 'notifications', 'messages', 'search'],
+		mobileHideDuplicates: false
+	};
+	const NAV_CONFIG_STORAGE_KEY = 'knotia-nav-config-v1';
+	const MOBILE_NAV_LIMIT = 4;
 	const VISIBILITIES = ['public', 'unlisted', 'followers', 'mentioned', 'private'];
 	const EMOJIS = ['👏', '🔥', '🎉', '❤️', '👍', '😊'];
 	const ACCENT_PRESETS: { id: string; label: string; accent: string; accent2: string }[] = [
@@ -417,7 +484,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.1');
+	let currentVersion = $state('0.8.44');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -447,6 +514,11 @@
 	let adminOpen = $state(false);
 	let settingsSection = $state<SettingsSection>('profile');
 	let settingsSub = $state('');
+	let navConfig = $state<NavConfig>(cloneNavConfig());
+	let navSettingsTab = $state<'sidebar' | 'mobile'>('sidebar');
+	let navAddOpen = $state(false);
+	let navDrag = $state<{ list: 'sidebar' | 'mobile'; id: NavItemId } | null>(null);
+	let navSettingsNotice = $state('');
 	let scope = $state<'home' | 'local' | 'global'>('home');
 	let timelineViews = $state<TimelineViewInfo[]>([]);
 	let activeViewId = $state<string | null>(null);
@@ -901,6 +973,33 @@
 														? '管理'
 														: '設定'
 	);
+	let sidebarNavItems = $derived(
+		navConfig.sidebar
+			.map((id) => NAV_ITEMS.find((item) => item.id === id))
+			.filter((item): item is NavItemDef => Boolean(item))
+	);
+	let mobileNavItems = $derived(
+		navConfig.mobile
+			.map((id) => NAV_ITEMS.find((item) => item.id === id))
+			.filter((item): item is NavItemDef => Boolean(item))
+	);
+	let availableSidebarNavItems = $derived(
+		NAV_ITEMS.filter((item) => !navConfig.sidebar.includes(item.id))
+	);
+	let availableMobileNavItems = $derived(
+		NAV_ITEMS.filter((item) => !navConfig.mobile.includes(item.id))
+	);
+	let editingNavItems = $derived(
+		navSettingsTab === 'sidebar' ? sidebarNavItems : mobileNavItems
+	);
+	let availableEditingNavItems = $derived(
+		navSettingsTab === 'sidebar' ? availableSidebarNavItems : availableMobileNavItems
+	);
+	let mobileDrawerNavItems = $derived(
+		navConfig.mobileHideDuplicates
+			? sidebarNavItems.filter((item) => !navConfig.mobile.includes(item.id))
+			: sidebarNavItems
+	);
 	let displayedNotifications = $derived(notifications.slice(0, 4));
 	let visibleNotifications = $derived(
 		notifFilter ? notifications.filter((n) => n.actor.protocol === notifFilter) : notifications
@@ -931,6 +1030,7 @@
 			systemThemeQuery.addEventListener('change', handleSystemThemeChange);
 		}
 		applyCompact(localStorage.getItem('knotia-compact') === '1');
+		loadNavConfig();
 		const savedFilter = localStorage.getItem('knotia-timeline-filter') ?? '';
 		if (FILTERS.some((f) => f.value === savedFilter)) filterProtocol = savedFilter;
 		const savedAccent = localStorage.getItem('knotia-accent') ?? 'violet';
@@ -1153,6 +1253,150 @@
 
 	function toggleTheme() {
 		applyThemeMode(theme === 'dark' ? 'light' : 'dark');
+	}
+
+	// ---- Navigation customisation ----
+
+	function cloneNavConfig(): NavConfig {
+		return {
+			sidebar: [...DEFAULT_NAV_CONFIG.sidebar],
+			mobile: [...DEFAULT_NAV_CONFIG.mobile],
+			mobileHideDuplicates: DEFAULT_NAV_CONFIG.mobileHideDuplicates
+		};
+	}
+
+	function sanitizeNavList(value: unknown, fallback: NavItemId[]): NavItemId[] {
+		const valid = new Set<NavItemId>(NAV_ITEMS.map((item) => item.id));
+		if (!Array.isArray(value)) return [...fallback];
+		const result: NavItemId[] = [];
+		for (const rawItem of value) {
+			if (typeof rawItem !== 'string') continue;
+			const id = rawItem as NavItemId;
+			if (!valid.has(id) || result.includes(id)) continue;
+			result.push(id);
+		}
+		return result;
+	}
+
+	function loadNavConfig() {
+		if (typeof localStorage === 'undefined') return;
+		try {
+			const rawValue = localStorage.getItem(NAV_CONFIG_STORAGE_KEY);
+			if (!rawValue) return;
+			const parsed = JSON.parse(rawValue) as Partial<NavConfig> | null;
+			if (!parsed || typeof parsed !== 'object') return;
+			navConfig = {
+				sidebar: sanitizeNavList(parsed.sidebar, DEFAULT_NAV_CONFIG.sidebar),
+				mobile: sanitizeNavList(parsed.mobile, DEFAULT_NAV_CONFIG.mobile).slice(0, MOBILE_NAV_LIMIT),
+				mobileHideDuplicates: parsed.mobileHideDuplicates === true
+			};
+		} catch {
+			// ignore malformed navigation preferences
+		}
+	}
+
+	function saveNavConfig() {
+		if (typeof localStorage === 'undefined') return;
+		try {
+			localStorage.setItem(NAV_CONFIG_STORAGE_KEY, JSON.stringify(navConfig));
+		} catch {
+			// ignore storage errors
+		}
+	}
+
+	function navItemActive(id: NavItemId): boolean {
+		return view === id;
+	}
+
+	function navItemBadge(id: NavItemId): number {
+		if (id === 'notifications') return unreadCount;
+		if (id === 'messages') return dmUnreadCount;
+		if (id === 'drafts') return drafts.length;
+		return 0;
+	}
+
+	function openNavItem(id: NavItemId) {
+		mobileMenuOpen = false;
+		if (id === 'updates') {
+			openUpdates();
+			return;
+		}
+		void switchView(id);
+	}
+
+	function setNavSettingsTab(tab: 'sidebar' | 'mobile') {
+		navSettingsTab = tab;
+		navAddOpen = false;
+		navSettingsNotice = '';
+	}
+
+	function updateNavList(list: 'sidebar' | 'mobile', items: NavItemId[]) {
+		navConfig = { ...navConfig, [list]: items };
+		saveNavConfig();
+	}
+
+	function moveNavItem(list: 'sidebar' | 'mobile', id: NavItemId, direction: -1 | 1) {
+		const items = [...navConfig[list]];
+		const index = items.indexOf(id);
+		const target = index + direction;
+		if (index < 0 || target < 0 || target >= items.length) return;
+		[items[index], items[target]] = [items[target], items[index]];
+		updateNavList(list, items);
+		navSettingsNotice = '';
+	}
+
+	function removeNavItem(list: 'sidebar' | 'mobile', id: NavItemId) {
+		updateNavList(list, navConfig[list].filter((item) => item !== id));
+		navSettingsNotice = '';
+	}
+
+	function addNavItem(list: 'sidebar' | 'mobile', id: NavItemId) {
+		if (navConfig[list].includes(id)) return;
+		if (list === 'mobile' && navConfig.mobile.length >= MOBILE_NAV_LIMIT) {
+			navSettingsNotice = `モバイルナビゲーションに表示できる項目は最大 ${MOBILE_NAV_LIMIT} 件です。`;
+			return;
+		}
+		updateNavList(list, [...navConfig[list], id]);
+		navSettingsNotice = '';
+	}
+
+	function setMobileHideDuplicates(enabled: boolean) {
+		navConfig = { ...navConfig, mobileHideDuplicates: enabled };
+		saveNavConfig();
+	}
+
+	function resetNavConfig() {
+		navConfig = cloneNavConfig();
+		saveNavConfig();
+		navAddOpen = false;
+		navSettingsNotice = 'ナビゲーションを初期設定に戻しました。';
+	}
+
+	function onNavDragStart(event: DragEvent, list: 'sidebar' | 'mobile', id: NavItemId) {
+		navDrag = { list, id };
+		if (event.dataTransfer) {
+			event.dataTransfer.effectAllowed = 'move';
+			event.dataTransfer.setData('text/plain', id);
+		}
+	}
+
+	function onNavDrop(event: DragEvent, list: 'sidebar' | 'mobile', targetId: NavItemId) {
+		event.preventDefault();
+		const dragged = navDrag;
+		navDrag = null;
+		if (!dragged || dragged.list !== list || dragged.id === targetId) return;
+		const items = [...navConfig[list]];
+		const from = items.indexOf(dragged.id);
+		const to = items.indexOf(targetId);
+		if (from < 0 || to < 0) return;
+		const [moved] = items.splice(from, 1);
+		items.splice(to, 0, moved);
+		updateNavList(list, items);
+		navSettingsNotice = '';
+	}
+
+	function onNavDragEnd() {
+		navDrag = null;
 	}
 
 	function updateClock() {
@@ -4097,9 +4341,8 @@
 		const items = settingsSubItems(section);
 		if (items.length === 0) {
 			settingsSub = '';
-			return;
-		}
-		if (sub && items.some((item) => item.key === sub)) {
+			if (section === 'feedback') void loadMyFeedback();
+		} else if (sub && items.some((item) => item.key === sub)) {
 			settingsSub = sub;
 		} else if (!items.some((item) => item.key === settingsSub)) {
 			settingsSub = items[0].key;
@@ -4113,6 +4356,9 @@
 		}
 		settingsOpen = true;
 		adminOpen = false;
+		navAddOpen = false;
+		navSettingsNotice = '';
+		if (settingsSection === 'feedback') void loadMyFeedback();
 		error = '';
 		notice = '';
 		adminNotice = '';
@@ -5245,7 +5491,7 @@
 	}
 
 	async function openFeedbackView() {
-		await switchView('feedback');
+		await openSettings('feedback');
 	}
 
 	function notificationMatchesType(n: NotificationItem, filter: string): boolean {
@@ -6605,6 +6851,79 @@
 		<div class="avatar {cls} {proto ? 'proto-' + proto : ''}">{initial(user.display_name)}</div>
 	{/if}
 {/snippet}
+{#snippet feedbackPanel()}
+	<div class="feedback-panel">
+				<div class="settings-card">
+					<h2><Icon name="feedback" size={16} /> フィードバックを送る</h2>
+					<p class="muted small">
+						不具合の報告、改善の要望、その他ご意見をお送りください。管理者が確認します。
+					</p>
+					<div class="chips" style="margin-bottom: 12px">
+						{#each [{ value: 'feature', label: '改善要望' }, { value: 'bug', label: '不具合報告' }, { value: 'other', label: 'その他' }] as c (c.value)}
+							<button
+								class="chip mini {feedbackCategory === c.value ? 'active' : ''}"
+								type="button"
+								onclick={() => (feedbackCategory = c.value)}>
+								{c.label}
+							</button>
+						{/each}
+					</div>
+					<label class="field">
+						件名（任意）
+						<input bind:value={feedbackSubject} maxlength="80" placeholder="例: タイムラインの表示が崩れる" />
+					</label>
+					<label class="field">
+						内容
+						<textarea
+							bind:value={feedbackMessage}
+							rows="5"
+							maxlength="2000"
+							placeholder="できるだけ具体的に書いてください"></textarea>
+					</label>
+					<div class="composer-row">
+						<span class="muted small">{feedbackMessage.length} / 2000</span>
+						<div class="spacer"></div>
+						<button
+							class="primary sm"
+							onclick={submitFeedback}
+							disabled={feedbackBusy || !feedbackMessage.trim()}>
+							{feedbackBusy ? '送信中…' : '送信'}
+						</button>
+					</div>
+				</div>
+				<div class="section-bar">
+					<span>送信履歴</span>
+					<span class="spacer"></span>
+					<button class="ghost sm" onclick={loadMyFeedback} disabled={myFeedbackLoading}>更新</button>
+					<span>{myFeedback.length} 件</span>
+				</div>
+				{#if myFeedbackLoading && myFeedback.length === 0}
+					<p class="empty">読み込み中…</p>
+				{/if}
+				{#if !myFeedbackLoading && myFeedback.length === 0}
+					<p class="empty">まだフィードバックは送信されていません。</p>
+				{/if}
+				{#each myFeedback as f (f.id)}
+					<article class="feedback-card">
+						<div class="feedback-head">
+							<span class="vis-tag">{feedbackCategoryLabel(f.category)}</span>
+							<span class="feedback-status status-{f.status}">{feedbackStatusLabel(f.status)}</span>
+							<span class="muted small">{new Date(f.created_at).toLocaleString('ja-JP')}</span>
+						</div>
+						{#if f.subject}<strong>{f.subject}</strong>{/if}
+						<p class="feedback-message">{f.message}</p>
+						{#if f.admin_reply}
+							<div class="feedback-reply">
+								<strong>管理者からの返信</strong>
+								<p>{f.admin_reply}</p>
+							</div>
+						{/if}
+					</article>
+				{/each}
+
+	</div>
+{/snippet}
+
 
 {#snippet postCard(post: PostView)}
 	<article class="post" data-post-id={post.id}>
@@ -7102,65 +7421,38 @@
 				<div class="logo"><img src="/logo.png" alt="" /></div>
 				<span>KNOTIA</span>
 			</div>
-			<nav class="nav-list">
-				<button class="nav-item mobile-primary {view === 'home' ? 'active' : ''}" onclick={() => switchView('home')}>
-					<Icon name="home" /><span>ホーム</span>
-				</button>
-				<button
-					class="nav-item mobile-primary {view === 'notifications' ? 'active' : ''}"
-					onclick={() => switchView('notifications')}>
-					<Icon name="bell" /><span>通知</span>
-					{#if unreadCount > 0}<span class="nav-badge">{unreadCount}</span>{/if}
-				</button>
-				<button class="nav-item mobile-primary {view === 'messages' ? 'active' : ''}" onclick={() => switchView('messages')}>
-					<Icon name="mail" /><span>メッセージ</span>
-					{#if dmUnreadCount > 0}<span class="nav-badge">{dmUnreadCount}</span>{/if}
-				</button>
-				<button class="nav-item mobile-secondary {view === 'bookmarks' ? 'active' : ''}" onclick={() => switchView('bookmarks')}>
-					<Icon name="bookmark" /><span>ブックマーク</span>
-				</button>
-				<button class="nav-item mobile-secondary {view === 'lists' ? 'active' : ''}" onclick={() => switchView('lists')}>
-					<Icon name="list" /><span>リスト</span>
-				</button>
-				<button class="nav-item mobile-secondary {view === 'drafts' ? 'active' : ''}" onclick={() => switchView('drafts')}>
-					<Icon name="clock" /><span>下書き・予約</span>
-					{#if drafts.length > 0}<span class="nav-badge">{drafts.length}</span>{/if}
-				</button>
-				<button class="nav-item mobile-secondary {view === 'crossposts' ? 'active' : ''}" onclick={() => switchView('crossposts')}>
-					<Icon name="link" /><span>クロスポスト</span>
-				</button>
-				<button class="nav-item mobile-secondary {view === 'connections' ? 'active' : ''}" onclick={() => switchView('connections')}>
-					<Icon name="key" /><span>マイ連携</span>
-				</button>
-				<button class="nav-item mobile-secondary {view === 'feedback' ? 'active' : ''}" onclick={() => switchView('feedback')}>
-					<Icon name="feedback" /><span>フィードバック</span>
-				</button>
-				<button class="nav-item mobile-primary {view === 'search' ? 'active' : ''}" onclick={() => switchView('search')}>
-					<Icon name="search" /><span>検索</span>
-				</button>
-				<button class="nav-item mobile-secondary {view === 'feeds' ? 'active' : ''}" onclick={() => switchView('feeds')}>
-					<Icon name="globe" /><span>フィード</span>
-				</button>
-				<button class="nav-item mobile-secondary {view === 'concrnt' ? 'active' : ''}" onclick={() => switchView('concrnt')}>
-					<Icon name="hash" /><span>Concrnt</span>
-				</button>
-				<button class="nav-item mobile-secondary {view === 'matrix' ? 'active' : ''}" onclick={() => void switchView('matrix')}>
-					<Icon name="grid" /><span>Matrix</span>
-				</button>
-				<button class="nav-item mobile-secondary {view === 'updates' ? 'active' : ''}" onclick={() => openUpdates()}>
-					<Icon name="history" /><span>更新履歴</span>
-				</button>
-				<button class="nav-item mobile-secondary {view === 'profile' ? 'active' : ''}" onclick={() => switchView('profile')}>
-					<Icon name="user" /><span>プロフィール</span>
-				</button>
-				<button class="nav-item mobile-secondary {settingsOpen ? 'active' : ''}" onclick={() => openSettings()}>
+			<nav class="nav-list nav-list-desktop" aria-label="メインナビゲーション">
+				{#each sidebarNavItems as item (item.id)}
+					<button
+						class="nav-item {navItemActive(item.id) ? 'active' : ''}"
+						onclick={() => openNavItem(item.id)}
+						title={item.label}>
+						<Icon name={item.icon} /><span>{item.label}</span>
+						{#if navItemBadge(item.id) > 0}<span class="nav-badge">{navItemBadge(item.id)}</span>{/if}
+					</button>
+				{/each}
+				{#if sidebarNavItems.length === 0}
+					<p class="nav-empty-hint">設定 → 表示設定 → ナビゲーションから項目を追加できます。</p>
+				{/if}
+				<button class="nav-item {settingsOpen ? 'active' : ''}" onclick={() => openSettings()}>
 					<Icon name="settings" /><span>設定</span>
 				</button>
 				{#if me.role === 'admin'}
-					<button class="nav-item mobile-secondary {adminOpen ? 'active' : ''}" onclick={() => openAdmin()}>
+					<button class="nav-item {adminOpen ? 'active' : ''}" onclick={() => openAdmin()}>
 						<Icon name="shield" /><span>管理</span>
 					</button>
 				{/if}
+			</nav>
+			<nav class="nav-list nav-list-mobile" aria-label="モバイルナビゲーション">
+				{#each mobileNavItems as item (item.id)}
+					<button
+						class="nav-item {navItemActive(item.id) ? 'active' : ''}"
+						onclick={() => openNavItem(item.id)}
+						title={item.label}>
+						<Icon name={item.icon} /><span>{item.label}</span>
+						{#if navItemBadge(item.id) > 0}<span class="nav-badge">{navItemBadge(item.id)}</span>{/if}
+					</button>
+				{/each}
 				<button class="nav-item mobile-only-menu" onclick={() => (mobileMenuOpen = true)} aria-label="メニューを開く">
 					<Icon name="menu" /><span>メニュー</span>
 				</button>
@@ -7175,10 +7467,6 @@
 					<span>アプリを追加</span>
 				</button>
 			{/if}
-			<button class="nav-item theme-toggle" onclick={toggleTheme}>
-				<Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
-				<span>{theme === 'dark' ? 'ライトテーマ' : 'ダークテーマ'}</span>
-			</button>
 			<div class="nav-account">
 				{@render avatar(me, 'sm')}
 				<div class="nav-account-text">
@@ -8152,74 +8440,8 @@
 					{/each}
 				</section>
 			{:else if view === 'feedback'}
-				<section class="list-page feedback-page">
-					<div class="settings-card">
-						<h2><Icon name="feedback" size={16} /> フィードバックを送る</h2>
-						<p class="muted small">
-							不具合の報告、改善の要望、その他ご意見をお送りください。管理者が確認します。
-						</p>
-						<div class="chips" style="margin-bottom: 12px">
-							{#each [{ value: 'feature', label: '改善要望' }, { value: 'bug', label: '不具合報告' }, { value: 'other', label: 'その他' }] as c (c.value)}
-								<button
-									class="chip mini {feedbackCategory === c.value ? 'active' : ''}"
-									type="button"
-									onclick={() => (feedbackCategory = c.value)}>
-									{c.label}
-								</button>
-							{/each}
-						</div>
-						<label class="field">
-							件名（任意）
-							<input bind:value={feedbackSubject} maxlength="80" placeholder="例: タイムラインの表示が崩れる" />
-						</label>
-						<label class="field">
-							内容
-							<textarea
-								bind:value={feedbackMessage}
-								rows="5"
-								maxlength="2000"
-								placeholder="できるだけ具体的に書いてください"></textarea>
-						</label>
-						<div class="composer-row">
-							<span class="muted small">{feedbackMessage.length} / 2000</span>
-							<div class="spacer"></div>
-							<button
-								class="primary sm"
-								onclick={submitFeedback}
-								disabled={feedbackBusy || !feedbackMessage.trim()}>
-								{feedbackBusy ? '送信中…' : '送信'}
-							</button>
-						</div>
-					</div>
-					<div class="section-bar">
-						<span>送信履歴</span>
-						<span class="spacer"></span>
-						<button class="ghost sm" onclick={loadMyFeedback} disabled={myFeedbackLoading}>更新</button>
-						<span>{myFeedback.length} 件</span>
-					</div>
-					{#if myFeedbackLoading && myFeedback.length === 0}
-						<p class="empty">読み込み中…</p>
-					{/if}
-					{#if !myFeedbackLoading && myFeedback.length === 0}
-						<p class="empty">まだフィードバックは送信されていません。</p>
-					{/if}
-					{#each myFeedback as f (f.id)}
-						<article class="feedback-card">
-							<div class="feedback-head">
-								<span class="vis-tag">{feedbackCategoryLabel(f.category)}</span>
-								<span class="feedback-status status-{f.status}">{feedbackStatusLabel(f.status)}</span>
-								<span class="muted small">{new Date(f.created_at).toLocaleString('ja-JP')}</span>
-							</div>
-							{#if f.subject}<strong>{f.subject}</strong>{/if}
-							<p class="feedback-message">{f.message}</p>
-							{#if f.admin_reply}
-								<div class="feedback-reply">
-									<strong>管理者からの返信</strong>
-									<p>{f.admin_reply}</p>
-								</div>
-							{/if}
-						</article>
-					{/each}
+				<section class="list-page">
+					{@render feedbackPanel()}
 				</section>
 			{:else if view === 'search'}
 				<section class="list-page">
@@ -8965,52 +9187,13 @@
 				</div>
 				<div class="mobile-drawer-scroll">
 					<div class="mobile-drawer-label">メニュー</div>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('home')}>
-						<Icon name="home" size={18} /><span>ホーム</span>
-					</button>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('notifications')}>
-						<Icon name="bell" size={18} /><span>通知</span>
-						{#if unreadCount > 0}<span class="nav-badge">{unreadCount}</span>{/if}
-					</button>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('messages')}>
-						<Icon name="mail" size={18} /><span>メッセージ</span>
-						{#if dmUnreadCount > 0}<span class="nav-badge">{dmUnreadCount}</span>{/if}
-					</button>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('search')}>
-						<Icon name="search" size={18} /><span>検索</span>
-					</button>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('bookmarks')}>
-						<Icon name="bookmark" size={18} /><span>ブックマーク</span>
-					</button>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('lists')}>
-						<Icon name="list" size={18} /><span>リスト</span>
-					</button>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('drafts')}>
-						<Icon name="clock" size={18} /><span>下書き・予約</span>
-						{#if drafts.length > 0}<span class="nav-badge">{drafts.length}</span>{/if}
-					</button>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('crossposts')}>
-						<Icon name="link" size={18} /><span>クロスポスト</span>
-					</button>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('connections')}>
-						<Icon name="key" size={18} /><span>マイ連携</span>
-					</button>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('feeds')}>
-						<Icon name="globe" size={18} /><span>フィード</span>
-					</button>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('concrnt')}>
-						<Icon name="hash" size={18} /><span>Concrnt</span>
-					</button>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('matrix')}>
-						<Icon name="grid" size={18} /><span>Matrix</span>
-					</button>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('feedback')}>
-						<Icon name="feedback" size={18} /><span>フィードバック</span>
-					</button>
+					{#each mobileDrawerNavItems as item (item.id)}
+						<button class="mobile-drawer-item" onclick={() => openNavItem(item.id)}>
+							<Icon name={item.icon} size={18} /><span>{item.label}</span>
+							{#if navItemBadge(item.id) > 0}<span class="nav-badge">{navItemBadge(item.id)}</span>{/if}
+						</button>
+					{/each}
 					<div class="mobile-drawer-label">アカウント</div>
-					<button class="mobile-drawer-item" onclick={() => openMobileMenuView('profile')}>
-						<Icon name="user" size={18} /><span>プロフィール</span>
-					</button>
 					<button
 						class="mobile-drawer-item"
 						onclick={() => {
@@ -9029,14 +9212,6 @@
 							<Icon name="shield" size={18} /><span>管理</span>
 						</button>
 					{/if}
-					<button
-						class="mobile-drawer-item"
-						onclick={() => {
-							mobileMenuOpen = false;
-							openUpdates();
-						}}>
-						<Icon name="history" size={18} /><span>更新履歴</span>
-					</button>
 					{#if installPrompt}
 						<button class="mobile-drawer-item" onclick={() => void installPwa()}>
 							<Icon name="download" size={18} /><span>アプリとして追加</span>
@@ -9058,9 +9233,6 @@
 							<strong>{me.display_name}</strong>
 							<span>{me.handle}</span>
 						</div>
-						<button class="icon-btn" onclick={toggleTheme} title="テーマ切替" aria-label="テーマ切替">
-							<Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
-						</button>
 						<button class="icon-btn" onclick={logout} title="ログアウト" aria-label="ログアウト">
 							<Icon name="logout" size={18} />
 						</button>
@@ -9657,6 +9829,19 @@
 							{/each}
 						</div>
 					{/if}
+					<div class="window-side-label">表示</div>
+					<button class="window-tab {settingsSection === 'appearance' ? 'active' : ''}" onclick={() => selectSettingsSection('appearance')}>
+						<Icon name="sliders" size={16} /><span>表示設定</span>
+					</button>
+					{#if settingsSection === 'appearance'}
+						<div class="window-sublist">
+							{#each SETTINGS_SUBS.appearance as sub (sub.key)}
+								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('appearance', sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					<div class="window-side-label">セキュリティ</div>
 					<button class="window-tab {settingsSection === 'security' ? 'active' : ''}" onclick={() => selectSettingsSection('security')}>
 						<Icon name="lock" size={16} /><span>認証・API</span>
@@ -9712,6 +9897,10 @@
 							{/each}
 						</div>
 					{/if}
+					<div class="window-side-label">サポート</div>
+					<button class="window-tab {settingsSection === 'feedback' ? 'active' : ''}" onclick={() => selectSettingsSection('feedback')}>
+						<Icon name="feedback" size={16} /><span>フィードバック</span>
+					</button>
 				</nav>
 				<div class="window-content">
 					{#if settingsSubItems(settingsSection).length > 0}
@@ -9784,8 +9973,11 @@
 										</button>
 									</div>
 								</div>
-								<div class="settings-card">
-									<h2><Icon name="image" size={16} /> 外観（テーマ・アクセント・文字サイズ）</h2>
+						</div>
+					{:else if settingsSection === 'appearance'}
+						<div class="window-section">
+							<div class="settings-card {settingsSub === 'theme' ? '' : 'subpage-hidden'}">
+								<h2><Icon name="image" size={16} /> テーマ・外観</h2>
 									<p class="muted small">表示設定はこのブラウザー（localStorage）に保存されます。</p>
 									<div class="field">
 										テーマ
@@ -9887,6 +10079,141 @@
 										{/if}
 									</div>
 								</div>
+							<div class="settings-card {settingsSub === 'navigation' ? '' : 'subpage-hidden'}">
+								<h2><Icon name="sliders" size={16} /> ナビゲーション</h2>
+								<p class="muted small">
+									サイドバーとモバイルの下部バーに表示する項目を、並び替え・追加・削除できます。変更はこのブラウザー（localStorage）に保存されます。
+								</p>
+								{#if navSettingsNotice}
+									<div class="banner info" style="margin-bottom: 10px">{navSettingsNotice}</div>
+								{/if}
+								<div class="nav-settings-tabs" role="tablist" aria-label="ナビゲーション設定">
+									<button
+										class="nav-settings-tab {navSettingsTab === 'sidebar' ? 'active' : ''}"
+										type="button"
+										role="tab"
+										aria-selected={navSettingsTab === 'sidebar'}
+										onclick={() => setNavSettingsTab('sidebar')}>
+										サイドバー
+									</button>
+									<button
+										class="nav-settings-tab {navSettingsTab === 'mobile' ? 'active' : ''}"
+										type="button"
+										role="tab"
+										aria-selected={navSettingsTab === 'mobile'}
+										onclick={() => setNavSettingsTab('mobile')}>
+										モバイルナビゲーション
+									</button>
+								</div>
+								<p class="muted small nav-settings-hint">
+									{navSettingsTab === 'sidebar'
+										? 'サイドバーに表示する項目です。ドラッグハンドルまたは矢印ボタンで並び替えできます。'
+										: `モバイルの下部バーに表示する項目です（最大 ${MOBILE_NAV_LIMIT} 件）。その他の項目はメニュー（ドロワー）から開けます。`}
+								</p>
+								<div class="nav-settings-list" role="list">
+									{#each editingNavItems as item, index (item.id)}
+										<div
+											class="nav-settings-row {navDrag?.id === item.id ? 'dragging' : ''}"
+											draggable="true"
+											ondragstart={(e) => onNavDragStart(e, navSettingsTab, item.id)}
+											ondragover={(e) => e.preventDefault()}
+											ondrop={(e) => onNavDrop(e, navSettingsTab, item.id)}
+											ondragend={onNavDragEnd}
+											role="listitem">
+											<span class="nav-drag-handle" aria-hidden="true"><Icon name="grip" size={16} /></span>
+											<span class="nav-settings-icon"><Icon name={item.icon} size={16} /></span>
+											<span class="nav-settings-label">{item.label}</span>
+											{#if navItemBadge(item.id) > 0}
+												<span class="nav-settings-badge">{navItemBadge(item.id)}</span>
+											{/if}
+											<span class="nav-settings-actions">
+												<button
+													class="icon-btn"
+													type="button"
+													onclick={() => moveNavItem(navSettingsTab, item.id, -1)}
+													disabled={index === 0}
+													title="上へ移動"
+													aria-label="{item.label} を上へ移動">
+													<Icon name="arrowUp" size={15} />
+												</button>
+												<button
+													class="icon-btn"
+													type="button"
+													onclick={() => moveNavItem(navSettingsTab, item.id, 1)}
+													disabled={index === editingNavItems.length - 1}
+													title="下へ移動"
+													aria-label="{item.label} を下へ移動">
+													<Icon name="arrowDown" size={15} />
+												</button>
+												<button
+													class="icon-btn nav-remove-btn"
+													type="button"
+													onclick={() => removeNavItem(navSettingsTab, item.id)}
+													title="非表示にする"
+													aria-label="{item.label} を非表示にする">
+													<Icon name="close" size={15} />
+												</button>
+											</span>
+										</div>
+									{/each}
+									{#if editingNavItems.length === 0}
+										<p class="muted small nav-settings-empty">表示中の項目はありません。</p>
+									{/if}
+								</div>
+								<div class="nav-settings-add">
+									<button
+										class="ghost sm"
+										type="button"
+										onclick={() => (navAddOpen = !navAddOpen)}
+										disabled={navSettingsTab === 'mobile' && navConfig.mobile.length >= MOBILE_NAV_LIMIT && !navAddOpen}>
+										<Icon name="plus" size={14} />
+										項目を追加
+									</button>
+									<span class="muted small">
+										{navSettingsTab === 'sidebar'
+											? `${navConfig.sidebar.length} 件を表示中`
+											: `${navConfig.mobile.length} / ${MOBILE_NAV_LIMIT} 件を表示中`}
+									</span>
+								</div>
+								{#if navAddOpen}
+									<div class="nav-add-panel">
+										{#each availableEditingNavItems as item (item.id)}
+											<button
+												class="nav-add-item"
+												type="button"
+												onclick={() => addNavItem(navSettingsTab, item.id)}>
+												<Icon name={item.icon} size={15} />
+												<span>{item.label}</span>
+												<Icon name="plus" size={13} />
+											</button>
+										{/each}
+										{#if availableEditingNavItems.length === 0}
+											<p class="muted small">追加できる項目はありません。</p>
+										{/if}
+									</div>
+								{/if}
+								{#if navSettingsTab === 'mobile'}
+									<label class="check-label" style="margin-top: 12px">
+										<input
+											type="checkbox"
+											checked={navConfig.mobileHideDuplicates}
+											onchange={(e) => setMobileHideDuplicates((e.currentTarget as HTMLInputElement).checked)} />
+										モバイルナビゲーションにある項目をドロワーから省く
+									</label>
+								{/if}
+								<div class="composer-row" style="margin-top: 14px">
+									<span class="muted small">変更はすぐに反映されます。</span>
+									<div class="spacer"></div>
+									<button class="ghost sm" type="button" onclick={resetNavConfig}>
+										<Icon name="refresh" size={14} />
+										初期設定に戻す
+									</button>
+								</div>
+							</div>
+						</div>
+					{:else if settingsSection === 'feedback'}
+						<div class="window-section">
+							{@render feedbackPanel()}
 						</div>
 					{:else if settingsSection === 'links'}
 						<div class="window-section">

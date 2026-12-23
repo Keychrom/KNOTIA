@@ -43,11 +43,12 @@ The client listens for `beforeinstallprompt` (stored and shown as
 
 For viewports `<= 760px`:
 
-- Bottom navigation shows five primary items: ホーム, 通知, メッセージ, 検索,
-  メニュー. Other destinations (ブックマーク, リスト, 下書き・予約, フィード,
-  Concrnt, Matrix, フィードバック, 更新履歴, プロフィール, 設定, 管理) and
-  account/theme/logout/install/compose actions live in a slide-in menu drawer
-  opened from メニュー.
+- Bottom navigation shows up to four configurable primary items plus
+  メニュー. By default these are ホーム, 通知, メッセージ, 検索. Other
+  destinations (ブックマーク, リスト, 下書き・予約, クロスポスト, マイ連携,
+  フィード, Concrnt, Matrix, 更新履歴, プロフィール, 設定, 管理) and
+  account/logout/install/compose actions live in a slide-in menu drawer opened
+  from メニュー. Feedback and theme switching live in Settings (v0.8.44).
 - A floating compose button appears on all views and opens the global compose
   modal (v0.8.34). The Home timeline no longer embeds the composer inline; the
   sidebar compose button, drawer 「投稿する」, FAB and quote actions all open the
@@ -169,3 +170,25 @@ For viewports `<= 760px`:
   `knotia-timeline-pos:*` and restored when returning Home.
 - **ALT editor:** composer attachments show a labeled ALT field with a 0/300
   counter and a 2-row textarea.
+
+## 8. Customizable navigation (v0.8.44)
+
+- Settings → 表示設定 → テーマ・外観 / ナビゲーション and
+  サポート → フィードバック organize theme, navigation and feedback in one
+  window. Feedback and theme toggles were removed from the sidebar and mobile
+  drawer.
+- The navigation settings card has サイドバー and モバイルナビゲーション tabs.
+  Each shows the ordered visible items with drag-and-drop handles, up/down
+  buttons (keyboard/touch accessible), a remove button, and 「項目を追加」
+  listing hidden items.
+- Sidebar order supports all navigation destinations (ホーム, 通知, メッセージ,
+  ブックマーク, リスト, 下書き・予約, クロスポスト, マイ連携, 検索, フィード,
+  Concrnt, Matrix, 更新履歴, プロフィール). Settings and Admin remain fixed so
+  the user cannot lock themselves out.
+- Mobile navigation supports up to four items in the bottom bar. The drawer
+  renders the sidebar list; 「モバイルナビゲーションにある項目をドロワーから省く」
+  hides bottom-bar items from the drawer.
+- Preferences are stored per browser in localStorage under
+  `knotia-nav-config-v1` (`{ sidebar, mobile, mobileHideDuplicates }`),
+  sanitized against the registry on load, and resettable via
+  「初期設定に戻す」.

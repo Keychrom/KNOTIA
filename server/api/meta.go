@@ -27,7 +27,8 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"GET", "/api/v1/updates", "Discovery", "public", "List release notes (newest first)."},
 	{"GET", "/api/v1/updates/{version}", "Discovery", "public", "Get release notes for one version."},
 	// Auth
-	{"POST", "/api/v1/auth/register", "Authentication", "public", "Create an account (first account becomes admin). Returns session and token."},
+	{"GET", "/api/v1/auth/registration", "Authentication", "public", "Current registration policy (open/approval/invite/closed)."},
+	{"POST", "/api/v1/auth/register", "Authentication", "public", "Create an account (first account becomes admin). Honors registration policy; invite code or approval may be required."},
 	{"POST", "/api/v1/auth/login", "Authentication", "public", "Sign in with username and password."},
 	{"POST", "/api/v1/auth/logout", "Authentication", "optional", "Revoke the current session."},
 	{"GET", "/api/v1/auth/me", "Authentication", "required", "Current account with linked identities and stats."},
@@ -151,6 +152,13 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"POST", "/api/v1/admin/plugins/{protocol}/reset", "Admin", "admin", "Reset a plugin's sandbox circuit breaker, rate limit bucket and cached capabilities."},
 	{"GET", "/api/v1/admin/deliveries", "Admin", "admin", "Admin delivery log."},
 	{"GET", "/api/v1/admin/audit", "Admin", "admin", "Admin audit log."},
+	{"GET", "/api/v1/admin/registration", "Admin", "admin", "Registration policy, pending approvals and invite codes."},
+	{"PUT", "/api/v1/admin/registration", "Admin", "admin", "Update the registration policy (open/approval/invite/closed)."},
+	{"POST", "/api/v1/admin/registration/pending/{id}/approve", "Admin", "admin", "Approve a pending registration."},
+	{"POST", "/api/v1/admin/registration/pending/{id}/reject", "Admin", "admin", "Reject a pending registration."},
+	{"GET", "/api/v1/admin/invites", "Admin", "admin", "List invite codes."},
+	{"POST", "/api/v1/admin/invites", "Admin", "admin", "Create an invite code (note, max_uses, expires_in_hours)."},
+	{"DELETE", "/api/v1/admin/invites/{id}", "Admin", "admin", "Revoke an invite code."},
 }
 
 func (s *Server) handleAPIMeta(w http.ResponseWriter, r *http.Request) {
@@ -176,7 +184,8 @@ func (s *Server) handleAPIMeta(w http.ResponseWriter, r *http.Request) {
 			"sdk":          "sdk/src/index.ts (@knotia/sdk)",
 			"health":       "/healthz",
 		},
-		"server_time": s.clock().UTC().Format(time.RFC3339),
+		"registration": s.registrationPolicyInfo(),
+		"server_time":  s.clock().UTC().Format(time.RFC3339),
 	})
 }
 

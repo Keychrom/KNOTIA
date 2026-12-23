@@ -88,7 +88,11 @@
 		type ReportItem,
 		type TimelineViewInfo,
 		type TrendTag,
-		type UpdateInfo
+		type UpdateInfo,
+		type RegistrationPolicyInfo,
+		type AdminRegistrationResponse,
+		type PendingRegistrationInfo,
+		type InviteInfo
 	} from '$lib/api';
 
 	const PROTOCOL_LABELS: Record<string, string> = {
@@ -232,6 +236,24 @@
 	};
 	const NAV_CONFIG_STORAGE_KEY = 'knotia-nav-config-v1';
 	const MOBILE_NAV_LIMIT = 4;
+	const REGISTRATION_POLICIES: { value: string; label: string; desc: string }[] = [
+		{ value: 'open', label: 'オープン状態', desc: '誰でも登録でき、登録後すぐに利用できます。' },
+		{ value: 'approval', label: '承認制', desc: '登録申請を受け付け、管理者が承認したアカウントのみ利用できます。' },
+		{ value: 'invite', label: '招待制', desc: '管理者が発行した招待コードを入力した人だけ登録できます。' },
+		{ value: 'closed', label: '新規登録お断り', desc: '新規登録をすべて拒否します（既存ユーザーは利用できます）。' }
+	];
+	function registrationPolicyLabel(value: string): string {
+		return REGISTRATION_POLICIES.find((item) => item.value === value)?.label ?? value;
+	}
+	function inviteStatusLabel(status: string): string {
+		switch (status) {
+			case 'active': return '有効';
+			case 'used_up': return '使用済み';
+			case 'expired': return '期限切れ';
+			case 'revoked': return '失効';
+			default: return status;
+		}
+	}
 	const VISIBILITIES = ['public', 'unlisted', 'followers', 'mentioned', 'private'];
 	const EMOJIS = ['👏', '🔥', '🎉', '❤️', '👍', '😊'];
 	const ACCENT_PRESETS: { id: string; label: string; accent: string; accent2: string }[] = [
@@ -322,7 +344,18 @@
 	let authUsername = $state('');
 	let authPassword = $state('');
 	let authDisplayName = $state('');
+	let authInviteCode = $state('');
+	let authNotice = $state('');
 	let authBusy = $state(false);
+	let registrationInfo = $state<RegistrationPolicyInfo>({
+		policy: 'open',
+		configured_policy: 'open',
+		bootstrap: false,
+		open: true,
+		approval_required: false,
+		invite_required: false,
+		closed: false
+	});
 
 	let view = $state<
 		| 'home'
@@ -484,7 +517,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.44');
+	let currentVersion = $state('0.8.45');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -689,6 +722,7 @@
 	let adminTab = $state<
 		| 'overview'
 		| 'users'
+		| 'registration'
 		| 'federation'
 		| 'relays'
 		| 'plugins'
@@ -734,6 +768,12 @@
 	let adminSettingsConfigFile = $state('');
 	let adminSettingDraft = $state<Record<string, string>>({});
 	let adminSettingOriginal = $state<Record<string, string>>({});
+	let adminRegistration = $state<AdminRegistrationResponse | null>(null);
+	let adminRegistrationPolicy = $state('open');
+	let adminRegistrationBusy = $state(false);
+	let adminInviteNote = $state('');
+	let adminInviteMaxUses = $state('1');
+	let adminInviteExpiresHours = $state('');
 	let adminFeedback = $state<FeedbackInfo[]>([]);
 	let adminFeedbackOpenCount = $state(0);
 	let adminFeedbackFilter = $state('all');
@@ -1966,6 +2006,7 @@
 
 	async function init() {
 		error = '';
+		void loadRegistrationInfo();
 		void loadUpdates();
 		try {
 			const capRes = await api.capabilities();
@@ -2789,33 +2830,75 @@
 		}
 	}
 
+	async function loadRegistrationInfo() {
+		try {
+			registrationInfo = await api.registrationInfo();
+		} catch {
+			// keep the permissive default if the public policy endpoint is unavailable
+		}
+	}
+
+	function setAuthMode(mode: 'login' | 'register') {
+		authMode = mode;
+		error = '';
+		authNotice = '';
+		if (mode === 'register') void loadRegistrationInfo();
+	}
+
 	async function submitAuth() {
 		if (authBusy) return;
 		error = '';
+		authNotice = '';
 		notice = '';
 		const username = authUsername.trim();
 		if (!username || !authPassword) {
 			error = 'ユーザー名とパスワードを入力してください。';
 			return;
 		}
-		if (authMode === 'register' && authPassword.length < 8) {
-			error = 'パスワードは8文字以上にしてください。';
-			return;
+		if (authMode === 'register') {
+			if (registrationInfo.closed) {
+				error = '現在、このサーバーは新規登録を受け付けていません。';
+				return;
+			}
+			if (authPassword.length < 8) {
+				error = 'パスワードは8文字以上にしてください。';
+				return;
+			}
+			if (registrationInfo.invite_required && !authInviteCode.trim()) {
+				error = '招待コードを入力してください。';
+				return;
+			}
 		}
 		authBusy = true;
 		try {
-			const res =
-				authMode === 'login'
-					? await api.login(username, authPassword)
-					: await api.register({
-							username,
-							password: authPassword,
-							display_name: authDisplayName.trim() || undefined
-						});
+			if (authMode === 'login') {
+				const res = await api.login(username, authPassword);
+				me = res.account;
+				authPassword = '';
+				authUsername = '';
+				authDisplayName = '';
+				view = 'home';
+				await afterLogin();
+				return;
+			}
+			const res = await api.register({
+				username,
+				password: authPassword,
+				display_name: authDisplayName.trim() || undefined,
+				invite_code: authInviteCode.trim() || undefined
+			});
+			if (!('account' in res)) {
+				authPassword = '';
+				authInviteCode = '';
+				authMode = 'login';
+				authNotice = res.message || '登録申請を受け付けました。管理者の承認後にログインできます。';
+				return;
+			}
 			me = res.account;
 			authPassword = '';
 			authUsername = '';
 			authDisplayName = '';
+			authInviteCode = '';
 			view = 'home';
 			await afterLogin();
 		} catch (e) {
@@ -4597,7 +4680,7 @@
 	}
 
 	async function loadAdmin() {
-		const [ov, users, fed, reports, audit, relaysRes, feedbackRes, announcementsRes, settingsRes, pluginsRes] =
+		const [ov, users, fed, reports, audit, relaysRes, feedbackRes, announcementsRes, settingsRes, pluginsRes, registrationRes] =
 			await Promise.all([
 				api.adminOverview(),
 				api.adminUsers(),
@@ -4608,10 +4691,13 @@
 				api.adminFeedback(),
 				api.adminAnnouncements(),
 				api.adminSettings(),
-				api.adminPlugins()
+				api.adminPlugins(),
+				api.adminRegistration()
 			]);
 		adminOverview = ov;
 		applyAdminSettingsResponse(settingsRes);
+		adminRegistration = registrationRes;
+		adminRegistrationPolicy = registrationRes.policy;
 		adminUsers = users.users ?? [];
 		adminMode = fed.mode === 'allowlist' ? 'allowlist' : 'open';
 		adminBlockedText = (fed.blocked ?? []).join('\n');
@@ -4629,6 +4715,124 @@
 		adminFeedbackReplyDraft = drafts;
 		adminAnnouncements = announcementsRes.announcements ?? [];
 		await loadAdminDeliveries();
+	}
+
+	async function saveRegistrationPolicy() {
+		if (adminRegistrationBusy) return;
+		adminRegistrationBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminUpdateRegistration(adminRegistrationPolicy);
+			adminRegistration = res;
+			adminRegistrationPolicy = res.policy;
+			adminSettingOriginal = { ...adminSettingOriginal, registration_policy: res.policy };
+			adminSettingDraft = { ...adminSettingDraft, registration_policy: res.policy };
+			adminNotice = `新規登録ポリシーを「${registrationPolicyLabel(res.policy)}」に変更しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminRegistrationBusy = false;
+		}
+	}
+
+	async function approvePendingRegistration(pending: PendingRegistrationInfo) {
+		if (adminRegistrationBusy) return;
+		adminRegistrationBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminApprovePending(pending.id);
+			adminRegistration = await api.adminRegistration();
+			adminRegistrationPolicy = adminRegistration.policy;
+			adminUsers = (await api.adminUsers()).users ?? [];
+			adminOverview = await api.adminOverview();
+			adminNotice = `${res.account.display_name || res.account.username} さんの登録を承認しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminRegistrationBusy = false;
+		}
+	}
+
+	async function rejectPendingRegistration(pending: PendingRegistrationInfo) {
+		if (adminRegistrationBusy) return;
+		if (!window.confirm(`${pending.display_name || pending.username} さんの登録申請を拒否しますか？`)) return;
+		adminRegistrationBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminRejectPending(pending.id);
+			adminRegistration = await api.adminRegistration();
+			adminRegistrationPolicy = adminRegistration.policy;
+			adminOverview = await api.adminOverview();
+			adminNotice = `${pending.display_name || pending.username} さんの登録申請を拒否しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminRegistrationBusy = false;
+		}
+	}
+
+	async function createInviteCode() {
+		if (adminRegistrationBusy) return;
+		const maxUses = Number.parseInt(adminInviteMaxUses.trim() || '1', 10);
+		if (!Number.isFinite(maxUses) || maxUses < 0 || maxUses > 1000) {
+			error = '最大使用回数は 0（無制限）〜1000 の整数で入力してください。';
+			return;
+		}
+		let expiresInHours: number | undefined;
+		if (adminInviteExpiresHours.trim()) {
+			expiresInHours = Number.parseInt(adminInviteExpiresHours.trim(), 10);
+			if (!Number.isFinite(expiresInHours) || expiresInHours < 1 || expiresInHours > 8760) {
+				error = '有効期限は 1〜8760 時間の整数で入力してください。';
+				return;
+			}
+		}
+		adminRegistrationBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminCreateInvite({
+				note: adminInviteNote.trim() || undefined,
+				max_uses: maxUses,
+				expires_in_hours: expiresInHours
+			});
+			adminInviteNote = '';
+			adminInviteExpiresHours = '';
+			adminRegistration = await api.adminRegistration();
+			adminNotice = `招待コードを発行しました: ${res.invite.code}`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminRegistrationBusy = false;
+		}
+	}
+
+	async function revokeInviteCode(invite: InviteInfo) {
+		if (adminRegistrationBusy) return;
+		if (!window.confirm('この招待コードを失効させますか？')) return;
+		adminRegistrationBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminRevokeInvite(invite.id);
+			adminRegistration = await api.adminRegistration();
+			adminNotice = `招待コードを失効させました: ${invite.code}`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminRegistrationBusy = false;
+		}
+	}
+
+	async function copyInviteCode(code: string) {
+		try {
+			await navigator.clipboard.writeText(code);
+			adminNotice = `招待コードをコピーしました: ${code}`;
+		} catch {
+			adminNotice = `招待コード: ${code}`;
+		}
 	}
 
 	async function saveAdminSettings() {
@@ -7360,50 +7564,78 @@
 			<div class="auth-tabs">
 				<button
 					class="tab {authMode === 'login' ? 'active' : ''}"
-					onclick={() => { authMode = 'login'; error = ''; }}>
+					onclick={() => setAuthMode('login')}>
 					ログイン
 				</button>
 				<button
 					class="tab {authMode === 'register' ? 'active' : ''}"
-					onclick={() => { authMode = 'register'; error = ''; }}>
+					onclick={() => setAuthMode('register')}>
 					新規登録
 				</button>
 			</div>
 			{#if error}<div class="banner error" role="alert">{error}</div>{/if}
-			<form
-				onsubmit={(e) => {
-					e.preventDefault();
-					void submitAuth();
-				}}>
-				<label class="field">
-					ユーザー名
-					<input bind:value={authUsername} autocomplete="username" placeholder="suiren" />
-				</label>
-				{#if authMode === 'register'}
-					<label class="field">
-						表示名（任意）
-						<input bind:value={authDisplayName} placeholder="Suiren" />
-					</label>
+			{#if authNotice}<div class="banner info" role="status">{authNotice}</div>{/if}
+			{#if authMode === 'register' && registrationInfo.closed}
+				<div class="banner info" role="status">
+					現在、このサーバーは新規登録を受け付けていません。既存のアカウントでログインしてください。
+				</div>
+			{:else}
+				{#if authMode === 'register' && registrationInfo.approval_required}
+					<div class="banner info" role="status">
+						このサーバーは承認制です。登録申請後、管理者の承認が完了するとログインできます。
+					</div>
 				{/if}
-				<label class="field">
-					パスワード
-					<input
-						type="password"
-						bind:value={authPassword}
-						autocomplete={authMode === 'login' ? 'current-password' : 'new-password'}
-						placeholder="8文字以上" />
-				</label>
-				<button class="primary auth-submit" type="submit" disabled={authBusy}>
-					{authBusy ? '処理中…' : authMode === 'login' ? 'ログイン' : 'アカウント作成'}
-				</button>
-			</form>
-			{#if authMode === 'login'}
-				<button class="ghost auth-submit" type="button" onclick={loginWithPasskey} disabled={authBusy}>
-					パスキーでログイン
-				</button>
-			{/if}
-			{#if authMode === 'register'}
-				<p class="muted small">最初に登録したアカウントがインスタンスの管理者になります。</p>
+				<form
+					onsubmit={(e) => {
+						e.preventDefault();
+						void submitAuth();
+					}}>
+					<label class="field">
+						ユーザー名
+						<input bind:value={authUsername} autocomplete="username" placeholder="suiren" />
+					</label>
+					{#if authMode === 'register'}
+						<label class="field">
+							表示名（任意）
+							<input bind:value={authDisplayName} placeholder="Suiren" />
+						</label>
+					{/if}
+					<label class="field">
+						パスワード
+						<input
+							type="password"
+							bind:value={authPassword}
+							autocomplete={authMode === 'login' ? 'current-password' : 'new-password'}
+							placeholder="8文字以上" />
+					</label>
+					{#if authMode === 'register' && registrationInfo.invite_required}
+						<label class="field">
+							招待コード
+							<input
+								bind:value={authInviteCode}
+								placeholder="knotia-invite-…"
+								autocomplete="off"
+								spellcheck="false" />
+						</label>
+					{/if}
+					<button class="primary auth-submit" type="submit" disabled={authBusy}>
+						{authBusy ? '処理中…' : authMode === 'login' ? 'ログイン' : 'アカウント作成'}
+					</button>
+				</form>
+				{#if authMode === 'login'}
+					<button class="ghost auth-submit" type="button" onclick={loginWithPasskey} disabled={authBusy}>
+						パスキーでログイン
+					</button>
+				{/if}
+				{#if authMode === 'register'}
+					{#if registrationInfo.bootstrap}
+						<p class="muted small">最初に登録したアカウントがインスタンスの管理者になります。</p>
+					{:else if registrationInfo.invite_required}
+						<p class="muted small">招待コードは管理者から受け取ってください。</p>
+					{:else if registrationInfo.approval_required}
+						<p class="muted small">承認されるまでログインできません。承認後に登録したユーザー名とパスワードでログインしてください。</p>
+					{/if}
+				{/if}
 			{/if}
 			<p class="muted small">
 				デモモード（<code>-demo</code>）では <code>suiren</code> / <code>knotia-demo</code> でログインできます。
@@ -10918,6 +11150,9 @@
 					<button class="window-tab {adminTab === 'users' ? 'active' : ''}" aria-current={adminTab === 'users' ? 'page' : undefined} onclick={() => (adminTab = 'users')}>
 						<Icon name="users" size={16} /><span>ユーザー</span>
 					</button>
+					<button class="window-tab {adminTab === 'registration' ? 'active' : ''}" aria-current={adminTab === 'registration' ? 'page' : undefined} onclick={() => (adminTab = 'registration')}>
+						<Icon name="userPlus" size={16} /><span>登録・招待{adminRegistration && adminRegistration.pending_count > 0 ? ` (${adminRegistration.pending_count})` : ''}</span>
+					</button>
 					<button class="window-tab {adminTab === 'federation' ? 'active' : ''}" aria-current={adminTab === 'federation' ? 'page' : undefined} onclick={() => (adminTab = 'federation')}>
 						<Icon name="globe" size={16} /><span>連合ポリシー</span>
 					</button>
@@ -10960,12 +11195,14 @@
 								<div class="stat-card warn"><strong>{adminOverview.pending_retries}</strong><span>再試行待ち</span></div>
 								<div class="stat-card danger"><strong>{adminOverview.dead_letters}</strong><span>デッドレター</span></div>
 								<div class="stat-card warn"><strong>{adminOverview.feedback_open ?? 0}</strong><span>未対応フィードバック</span></div>
+								<div class="stat-card warn"><strong>{adminOverview.pending_registrations ?? 0}</strong><span>承認待ち登録</span></div>
 							</div>
 							<div class="settings-card">
 								<h2>インスタンス</h2>
 								<dl class="kv">
 									<dt>ドメイン</dt><dd>{adminOverview.instance}</dd>
 									<dt>連合モード</dt><dd>{adminOverview.federation.mode === 'allowlist' ? '許可リスト' : 'オープン'}</dd>
+									<dt>新規登録</dt><dd>{registrationPolicyLabel(adminOverview.registration_policy ?? 'open')}</dd>
 									<dt>ブロック</dt><dd>{adminOverview.federation.blocked.length} 件</dd>
 									<dt>許可</dt><dd>{adminOverview.federation.allowed.length} 件</dd>
 								</dl>
@@ -10994,6 +11231,111 @@
 								</div>
 							{/each}
 						</div>
+					{:else if adminTab === 'registration'}
+						{#if adminRegistration}
+							<div class="settings-card">
+								<h2><Icon name="userPlus" size={16} /> 新規登録ポリシー</h2>
+								<p class="muted small">
+									この KNOTIA サーバーで新規登録をどのように受け付けるかを選択します。保存すると即時に反映されます。
+								</p>
+								{#if adminRegistration.bootstrap}
+									<div class="banner info" role="status">最初のアカウント作成前は、管理者を作成するためオープン状態で固定されます。</div>
+								{/if}
+								<div class="reg-policy-grid" role="radiogroup" aria-label="新規登録ポリシー">
+									{#each REGISTRATION_POLICIES as option (option.value)}
+										<button
+											type="button"
+											class="reg-policy-card {adminRegistrationPolicy === option.value ? 'active' : ''}"
+											role="radio"
+											aria-checked={adminRegistrationPolicy === option.value}
+											disabled={adminRegistrationBusy || adminRegistration.bootstrap}
+											onclick={() => (adminRegistrationPolicy = option.value)}>
+											<strong>{option.label}</strong>
+											<span>{option.desc}</span>
+										</button>
+									{/each}
+								</div>
+								<div class="composer-row">
+									<span class="muted small">現在の設定: {registrationPolicyLabel(adminRegistration.policy)}</span>
+									<div class="spacer"></div>
+									<button
+										class="primary sm"
+										onclick={() => void saveRegistrationPolicy()}
+										disabled={adminRegistrationBusy || adminRegistration.bootstrap || adminRegistrationPolicy === adminRegistration.policy}>
+										{adminRegistrationBusy ? '保存中…' : 'ポリシーを保存'}
+									</button>
+								</div>
+							</div>
+
+							<div class="settings-card">
+								<h2><Icon name="users" size={16} /> 承認待ちの登録（{adminRegistration.pending_count}）</h2>
+								<p class="muted small">
+									承認制のとき、ここに登録申請が表示されます。承認するとアカウントが有効になり、拒否すると申請が削除されます。
+								</p>
+								{#each adminRegistration.pending as pending (pending.id)}
+									<div class="reg-pending-row">
+										<div class="reg-pending-main">
+											<div><strong>{pending.display_name}</strong> <span class="muted small">@{pending.username} · {pending.handle}</span></div>
+											<div class="muted small">申請日時: {new Date(pending.created_at).toLocaleString('ja-JP')}</div>
+											{#if pending.bio}<div class="muted small">{pending.bio}</div>{/if}
+										</div>
+										<div class="reg-row-actions">
+											<button class="primary sm" onclick={() => void approvePendingRegistration(pending)} disabled={adminRegistrationBusy}>承認</button>
+											<button class="ghost sm" onclick={() => void rejectPendingRegistration(pending)} disabled={adminRegistrationBusy}>拒否</button>
+										</div>
+									</div>
+								{/each}
+								{#if adminRegistration.pending.length === 0}
+									<p class="muted small">承認待ちの登録はありません。</p>
+								{/if}
+							</div>
+
+							<div class="settings-card">
+								<h2><Icon name="key" size={16} /> 招待コード（{adminRegistration.invites_count}）</h2>
+								<p class="muted small">
+									招待制のときに使うコードを発行します。最大使用回数 0 は無制限、有効期限は空欄で無期限です。
+								</p>
+								<div class="reg-invite-form">
+									<label class="field">
+										メモ（任意）
+										<input bind:value={adminInviteNote} maxlength="200" placeholder="例: 友人向け" />
+									</label>
+									<label class="field">
+										最大使用回数
+										<input type="text" bind:value={adminInviteMaxUses} inputmode="numeric" placeholder="1" />
+									</label>
+									<label class="field">
+										有効期限（時間）
+										<input type="text" bind:value={adminInviteExpiresHours} inputmode="numeric" placeholder="無期限" />
+									</label>
+									<button class="primary sm" onclick={() => void createInviteCode()} disabled={adminRegistrationBusy}>
+										{adminRegistrationBusy ? '処理中…' : '発行'}
+									</button>
+								</div>
+								{#each adminRegistration.invites as invite (invite.id)}
+									<div class="reg-invite-row">
+										<div class="reg-invite-main">
+											<code class="reg-invite-code">{invite.code}</code>
+											<div class="muted small">
+												{#if invite.note}{invite.note} · {/if}
+												使用 {invite.used_count} / {invite.max_uses === 0 ? '∞' : invite.max_uses}
+												{#if invite.expires_at} · 期限 {new Date(invite.expires_at).toLocaleString('ja-JP')}{/if}
+											</div>
+										</div>
+										<span class="vis-tag reg-invite-status status-{invite.status}">{inviteStatusLabel(invite.status)}</span>
+										<button class="ghost sm" onclick={() => void copyInviteCode(invite.code)}>コピー</button>
+										{#if invite.active}
+											<button class="ghost sm" onclick={() => void revokeInviteCode(invite)} disabled={adminRegistrationBusy}>失効</button>
+										{/if}
+									</div>
+								{/each}
+								{#if adminRegistration.invites.length === 0}
+									<p class="muted small">発行済みの招待コードはありません。</p>
+								{/if}
+							</div>
+						{:else}
+							<p class="muted small">登録設定を読み込み中…</p>
+						{/if}
 					{:else if adminTab === 'federation'}
 						<div class="settings-card">
 							<h2>連合ポリシー</h2>
@@ -11252,7 +11594,7 @@
 														[item.key]: (e.currentTarget as HTMLSelectElement).value
 													})}>
 												{#each item.options ?? [] as opt (opt)}
-													<option value={opt}>{opt}</option>
+													<option value={opt}>{item.key === 'registration_policy' ? registrationPolicyLabel(opt) : opt}</option>
 												{/each}
 											</select>
 										{:else}

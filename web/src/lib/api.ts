@@ -367,6 +367,59 @@ export interface AuthResponse {
 	token: string;
 }
 
+export interface PendingRegistrationInfo {
+	id: string;
+	username: string;
+	handle: string;
+	display_name: string;
+	bio?: string;
+	avatar_url?: string;
+	invite_code?: string;
+	created_at: string;
+}
+
+export interface RegisterPendingResponse {
+	pending: true;
+	pending_registration: PendingRegistrationInfo;
+	message?: string;
+}
+
+export type RegisterResponse = AuthResponse | RegisterPendingResponse;
+
+export interface RegistrationPolicyInfo {
+	policy: 'open' | 'approval' | 'invite' | 'closed' | string;
+	configured_policy?: string;
+	bootstrap: boolean;
+	open: boolean;
+	approval_required: boolean;
+	invite_required: boolean;
+	closed: boolean;
+}
+
+export interface InviteInfo {
+	id: string;
+	code: string;
+	note?: string;
+	max_uses: number;
+	used_count: number;
+	created_by?: string;
+	created_at: string;
+	expires_at?: string;
+	revoked_at?: string;
+	active: boolean;
+	status: 'active' | 'used_up' | 'expired' | 'revoked' | string;
+}
+
+export interface AdminRegistrationResponse {
+	policy: string;
+	effective_policy?: string;
+	bootstrap: boolean;
+	pending: PendingRegistrationInfo[];
+	pending_count: number;
+	invites: InviteInfo[];
+	invites_count: number;
+}
+
 export interface PasskeyInfo {
 	id: string;
 	name?: string;
@@ -582,6 +635,8 @@ export interface AdminOverview {
 	dead_letters: number;
 	pending_retries: number;
 	feedback_open?: number;
+	pending_registrations?: number;
+	registration_policy?: string;
 	federation: FederationPolicy;
 }
 
@@ -751,8 +806,9 @@ async function uploadMediaFile(file: File): Promise<{ media: MediaInfo; url: str
 
 export const api = {
 	// ---- Auth ----
-	register: (body: { username: string; password: string; display_name?: string }) =>
-		request<AuthResponse>('/api/v1/auth/register', { method: 'POST', body: JSON.stringify(body) }),
+	register: (body: { username: string; password: string; display_name?: string; invite_code?: string }) =>
+		request<RegisterResponse>('/api/v1/auth/register', { method: 'POST', body: JSON.stringify(body) }),
+	registrationInfo: () => request<RegistrationPolicyInfo>('/api/v1/auth/registration'),
 	login: (username: string, password: string) =>
 		request<AuthResponse>('/api/v1/auth/login', {
 			method: 'POST',
@@ -911,6 +967,31 @@ export const api = {
 		request<Account>(`/api/v1/admin/users/${encodeURIComponent(id)}`, {
 			method: 'PATCH',
 			body: JSON.stringify(body)
+		}),
+	adminRegistration: () => request<AdminRegistrationResponse>('/api/v1/admin/registration'),
+	adminUpdateRegistration: (policy: string) =>
+		request<AdminRegistrationResponse>('/api/v1/admin/registration', {
+			method: 'PUT',
+			body: JSON.stringify({ policy })
+		}),
+	adminApprovePending: (id: string) =>
+		request<{ account: Account; pending_count: number }>(
+			`/api/v1/admin/registration/pending/${encodeURIComponent(id)}/approve`,
+			{ method: 'POST' }
+		),
+	adminRejectPending: (id: string) =>
+		request<{ rejected: boolean; pending_count: number }>(
+			`/api/v1/admin/registration/pending/${encodeURIComponent(id)}/reject`,
+			{ method: 'POST' }
+		),
+	adminCreateInvite: (body: { note?: string; max_uses?: number; expires_in_hours?: number }) =>
+		request<{ invite: InviteInfo }>('/api/v1/admin/invites', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	adminRevokeInvite: (id: string) =>
+		request<{ invite: InviteInfo }>(`/api/v1/admin/invites/${encodeURIComponent(id)}`, {
+			method: 'DELETE'
 		}),
 	adminReports: (status = 'all') =>
 		request<{ reports: ReportItem[]; count: number }>(

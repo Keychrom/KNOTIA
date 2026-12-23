@@ -49,7 +49,7 @@ optional `warning`, effective `value`, `default`, and `source`
 | 永続化 | `state_file`, `database_url` | restart |
 | メディア | `media_storage`, `media_dir`, `s3_endpoint`, `s3_bucket`, `s3_access_key`, `s3_secret_key`, `s3_region`, `s3_prefix` | yes |
 | 連合・フィード | `nostr_relays`, `atproto_jetstream`, `concrnt_servers`, `matrix_homeserver`, `matrix_access_token`, `feeds_allow_private`, `adapter_plugins`, `demo` | except `adapter_plugins`, `demo` |
-| 認証・投稿 | `rpid`, `rp_origins`, `edit_window` | yes |
+| 認証・投稿 | `registration_policy`, `rpid`, `rp_origins`, `edit_window` | yes |
 
 Startup-only values take effect on the next process start (the Web UI marks
 them 要再起動). Runtime values take effect immediately:
@@ -85,6 +85,11 @@ where the nested sidebar list is hidden):
 - データ・移行 → アカウント移行 / リモート引き継ぎ / エクスポート / インポート
 
 サポート → フィードバック（送信フォームと送信履歴）も設定ウィンドウ内に表示します。
+
+The admin console also has a 登録・招待 tab (v0.8.45) for the instance
+registration policy (`open` / `approval` / `invite` / `closed`), pending
+approval requests, and invite codes. The same policy is exposed as the
+`registration_policy` admin setting and `KNOTIA_REGISTRATION_POLICY` env.
 サイドバー下部とモバイルドロワーのテーマ切替・フィードバック項目は v0.8.44 で設定へ集約しました。
 
 Only the selected sub-page's card is rendered; deep links from other screens

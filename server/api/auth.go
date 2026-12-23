@@ -116,6 +116,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		Password    string `json:"password"`
 		Bio         string `json:"bio"`
 		AvatarURL   string `json:"avatar_url"`
+		InviteCode  string `json:"invite_code"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
@@ -124,6 +125,11 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !s.registerLimiter.allow("register|"+clientIP(r), s.clock()) {
 		w.Header().Set("Retry-After", "3600")
 		s.writeError(w, newAPIError(http.StatusTooManyRequests, "rate_limited", "too many registration attempts; try again later"))
+		return
+	}
+	_, policy, bootstrap := s.effectiveRegistrationPolicy()
+	if policy == model.RegistrationPolicyClosed {
+		s.writeError(w, newAPIError(http.StatusForbidden, "registration_closed", "new registrations are currently closed"))
 		return
 	}
 	req.Username = strings.TrimSpace(req.Username)
@@ -140,19 +146,68 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		display = req.Username
 	}
 	now := s.clock().UTC()
-	role := model.RoleUser
-	if len(s.store.ListAccounts()) == 0 {
-		role = model.RoleAdmin
+	handle := "@" + strings.ToLower(req.Username) + "@" + s.domain
+
+	if policy == model.RegistrationPolicyInvite {
+		code := strings.TrimSpace(req.InviteCode)
+		if code == "" {
+			s.writeError(w, newAPIError(http.StatusBadRequest, "invite_required", "an invite code is required to register on this instance"))
+			return
+		}
+		found, err := s.store.GetInviteCodeByCode(code)
+		if err != nil || !found.Usable(now) {
+			s.writeError(w, newAPIError(http.StatusBadRequest, "invalid_invite", "invite code is invalid, expired, revoked, or already used"))
+			return
+		}
 	}
+
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		s.writeError(w, err)
 		return
 	}
+
+	if policy == model.RegistrationPolicyApproval {
+		pending := &model.PendingRegistration{
+			ID:           model.NewID("pending"),
+			Username:     req.Username,
+			Handle:       handle,
+			DisplayName:  display,
+			Bio:          req.Bio,
+			AvatarURL:    req.AvatarURL,
+			PasswordHash: hash,
+			CreatedAt:    now,
+		}
+		if err := s.store.CreatePendingRegistration(pending); err != nil {
+			s.writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"pending":              true,
+			"pending_registration": pendingRegistrationToView(pending),
+			"message":              "登録申請を受け付けました。管理者の承認後にログインできます。",
+		})
+		return
+	}
+
+	var invite *model.InviteCode
+	if policy == model.RegistrationPolicyInvite {
+		consumed, err := s.store.ConsumeInviteCode(strings.TrimSpace(req.InviteCode), now)
+		if err != nil {
+			s.writeError(w, newAPIError(http.StatusBadRequest, "invalid_invite", "invite code is invalid, expired, revoked, or already used"))
+			return
+		}
+		invite = consumed
+	}
+
+	role := model.RoleUser
+	if bootstrap || len(s.store.ListAccounts()) == 0 {
+		role = model.RoleAdmin
+	}
 	account := &model.Account{
 		ID:          model.NewID("user"),
 		Username:    req.Username,
-		Handle:      "@" + strings.ToLower(req.Username) + "@" + s.domain,
+		Handle:      handle,
 		DisplayName: display,
 		Bio:         req.Bio,
 		AvatarURL:   req.AvatarURL,
@@ -160,10 +215,16 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:   now,
 	}
 	if err := s.store.CreateAccount(account); err != nil {
+		if invite != nil {
+			s.store.RefundInviteCode(invite.ID)
+		}
 		s.writeError(w, err)
 		return
 	}
 	if err := s.store.SetPassword(account.ID, hash); err != nil {
+		if invite != nil {
+			s.store.RefundInviteCode(invite.ID)
+		}
 		s.writeError(w, err)
 		return
 	}
@@ -194,6 +255,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	badCredentials := newAPIError(http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 	account, err := s.store.GetAccountByUsername(username)
 	if err != nil {
+		// If a registration is waiting for admin approval, reveal that only when
+		// the supplied password matches the stored hash.
+		if pending, perr := s.store.GetPendingRegistrationByUsername(username); perr == nil && auth.VerifyPassword(req.Password, pending.PasswordHash) {
+			s.writeError(w, newAPIError(http.StatusForbidden, "approval_pending", "this account is waiting for admin approval"))
+			return
+		}
 		// Perform no hash check for unknown users, but keep the same response.
 		s.writeError(w, badCredentials)
 		return

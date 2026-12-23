@@ -101,6 +101,7 @@ func main() {
 		"feeds_allow_private": boolString(envOr("KNOTIA_FEEDS_ALLOW_PRIVATE", "") == "1"),
 		"adapter_plugins":     envOr("KNOTIA_ADAPTER_PLUGINS", ""),
 		"demo":                boolString(*demoFlag),
+		"registration_policy": model.NormalizeRegistrationPolicy(envOr("KNOTIA_REGISTRATION_POLICY", model.RegistrationPolicyOpen)),
 		"rpid":                envOr("KNOTIA_RPID", defaultDomain),
 		"rp_origins":          envOr("KNOTIA_RP_ORIGINS", defaultInstanceURL),
 		"edit_window":         envOr("KNOTIA_EDIT_WINDOW", ""),

@@ -49,15 +49,17 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"instance":          s.domain,
-		"accounts":          len(s.store.ListAccounts()),
-		"posts":             len(s.store.ListTimeline(0, "")),
-		"deliveries":        len(deliveries),
-		"failed_deliveries": failed,
-		"dead_letters":      dead,
-		"pending_retries":   pending,
-		"feedback_open":     openFeedback,
-		"federation":        policy,
+		"instance":              s.domain,
+		"accounts":              len(s.store.ListAccounts()),
+		"posts":                 len(s.store.ListTimeline(0, "")),
+		"deliveries":            len(deliveries),
+		"failed_deliveries":     failed,
+		"dead_letters":          dead,
+		"pending_retries":       pending,
+		"feedback_open":         openFeedback,
+		"pending_registrations": len(s.store.ListPendingRegistrations()),
+		"registration_policy":   s.configuredRegistrationPolicy(),
+		"federation":            policy,
 	})
 }
 

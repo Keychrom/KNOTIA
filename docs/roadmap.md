@@ -467,7 +467,16 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.44 — Customizable sidebar/mobile navigation; feedback and theme consolidated into Settings (current)
+## v0.8.45 — Registration policies: open, approval, invite-only & registration closed (current)
+
+- [x] Four admin-selectable registration policies (`registration_policy` setting / `KNOTIA_REGISTRATION_POLICY`): open, approval, invite, closed; bootstrap stays open until the first admin exists
+- [x] Approval flow: pending registrations stored separately with hashed passwords, hidden from accounts/search/federation, `403 approval_pending` login, admin approve/reject with audit entries
+- [x] Invite flow: admin invite codes with note, max uses (0 = unlimited), expiry, copy and revoke; atomic consumption with refund on failed registration
+- [x] Public `GET /api/v1/auth/registration` + `registration` in `/api/v1/meta`; auth UI shows closed/approval/invite states and pending message
+- [x] Admin console 登録・招待 tab for policy cards, pending approvals and invite management; overview pending count
+- [x] Snapshot persistence for pending registrations and invite codes; specs (`core/accounts.md`, `core/settings.md`, `api/rest-api.md`), READMEs, release notes `server/release/releases/0.8.45.json`; Go tests + Svelte check/build
+
+## v0.8.44 — Customizable sidebar/mobile navigation; feedback and theme consolidated into Settings
 
 - [x] Navigation registry + localStorage config (`knotia-nav-config-v1`) for sidebar and mobile bottom bar item order/visibility
 - [x] Settings → 表示設定 → ナビゲーション: サイドバー / モバイルナビゲーション tabs with drag-and-drop + up/down reorder, add/remove items, max 4 mobile items, drawer de-duplication toggle, reset to defaults

@@ -78,7 +78,9 @@ as an `Authorization` header when using an SSE-capable fetch client.
 The full endpoint catalog is rendered by `/api/docs` and encoded in
 `/api/openapi.json`. Groups:
 
-- **Authentication:** register/login/logout/me, API tokens.
+- **Authentication:** register/login/logout/me, API tokens; registration
+  policy discovery (`GET /api/v1/auth/registration`), approval-pending
+  registrations and invite-code registration (v0.8.45).
 - **Accounts:** list/get profiles, profile update (display name, bio, avatar,
   header image), pinned post (`PUT /api/v1/accounts/me/pinned-post`), posts,
   following/followers,
@@ -106,7 +108,10 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
 - **Admin:** overview, users, instance settings, relays, external adapter
   plugins (`GET/PUT /api/v1/admin/plugins`, sandbox status included, and
   `POST /api/v1/admin/plugins/{protocol}/reset`), deliveries, audit. Admin
-  routes require the `admin` role.
+  routes require the `admin` role. Registration management (v0.8.45):
+  `GET/PUT /api/v1/admin/registration`, pending approvals
+  (`POST /api/v1/admin/registration/pending/{id}/approve|reject`), invites
+  (`GET/POST /api/v1/admin/invites`, `DELETE /api/v1/admin/invites/{id}`).
 
 ## 7. TypeScript SDK
 

@@ -114,6 +114,34 @@
 		{ value: 'concrnt', label: 'Concrnt' },
 		{ value: 'matrix', label: 'Matrix' }
 	];
+	type SettingsSection = 'profile' | 'links' | 'security' | 'safety' | 'protocols' | 'media' | 'data';
+	const SETTINGS_SUBS: Record<string, { key: string; label: string }[]> = {
+		links: [
+			{ key: 'identity', label: 'リンク済み Identity' },
+			{ key: 'nostr', label: 'Nostr' },
+			{ key: 'atproto', label: 'AT Protocol' },
+			{ key: 'concrnt', label: 'Concrnt' },
+			{ key: 'matrix', label: 'Matrix' }
+		],
+		security: [
+			{ key: 'passkeys', label: 'パスキー（WebAuthn）' },
+			{ key: 'tokens', label: 'API トークン' }
+		],
+		safety: [
+			{ key: 'mute-keywords', label: 'キーワードミュート' },
+			{ key: 'mute-accounts', label: 'アカウントミュート' },
+			{ key: 'blocks', label: 'ブロック' }
+		],
+		protocols: [
+			{ key: 'capabilities', label: '対応プロトコル' },
+			{ key: 'deliveries', label: '最近の配信' }
+		],
+		data: [
+			{ key: 'move', label: 'アカウント移行' },
+			{ key: 'export', label: 'エクスポート' },
+			{ key: 'import', label: 'インポート' }
+		]
+	};
 	const VISIBILITIES = ['public', 'unlisted', 'followers', 'mentioned', 'private'];
 	const EMOJIS = ['👏', '🔥', '🎉', '❤️', '👍', '😊'];
 	interface NostrSignedEvent {
@@ -324,9 +352,8 @@
 	);
 	let settingsOpen = $state(false);
 	let adminOpen = $state(false);
-	let settingsSection = $state<
-		'profile' | 'links' | 'security' | 'safety' | 'protocols' | 'data' | 'media'
-	>('profile');
+	let settingsSection = $state<SettingsSection>('profile');
+	let settingsSub = $state('');
 	let scope = $state<'home' | 'local' | 'global'>('home');
 	let timelineViews = $state<TimelineViewInfo[]>([]);
 	let activeViewId = $state<string | null>(null);
@@ -2974,10 +3001,29 @@
 		return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 	}
 
-	async function openSettings(
-		section?: 'profile' | 'links' | 'security' | 'safety' | 'protocols' | 'data' | 'media'
-	) {
-		if (section) settingsSection = section;
+	function settingsSubItems(section: string): { key: string; label: string }[] {
+		return SETTINGS_SUBS[section] ?? [];
+	}
+
+	function selectSettingsSection(section: SettingsSection, sub?: string) {
+		settingsSection = section;
+		const items = settingsSubItems(section);
+		if (items.length === 0) {
+			settingsSub = '';
+			return;
+		}
+		if (sub && items.some((item) => item.key === sub)) {
+			settingsSub = sub;
+		} else if (!items.some((item) => item.key === settingsSub)) {
+			settingsSub = items[0].key;
+		}
+	}
+
+	async function openSettings(section?: SettingsSection, sub?: string) {
+		if (section) selectSettingsSection(section, sub);
+		else if (settingsSubItems(settingsSection).length > 0 && !settingsSub) {
+			selectSettingsSection(settingsSection);
+		}
 		settingsOpen = true;
 		adminOpen = false;
 		error = '';
@@ -6686,13 +6732,13 @@
 									コミュニティへ投稿するには Concrnt の秘密鍵（secp256k1 64桁 hex）を設定する必要があります。
 									秘密鍵はブラウザの localStorage にのみ保存され、KNOTIA サーバーには送信されません。
 								</p>
-								<button class="primary sm" onclick={() => void openSettings('links')}>
+								<button class="primary sm" onclick={() => void openSettings('links', 'concrnt')}>
 									設定の「連携・Identity」で Concrnt キーを設定
 								</button>
 							{:else}
 								<p class="muted small">
 									投稿者 CCID: <code>{concrntIdentityCCID || '(計算中)'}</code>
-									<button class="link-btn" onclick={() => void openSettings('links')}>キーを変更</button>
+									<button class="link-btn" onclick={() => void openSettings('links', 'concrnt')}>キーを変更</button>
 								</p>
 								<label class="field">
 									「{concrntSelected.name || concrntSelected.shortname || 'コミュニティ'}」への投稿
@@ -6727,7 +6773,7 @@
 				<MatrixView
 					session={matrixSession}
 					targetRoom={matrixTargetRoom}
-					onOpenSettings={() => void openSettings('links')}
+					onOpenSettings={() => void openSettings('links', 'matrix')}
 					onSessionChange={(session) => {
 						matrixSession = session;
 						if (!session) matrixTargetRoom = null;
@@ -7156,33 +7202,91 @@
 			<div class="window-body">
 				<nav class="window-side" aria-label="設定メニュー">
 					<div class="window-side-label">アカウント</div>
-					<button class="window-tab {settingsSection === 'profile' ? 'active' : ''}" onclick={() => (settingsSection = 'profile')}>
+					<button class="window-tab {settingsSection === 'profile' ? 'active' : ''}" onclick={() => selectSettingsSection('profile')}>
 						<Icon name="user" size={16} /><span>プロフィール</span>
 					</button>
-					<button class="window-tab {settingsSection === 'links' ? 'active' : ''}" onclick={() => (settingsSection = 'links')}>
+					<button class="window-tab {settingsSection === 'links' ? 'active' : ''}" onclick={() => selectSettingsSection('links')}>
 						<Icon name="key" size={16} /><span>連携・Identity</span>
 					</button>
+					{#if settingsSection === 'links'}
+						<div class="window-sublist">
+							{#each SETTINGS_SUBS.links as sub (sub.key)}
+								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('links', sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					<div class="window-side-label">セキュリティ</div>
-					<button class="window-tab {settingsSection === 'security' ? 'active' : ''}" onclick={() => (settingsSection = 'security')}>
+					<button class="window-tab {settingsSection === 'security' ? 'active' : ''}" onclick={() => selectSettingsSection('security')}>
 						<Icon name="lock" size={16} /><span>認証・API</span>
 					</button>
+					{#if settingsSection === 'security'}
+						<div class="window-sublist">
+							{#each SETTINGS_SUBS.security as sub (sub.key)}
+								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('security', sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					<div class="window-side-label">安全</div>
-					<button class="window-tab {settingsSection === 'safety' ? 'active' : ''}" onclick={() => (settingsSection = 'safety')}>
+					<button class="window-tab {settingsSection === 'safety' ? 'active' : ''}" onclick={() => selectSettingsSection('safety')}>
 						<Icon name="shield" size={16} /><span>ミュート・ブロック</span>
 					</button>
+					{#if settingsSection === 'safety'}
+						<div class="window-sublist">
+							{#each SETTINGS_SUBS.safety as sub (sub.key)}
+								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('safety', sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					<div class="window-side-label">連合</div>
-					<button class="window-tab {settingsSection === 'protocols' ? 'active' : ''}" onclick={() => (settingsSection = 'protocols')}>
+					<button class="window-tab {settingsSection === 'protocols' ? 'active' : ''}" onclick={() => selectSettingsSection('protocols')}>
 						<Icon name="globe" size={16} /><span>プロトコル・配信</span>
 					</button>
+					{#if settingsSection === 'protocols'}
+						<div class="window-sublist">
+							{#each SETTINGS_SUBS.protocols as sub (sub.key)}
+								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('protocols', sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					<div class="window-side-label">データ</div>
-					<button class="window-tab {settingsSection === 'media' ? 'active' : ''}" onclick={() => (settingsSection = 'media')}>
+					<button class="window-tab {settingsSection === 'media' ? 'active' : ''}" onclick={() => selectSettingsSection('media')}>
 						<Icon name="image" size={16} /><span>メディアライブラリ</span>
 					</button>
-					<button class="window-tab {settingsSection === 'data' ? 'active' : ''}" onclick={() => (settingsSection = 'data')}>
+					<button class="window-tab {settingsSection === 'data' ? 'active' : ''}" onclick={() => selectSettingsSection('data')}>
 						<Icon name="download" size={16} /><span>データ・移行</span>
 					</button>
+					{#if settingsSection === 'data'}
+						<div class="window-sublist">
+							{#each SETTINGS_SUBS.data as sub (sub.key)}
+								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('data', sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 				</nav>
 				<div class="window-content">
+					{#if settingsSubItems(settingsSection).length > 0}
+						<div class="settings-subtabs" role="tablist" aria-label="サブ項目">
+							{#each settingsSubItems(settingsSection) as sub (sub.key)}
+								<button
+									class="chip mini {settingsSub === sub.key ? 'active' : ''}"
+									role="tab"
+									aria-selected={settingsSub === sub.key}
+									onclick={() => (settingsSub = sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					{#if error}<div class="banner error" role="alert">{error}</div>{/if}
 					{#if notice}<div class="banner info">{notice}</div>{/if}
 					{#if settingsSection === 'profile'}
@@ -7223,7 +7327,7 @@
 						</div>
 					{:else if settingsSection === 'links'}
 						<div class="window-section">
-								<div class="settings-card">
+								<div class="settings-card {settingsSub === 'identity' ? '' : 'subpage-hidden'}">
 									<h2>リンク済み Identity</h2>
 									{#each me.linked_identities as li (li.id)}
 										<div class="identity-row">
@@ -7237,7 +7341,7 @@
 										<p class="muted small">連携済みの外部アイデンティティはありません。</p>
 									{/if}
 								</div>
-								<div class="settings-card">
+								<div class="settings-card {settingsSub === 'nostr' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="key" size={16} /> Nostr 署名鍵（クライアント保持）</h2>
 									<p class="muted small">
 										秘密鍵（nsec）はサーバーに送信されず、このブラウザー（localStorage）または NIP-07
@@ -7321,7 +7425,7 @@
 										{/if}
 									</p>
 								</div>
-								<div class="settings-card">
+								<div class="settings-card {settingsSub === 'atproto' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="globe" size={16} /> AT Protocol（PDS / Bluesky・Blacksky など）</h2>
 									<p class="muted small">
 										AT Protocol はユーザーごとに設定します。サーバー管理者の共有アカウント（インスタンスブリッジ）は使用しません。
@@ -7375,7 +7479,7 @@
 										セッション作成後に投稿すると、あなた自身の AT Protocol アカウントとして公開されます。
 									</p>
 								</div>
-								<div class="settings-card">
+								<div class="settings-card {settingsSub === 'concrnt' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="hash" size={16} /> Concrnt</h2>
 									<p class="muted small">
 										Concrnt クライアントのログイン情報をこのブラウザー（localStorage）にのみ保存します。
@@ -7458,7 +7562,7 @@
 										コミュニティを選ぶと、ホームの投稿欄から公開投稿をそのコミュニティにも投稿できます。
 									</p>
 								</div>
-								<div class="settings-card">
+								<div class="settings-card {settingsSub === 'matrix' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="grid" size={16} /> Matrix（クライアント保持）</h2>
 									<p class="muted small">
 										Matrix のホームサーバー URL とアクセストークンをこのブラウザー（localStorage）にのみ保存します。
@@ -7509,7 +7613,7 @@
 						</div>
 					{:else if settingsSection === 'security'}
 						<div class="window-section">
-								<div class="settings-card">
+								<div class="settings-card {settingsSub === 'passkeys' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="lock" size={16} /> パスキー（WebAuthn）</h2>
 									{#if !passkeysEnabled}
 										<p class="muted small">
@@ -7536,7 +7640,7 @@
 										</button>
 									{/if}
 								</div>
-								<div class="settings-card">
+								<div class="settings-card {settingsSub === 'tokens' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="key" size={16} /> API トークン</h2>
 									<div class="token-form">
 										<input bind:value={tokenName} placeholder="トークン名（例: cli）" />
@@ -7561,7 +7665,7 @@
 						</div>
 					{:else if settingsSection === 'safety'}
 						<div class="window-section">
-							<div class="settings-card">
+							<div class="settings-card {settingsSub === 'mute-keywords' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="bellOff" size={16} /> ミュートしたキーワード</h2>
 								<p class="muted small">
 									投稿本文またはコンテンツ警告にキーワードを含む投稿を、タイムライン・検索・通知・ブックマークから非表示にします（ローカル設定）。
@@ -7587,7 +7691,7 @@
 									<p class="muted small">ミュートしたキーワードはありません。</p>
 								{/if}
 							</div>
-							<div class="settings-card">
+							<div class="settings-card {settingsSub === 'mute-accounts' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="bellOff" size={16} /> ミュートしたアカウント</h2>
 								<p class="muted small">
 									投稿のミュートボタンから追加できます。ミュートしたアカウントの投稿は一覧に表示されなくなります。
@@ -7605,7 +7709,7 @@
 									<p class="muted small">ミュートしたアカウントはありません。</p>
 								{/if}
 							</div>
-							<div class="settings-card">
+							<div class="settings-card {settingsSub === 'blocks' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="shield" size={16} /> ブロックしたアカウント</h2>
 								<p class="muted small">
 									ブロックは双方向に投稿を非表示にし、フォロー・返信・リアクション・投票を拒否します（ローカル設定。相手のインスタンスには通知されません）。
@@ -7626,7 +7730,7 @@
 						</div>
 					{:else if settingsSection === 'protocols'}
 						<div class="window-section">
-								<div class="settings-card">
+								<div class="settings-card {settingsSub === 'capabilities' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="globe" size={16} /> 対応プロトコル</h2>
 									<table class="cap-table">
 										<thead>
@@ -7666,7 +7770,7 @@
 									</div>
 								</div>
 								{#if lastDeliveries.length > 0}
-									<div class="settings-card">
+									<div class="settings-card {settingsSub === 'deliveries' ? '' : 'subpage-hidden'}">
 										<h2>最近の配信</h2>
 										<div class="delivery-log">
 											{#each lastDeliveries as d (d.id)}
@@ -7734,7 +7838,7 @@
 						</div>
 					{:else if settingsSection === 'data'}
 						<div class="window-section">
-							<div class="settings-card">
+							<div class="settings-card {settingsSub === 'move' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="user" size={16} /> アカウント移行（Move）</h2>
 								{#if me.moved_to_handle}
 									<p class="muted small">
@@ -7780,7 +7884,7 @@
 									</button>
 								{/if}
 							</div>
-							<div class="settings-card">
+							<div class="settings-card {settingsSub === 'export' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="download" size={16} /> アカウントデータのエクスポート</h2>
 								<p class="muted small">
 									プロフィール、ネイティブ投稿、アップロード済みメディア（ファイルデータを含む）、ローカル DM（会話・メッセージ・添付）、
@@ -7792,7 +7896,7 @@
 									{exportBusy ? '準備中…' : 'エクスポートをダウンロード'}
 								</button>
 							</div>
-							<div class="settings-card">
+							<div class="settings-card {settingsSub === 'import' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="upload" size={16} /> アーカイブのインポート（移行・復元）</h2>
 								<p class="muted small">
 									別の KNOTIA インスタンス、または以前のエクスポートを現在のアカウントに復元します。

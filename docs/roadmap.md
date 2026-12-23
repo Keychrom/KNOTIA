@@ -442,13 +442,21 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: router ATProto/Nostr bridge delete propagation, Nostr bridge kind 5, Concrnt delete validation/cleanup, API crosspost register/list/delete results; full Go/Svelte checks
 - [x] Specs (`core/objects.md`, nostr/atproto/concrnt/matrix), READMEs and release notes `server/release/releases/0.8.29.json`
 
-## v0.8.30 — Third-party clients: public API discovery, OpenAPI/docs & SDK v0.2 (current)
+## v0.8.30 — Third-party clients: public API discovery, OpenAPI/docs & SDK v0.2
 
 - [x] Public discovery: `GET /api/v1/meta` (version, domain, instance URL, protocols, features, documentation links, server time)
 - [x] Self-contained HTML API reference at `GET /api/docs` generated from the server endpoint catalog; OpenAPI 3.1 document at `GET /api/openapi.json` with paths, auth schemes (Bearer API token / session cookie), path parameters and error schema
 - [x] TypeScript SDK v0.2 (`@knotia/sdk`): Bearer token support (`token` option / `setToken`), FormData media upload, full current API coverage (timeline scopes/views, posts+targets+delete results+crossposts, media, DMs, drafts, lists, saved searches, feeds+OPML, feedback/announcements, bridges/ATProto session/Nostr/Concrnt/Matrix endpoints)
 - [x] SDK runtime tests with mocked fetch (token header, timeline query, post targets, crosspost registration, delete results, FormData upload, error mapping) and TypeScript typecheck
 - [x] API meta/docs/OpenAPI tests; spec (`api/rest-api.md`), READMEs and release notes `server/release/releases/0.8.30.json`
+
+## v0.8.31 — Settings sub-navigation (Discord / Stella style) (current)
+
+- [x] Nested settings sidebar: active multi-card sections expand indented sub-items under the parent tab (vertical guide line), matching Discord/Stella-style settings navigation
+- [x] Sub-sections added: 連携・Identity (リンク済み Identity / Nostr / AT Protocol / Concrnt / Matrix), 認証・API (パスキー / API トークン), ミュート・ブロック (キーワード / アカウント / ブロック), プロトコル・配信 (対応プロトコル / 最近の配信), データ・移行 (アカウント移行 / エクスポート / インポート)
+- [x] Each settings sub-page renders only its own card; matching chip tabs above content on all widths, nested sidebar hidden on narrow mobile layout
+- [x] Deep links from Concrnt key setup and Matrix connection open the matching sub-item directly
+- [x] Spec (`core/settings.md`), READMEs and release notes `server/release/releases/0.8.31.json`; Svelte check/build verified
 
 ## Later
 

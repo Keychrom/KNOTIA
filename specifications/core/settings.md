@@ -71,3 +71,18 @@ item shows a リアルタイム or 要再起動 badge, the environment variable 
 description, optional warning, default value and source badge (設定ファイル
 when overridden). Password fields render as password inputs. The save button
 sends only changed keys; 変更を破棄 resets the unsaved draft.
+
+The user settings window uses nested sub-navigation (v0.8.31): sections with
+multiple cards expand into indented sub-items in the sidebar while active, and
+the same sub-items are available as chips above the content (useful on mobile
+where the nested sidebar list is hidden):
+
+- 連携・Identity → リンク済み Identity / Nostr / AT Protocol / Concrnt / Matrix
+- 認証・API → パスキー（WebAuthn） / API トークン
+- ミュート・ブロック → キーワードミュート / アカウントミュート / ブロック
+- プロトコル・配信 → 対応プロトコル / 最近の配信
+- データ・移行 → アカウント移行 / エクスポート / インポート
+
+Only the selected sub-page's card is rendered; deep links from other screens
+(for example Concrnt key setup or Matrix settings) open the matching sub-item
+directly.

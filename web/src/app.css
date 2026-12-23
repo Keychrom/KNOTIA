@@ -5966,11 +5966,12 @@ body {
 	}
 
 	.dm-workspace.local-active .dm-side-panel,
-	.dm-workspace.linoa-active .dm-side-panel {
+	.dm-workspace.linoa-active .dm-side-panel,
+	.dm-workspace.zulip-active .dm-side-panel {
 		display: none;
 	}
 
-	.dm-workspace:not(.local-active):not(.linoa-active) .dm-main-panel {
+	.dm-workspace:not(.local-active):not(.linoa-active):not(.zulip-active) .dm-main-panel {
 		display: none;
 	}
 
@@ -6151,5 +6152,72 @@ body {
 @media (max-width: 760px) {
 	.nav-display-options {
 		grid-template-columns: 1fr;
+	}
+}
+
+/* ---------- v0.8.48: Fluxer + Zulip chat integration ---------- */
+
+.zulip-topic-bar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 8px 14px;
+	border-bottom: 1px solid var(--border);
+	background: var(--bg-elev);
+	max-height: 92px;
+	overflow-y: auto;
+}
+
+.zulip-topic-bar .chip {
+	color: var(--muted);
+}
+
+.zulip-topic-bar .chip.active {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: #fff;
+}
+
+.zulip-composer-row {
+	align-items: flex-end;
+}
+
+.zulip-composer-row .zulip-topic-input {
+	flex: 0 0 124px;
+	min-width: 0;
+	height: 38px;
+	padding: 8px 10px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--input-bg);
+	color: var(--text);
+	outline: none;
+	font-size: 12.5px;
+}
+
+.zulip-composer-row .zulip-topic-input:focus {
+	border-color: var(--accent);
+}
+
+.zulip-topic-tag {
+	margin-left: 6px;
+	background: rgba(91, 156, 246, 0.18);
+	border-color: rgba(91, 156, 246, 0.35);
+	color: #8fc2ff;
+}
+
+.zulip-avatar {
+	background: linear-gradient(135deg, #5b9cf6, #38bdf8);
+	font-size: 15px;
+}
+
+@media (max-width: 760px) {
+	.zulip-composer-row {
+		flex-wrap: wrap;
+	}
+
+	.zulip-composer-row .zulip-topic-input {
+		flex: 1 1 100%;
+		width: 100%;
 	}
 }

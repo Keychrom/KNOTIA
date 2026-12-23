@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.47 — Sidebar display modes & official Concrnt/Matrix logos (current)
+## v0.8.48 — Fluxer & Zulip chat integrations (current)
+
+- [x] Fluxer provider (`server/integration/fluxer.go`): bot/user-session token credentials, `/.well-known/fluxer` API discovery, guilds as communities, text channels, messages, invites, members, discover/join; `POST /api/v1/integrations/fluxer/credentials`
+- [x] Zulip provider (`server/integration/zulip.go`): email + API key Basic auth, single `org` community, subscribed streams as channels, topic listing, topic-filtered message list/send/delete, stream create/edit/archive, members
+- [x] Credential provider framework (`CredentialProvider`), updated settings (`fluxer_default_server` / `zulip_default_server`, env vars), API routes (`credentials`, `channels/{id}/topics`, `topic` / `channel_id` parameters) and OpenAPI metadata
+- [x] Frontend: live Fluxer workspace reusing the Linoa-style provider flow (self-service hidden for bot tokens), Zulip topic workspace with stream modal/composer topic input, settings cards without 準備中, mobile `zulip-active` pane rules and topic styling
+- [x] Fake Fluxer/Zulip integration tests (`server/api/integrations_extra_test.go`), updated provider assertions; specs (`core/integrations.md` v0.2, `core/settings.md`, `core/web-pwa.md`, `api/rest-api.md`), READMEs, `.env.example`, release notes `server/release/releases/0.8.48.json`; Svelte check/build + Go tests
+
+## v0.8.47 — Sidebar display modes & official Concrnt/Matrix logos
 
 - [x] Settings → 表示設定 → ナビゲーション → サイドバー: 文字付 / アイコンのみ / 文字のみ display modes stored in `knotia-nav-config-v1` (`sidebarDisplay`), with icon-only narrow sidebar and text-only iconless items; mobile bar/drawer unchanged
 - [x] Concrnt official Square SVG logo (`web/static/concrnt-logo.svg`, from https://square.concrnt.net/misc/assets/) used in desktop sidebar, mobile bar, drawer and navigation settings

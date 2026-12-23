@@ -97,11 +97,16 @@ Only the selected sub-page's card is rendered; deep links from other screens
 (for example Concrnt key setup or Matrix settings) open the matching sub-item
 directly.
 
-Settings → 連携・Identity → チャット連携 (v0.8.46) connects external chat
-services. Linoa shows the server URL, OAuth client ID, the redirect URI to
-register in Linoa, the connected account, reconnect and disconnect controls;
-Fluxer and Zulip are listed as 準備中 with their planned capabilities.
-`linoa_client_id` / `linoa_default_server` are pre-filled from admin settings;
+Settings → 連携・Identity → チャット連携 (v0.8.46; Fluxer and Zulip added in
+v0.8.48) connects external chat services. Linoa shows the server URL, OAuth
+client ID, the redirect URI to register in Linoa, the connected account,
+reconnect and disconnect controls. Fluxer shows the server URL, token kind
+(Bot / user session), token field, connected account, reconnect and disconnect
+controls. Zulip shows the server URL, email address, API key, connected account,
+reconnect and disconnect controls. Tokens and API keys are submitted to the
+KNOTIA server, stored server-side and never displayed after connecting.
+`linoa_client_id` / `linoa_default_server` / `fluxer_default_server` /
+`zulip_default_server` are pre-filled from admin settings;
 `linoa_redirect_uri` defaults to `<instance_url>/api/v1/integrations/linoa/callback`.
 
 Settings → 表示設定 → ナビゲーション → サイドバー (v0.8.47) offers a

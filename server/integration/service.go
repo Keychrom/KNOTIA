@@ -1,7 +1,7 @@
 // Package integration manages user-scoped connections to external chat
-// services. Linoa is available through OAuth 2.0 Authorization Code + PKCE;
-// Fluxer and Zulip are registered as planned providers so new services can be
-// added without changing the API or storage layers.
+// services. Linoa uses OAuth 2.0 Authorization Code + PKCE; Fluxer uses bot or
+// user session tokens; Zulip uses email + API key Basic authentication. New
+// providers can be registered without changing the API or storage layers.
 package integration
 
 import (
@@ -97,6 +97,40 @@ type Provider interface {
 	Do(ctx context.Context, conn *model.ExternalIntegration, method, resource string, query url.Values, body []byte, idempotencyKey string) (json.RawMessage, error)
 }
 
+// CredentialConnectInput connects a provider that authenticates with a token
+// or API key instead of OAuth (Fluxer bot/user token, Zulip email + API key).
+type CredentialConnectInput struct {
+	AccountID string
+	Provider  string
+	ServerURL string
+	Username  string
+	Secret    string
+	TokenKind string
+}
+
+// CredentialConnectResult is the normalized result of a credential login.
+type CredentialConnectResult struct {
+	ServerURL           string
+	APIBase             string
+	AuthMode            string
+	TokenKind           string
+	CredentialUser      string
+	ExternalUserID      string
+	ExternalHandle      string
+	ExternalDisplayName string
+	ExternalAvatarURL   string
+	Scope               string
+	AccessToken         string
+	RefreshToken        string
+	TokenExpiresAt      *time.Time
+}
+
+// CredentialProvider is implemented by providers that connect with a token or
+// API key instead of OAuth.
+type CredentialProvider interface {
+	ConnectWithCredentials(ctx context.Context, in CredentialConnectInput) (*CredentialConnectResult, error)
+}
+
 // UpstreamError carries an HTTP status and machine-readable code returned by
 // an external service.
 type UpstreamError struct {
@@ -120,7 +154,10 @@ type ConnectionView struct {
 	ID                  string     `json:"id"`
 	Provider            string     `json:"provider"`
 	ServerURL           string     `json:"server_url"`
+	APIBase             string     `json:"api_base,omitempty"`
 	ClientID            string     `json:"client_id"`
+	AuthMode            string     `json:"auth_mode,omitempty"`
+	TokenKind           string     `json:"token_kind,omitempty"`
 	ExternalUserID      string     `json:"external_user_id,omitempty"`
 	ExternalHandle      string     `json:"external_handle,omitempty"`
 	ExternalDisplayName string     `json:"external_display_name,omitempty"`
@@ -205,24 +242,8 @@ func NewService(st *store.Memory, logger *slog.Logger, clock func() time.Time) *
 		pending:    make(map[string]*PendingOAuth),
 	}
 	svc.Register(newLinoaProvider(svc.httpClient))
-	svc.Register(&unavailableProvider{desc: Descriptor{
-		ID:                  ProviderFluxer,
-		Name:                "Fluxer",
-		Status:              "planned",
-		Description:         "Discord 互換のオープンなチャットサービス。将来の連携に向けてプロバイダーを予約済みです。",
-		AuthType:            "oauth2",
-		PlannedCapabilities: []string{"communities", "channels", "messages", "invites"},
-		Notes:               "Fluxer の公式 API / OAuth 仕様が安定した段階で対応予定です。",
-	}})
-	svc.Register(&unavailableProvider{desc: Descriptor{
-		ID:                  ProviderZulip,
-		Name:                "Zulip",
-		Status:              "planned",
-		Description:         "トピックベースのオープンソースチームチャット。将来の連携に向けてプロバイダーを予約済みです。",
-		AuthType:            "api_key",
-		PlannedCapabilities: []string{"streams", "topics", "messages", "api_key_auth"},
-		Notes:               "Zulip の Bot / API キー認証とストリーム管理に対応予定です。",
-	}})
+	svc.Register(newFluxerProvider(svc.httpClient))
+	svc.Register(newZulipProvider(svc.httpClient))
 	return svc
 }
 
@@ -308,6 +329,9 @@ func (s *Service) BeginOAuth(ctx context.Context, in OAuthStartInput) (*OAuthSta
 	provider, ok := s.providers[providerID]
 	if !ok || provider.Descriptor().Status != "available" {
 		return nil, ErrNotAvailable
+	}
+	if provider.Descriptor().AuthType != "oauth2_pkce" {
+		return nil, fmt.Errorf("%w: このプロバイダーは OAuth ではなく認証情報（トークン / API キー）で接続します", ErrInvalidRequest)
 	}
 	serverURL, err := NormalizeServerURL(in.ServerURL)
 	if err != nil {
@@ -437,6 +461,10 @@ func (s *Service) FinishOAuth(ctx context.Context, flow *PendingOAuth, code stri
 	}
 	conn.ServerURL = flow.ServerURL
 	conn.ClientID = flow.ClientID
+	conn.AuthMode = "oauth_pkce"
+	conn.APIBase = ""
+	conn.TokenKind = ""
+	conn.CredentialUser = ""
 	conn.Scope = tokens.Scope
 	if conn.Scope == "" {
 		conn.Scope = flow.Scope
@@ -463,6 +491,67 @@ func (s *Service) FinishOAuth(ctx context.Context, flow *PendingOAuth, code stri
 	return conn, nil
 }
 
+// ConnectWithCredentials validates a token/API-key connection, stores it and
+// returns the token-free connection view.
+func (s *Service) ConnectWithCredentials(ctx context.Context, in CredentialConnectInput) (*ConnectionView, error) {
+	providerID := strings.ToLower(strings.TrimSpace(in.Provider))
+	provider, ok := s.providers[providerID]
+	if !ok || provider.Descriptor().Status != "available" {
+		return nil, ErrNotAvailable
+	}
+	if provider.Descriptor().AuthType == "oauth2_pkce" {
+		return nil, fmt.Errorf("%w: このプロバイダーは OAuth で接続してください", ErrInvalidRequest)
+	}
+	connector, ok := provider.(CredentialProvider)
+	if !ok {
+		return nil, ErrNotAvailable
+	}
+	in.Provider = providerID
+	result, err := connector.ConnectWithCredentials(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(result.AccessToken) == "" {
+		return nil, fmt.Errorf("%w: 認証情報が空です", ErrInvalidRequest)
+	}
+	now := s.clock().UTC()
+	conn, err := s.store.GetExternalIntegration(in.AccountID, providerID)
+	if errors.Is(err, store.ErrNotFound) {
+		conn = &model.ExternalIntegration{
+			ID:        model.NewID("integration"),
+			AccountID: in.AccountID,
+			Provider:  providerID,
+			CreatedAt: now,
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	conn.ServerURL = result.ServerURL
+	conn.APIBase = result.APIBase
+	conn.ClientID = ""
+	conn.AuthMode = result.AuthMode
+	if conn.AuthMode == "" {
+		conn.AuthMode = provider.Descriptor().AuthType
+	}
+	conn.TokenKind = result.TokenKind
+	conn.CredentialUser = result.CredentialUser
+	conn.Scope = result.Scope
+	conn.ExternalUserID = result.ExternalUserID
+	conn.ExternalHandle = result.ExternalHandle
+	conn.ExternalDisplayName = result.ExternalDisplayName
+	conn.ExternalAvatarURL = result.ExternalAvatarURL
+	conn.AccessToken = result.AccessToken
+	conn.RefreshToken = result.RefreshToken
+	conn.TokenExpiresAt = result.TokenExpiresAt
+	conn.LastError = ""
+	conn.UpdatedAt = now
+	if err := s.store.SaveExternalIntegration(conn); err != nil {
+		return nil, err
+	}
+	view := connectionView(conn)
+	return &view, nil
+}
+
 func connectionView(conn *model.ExternalIntegration) ConnectionView {
 	needsReconnect := conn.LastError != "" ||
 		(conn.AccessToken == "" && conn.RefreshToken == "") ||
@@ -471,7 +560,10 @@ func connectionView(conn *model.ExternalIntegration) ConnectionView {
 		ID:                  conn.ID,
 		Provider:            conn.Provider,
 		ServerURL:           conn.ServerURL,
+		APIBase:             conn.APIBase,
 		ClientID:            conn.ClientID,
+		AuthMode:            conn.AuthMode,
+		TokenKind:           conn.TokenKind,
 		ExternalUserID:      conn.ExternalUserID,
 		ExternalHandle:      conn.ExternalHandle,
 		ExternalDisplayName: conn.ExternalDisplayName,
@@ -520,7 +612,7 @@ func (s *Service) Disconnect(ctx context.Context, accountID, provider string) er
 		}
 		return err
 	}
-	if p, ok := s.providers[providerID]; ok {
+	if p, ok := s.providers[providerID]; ok && p.Descriptor().AuthType == "oauth2_pkce" {
 		token := conn.RefreshToken
 		if token == "" {
 			token = conn.AccessToken
@@ -565,7 +657,7 @@ func (s *Service) refreshConnection(ctx context.Context, conn *model.ExternalInt
 	if !ok || provider.Descriptor().Status != "available" {
 		return nil, ErrNotAvailable
 	}
-	if strings.TrimSpace(latest.RefreshToken) == "" {
+	if strings.TrimSpace(latest.RefreshToken) == "" || provider.Descriptor().AuthType != "oauth2_pkce" {
 		latest.LastError = "再認証が必要です"
 		latest.UpdatedAt = now
 		_ = s.store.SaveExternalIntegration(latest)
@@ -668,3 +760,16 @@ func (s *Service) refreshIfNeeded(ctx context.Context, conn *model.ExternalInteg
 	}
 	return s.refreshConnection(ctx, conn, false)
 }
+
+func parseIntegrationTimestamp(raw string) (time.Time, error) {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return time.Time{}, errors.New("empty timestamp")
+	}
+	if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
+		return t, nil
+	}
+	return time.Parse(time.RFC3339, v)
+}
+
+func nowUTC() time.Time { return time.Now().UTC() }

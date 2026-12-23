@@ -19,6 +19,7 @@ import (
 func (s *Server) registerIntegrationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/integrations", s.handleListIntegrations)
 	mux.HandleFunc("POST /api/v1/integrations/{provider}/connect", s.handleIntegrationConnect)
+	mux.HandleFunc("POST /api/v1/integrations/{provider}/credentials", s.handleIntegrationConnectCredentials)
 	mux.HandleFunc("GET /api/v1/integrations/{provider}/callback", s.handleIntegrationCallback)
 	mux.HandleFunc("DELETE /api/v1/integrations/{provider}/connection", s.handleIntegrationDisconnect)
 	mux.HandleFunc("GET /api/v1/integrations/{provider}/me", s.handleIntegrationMe)
@@ -37,6 +38,7 @@ func (s *Server) registerIntegrationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/integrations/{provider}/communities/{communityID}/channels", s.handleIntegrationCreateChannel)
 	mux.HandleFunc("PATCH /api/v1/integrations/{provider}/channels/{channelID}", s.handleIntegrationUpdateChannel)
 	mux.HandleFunc("DELETE /api/v1/integrations/{provider}/channels/{channelID}", s.handleIntegrationDeleteChannel)
+	mux.HandleFunc("GET /api/v1/integrations/{provider}/channels/{channelID}/topics", s.handleIntegrationTopics)
 	mux.HandleFunc("GET /api/v1/integrations/{provider}/channels/{channelID}/messages", s.handleIntegrationListMessages)
 	mux.HandleFunc("POST /api/v1/integrations/{provider}/channels/{channelID}/messages", s.handleIntegrationSendMessage)
 	mux.HandleFunc("DELETE /api/v1/integrations/{provider}/messages/{eventID}", s.handleIntegrationDeleteMessage)
@@ -61,12 +63,17 @@ func (s *Server) integrationProviderMeta(desc integration.Descriptor) map[string
 		"docs_url":             desc.DocsURL,
 		"notes":                desc.Notes,
 	}
-	if desc.ID == integration.ProviderLinoa {
-		eff := s.effectiveSettings()
+	eff := s.effectiveSettings()
+	switch desc.ID {
+	case integration.ProviderLinoa:
 		out["redirect_uri"] = s.integrationRedirectURI(desc.ID)
 		out["default_server_url"] = strings.TrimSpace(eff["linoa_default_server"])
 		out["default_client_id"] = strings.TrimSpace(eff["linoa_client_id"])
 		out["callback_path"] = integration.CallbackPath()
+	case integration.ProviderFluxer:
+		out["default_server_url"] = strings.TrimSpace(eff["fluxer_default_server"])
+	case integration.ProviderZulip:
+		out["default_server_url"] = strings.TrimSpace(eff["zulip_default_server"])
 	}
 	return out
 }
@@ -270,6 +277,70 @@ func (s *Server) handleIntegrationConnect(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, start)
+}
+
+func (s *Server) handleIntegrationConnectCredentials(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	if s.integrations == nil {
+		s.writeError(w, newAPIError(http.StatusNotImplemented, "integration_not_configured", "外部連携サービスが設定されていません"))
+		return
+	}
+	providerID := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
+	var req struct {
+		ServerURL string `json:"server_url"`
+		Email     string `json:"email"`
+		Username  string `json:"username"`
+		Token     string `json:"token"`
+		APIKey    string `json:"api_key"`
+		Secret    string `json:"secret"`
+		TokenKind string `json:"token_kind"`
+	}
+	if err := s.decodeJSON(r, &req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	serverURL := strings.TrimSpace(req.ServerURL)
+	if serverURL == "" {
+		eff := s.effectiveSettings()
+		switch providerID {
+		case integration.ProviderFluxer:
+			serverURL = strings.TrimSpace(eff["fluxer_default_server"])
+		case integration.ProviderZulip:
+			serverURL = strings.TrimSpace(eff["zulip_default_server"])
+		}
+	}
+	username := strings.TrimSpace(req.Email)
+	if username == "" {
+		username = strings.TrimSpace(req.Username)
+	}
+	secret := strings.TrimSpace(req.APIKey)
+	if secret == "" {
+		secret = strings.TrimSpace(req.Secret)
+	}
+	if secret == "" {
+		secret = strings.TrimSpace(req.Token)
+	}
+	view, err := s.integrations.ConnectWithCredentials(r.Context(), integration.CredentialConnectInput{
+		AccountID: current.ID,
+		Provider:  providerID,
+		ServerURL: serverURL,
+		Username:  username,
+		Secret:    secret,
+		TokenKind: strings.ToLower(strings.TrimSpace(req.TokenKind)),
+	})
+	if err != nil {
+		s.writeError(w, s.integrationError(err))
+		return
+	}
+	detail := view.ExternalHandle
+	if detail == "" {
+		detail = view.ExternalDisplayName
+	}
+	s.audit(current, "integration.connect", "provider", providerID, detail)
+	writeJSON(w, http.StatusOK, map[string]any{"connection": view})
 }
 
 func (s *Server) integrationCallbackRedirect(frontendBase, provider, status, message string) string {
@@ -732,7 +803,21 @@ func (s *Server) handleIntegrationListMessages(w http.ResponseWriter, r *http.Re
 		s.writeError(w, newInvalidInput("invalid channel id"))
 		return
 	}
-	s.proxyIntegration(w, r, current, provider, http.MethodGet, integrationResource("channels", channelID, "messages"), integrationQuery(r, "before_seq", "after_seq", "limit"), nil)
+	s.proxyIntegration(w, r, current, provider, http.MethodGet, integrationResource("channels", channelID, "messages"), integrationQuery(r, "before_seq", "after_seq", "limit", "topic"), nil)
+}
+
+func (s *Server) handleIntegrationTopics(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	provider := strings.ToLower(strings.TrimSpace(r.PathValue("provider")))
+	channelID, valid := integrationID(r, "channelID")
+	if !valid {
+		s.writeError(w, newInvalidInput("invalid channel id"))
+		return
+	}
+	s.proxyIntegration(w, r, current, provider, http.MethodGet, integrationResource("channels", channelID, "topics"), nil, nil)
 }
 
 func (s *Server) handleIntegrationSendMessage(w http.ResponseWriter, r *http.Request) {
@@ -769,5 +854,5 @@ func (s *Server) handleIntegrationDeleteMessage(w http.ResponseWriter, r *http.R
 		s.writeError(w, newInvalidInput("invalid message id"))
 		return
 	}
-	s.proxyIntegration(w, r, current, provider, http.MethodDelete, integrationResource("messages", eventID), nil, nil)
+	s.proxyIntegration(w, r, current, provider, http.MethodDelete, integrationResource("messages", eventID), integrationQuery(r, "channel_id"), nil)
 }

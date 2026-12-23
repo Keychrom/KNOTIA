@@ -1,0 +1,57 @@
+{
+  "version": "0.8.48",
+  "released_at": "2026-12-24T22:00:00+09:00",
+  "title": "アップデート: Fluxer・Zulip 連携に対応",
+  "summary": "これまで準備中だった Fluxer と Zulip の連携を実装しました。Fluxer は Bot トークンまたはユーザーセッショントークン、Zulip はメールアドレスと API キーで接続し、KNOTIA のメッセージ画面からサーバー／チャンネル／トピック／招待／メッセージを管理できます。",
+  "sections": [
+    {
+      "title": "Fluxer 連携",
+      "items": [
+        "チャット連携の設定に Fluxer カードを追加しました。Fluxer サーバー URL、トークン種別（Bot トークン / ユーザーセッショントークン）、トークンを入力して接続します。",
+        "接続時に Fluxer のディスカバリー（/.well-known/fluxer）から API ベース URL を解決し、/v1/users/@me で認証情報を検証します。トークンはサーバー側にのみ保存され、画面や API レスポンスには返しません。",
+        "メッセージ画面の Fluxer ワークスペースで、サーバー（ギルド）の一覧・作成・名前変更・削除、テキストチャンネルの作成・編集・削除、チャンネルメッセージの閲覧・送信・削除、招待コードの発行・失効・コピー、メンバー一覧、公開サーバーの検索と招待コードによる参加に対応しました。",
+        "Bot トークン（形式: <application_id>.<secret>）はサーバー参加済み Bot の読み取り・チャンネル管理・メッセージ操作に利用できます。サーバー作成と招待からの参加はユーザーセッショントークンでのみ動作します。",
+        "Fluxer の Bot ではサーバー退出とトピック操作は利用できないため、UI と API で明示します。"
+      ]
+    },
+    {
+      "title": "Zulip 連携",
+      "items": [
+        "チャット連携の設定に Zulip カードを追加しました。Zulip サーバー URL、メールアドレス（ユーザーまたは Bot）、API キーを入力すると、HTTP Basic 認証で /api/v1/users/me を検証して接続します。",
+        "Zulip ワークスペースでは、接続している Organization を単一コミュニティとして表示し、参加中チャンネル（ストリーム）の一覧・検索・作成・名前と説明の編集・アーカイブに対応しました。",
+        "チャンネルを選ぶとトピック一覧をチップで表示し、トピックで絞り込んだメッセージ一覧の閲覧、トピックを指定したメッセージ送信、自分のメッセージの削除ができます。",
+        "接続先の Zulip のバージョンに応じて、チャンネル作成は /channels/create を試し、未対応の場合は /users/me/subscriptions にフォールバックします。",
+        "Organization の検索・参加・退出・招待管理は Zulip の API 構成上 KNOTIA からは行わず、対象外の操作は 501 not_supported を返します。"
+      ]
+    },
+    {
+      "title": "API・設定・共通基盤",
+      "items": [
+        "外部チャットプロバイダーの接続方式を拡張し、OAuth 2.0 PKCE に加えてトークン／API キー認証（CredentialProvider）に対応しました。Fluxer・Zulip はどちらも接続後に再認証が必要な場合、再接続の警告を表示します。",
+        "POST /api/v1/integrations/{provider}/credentials を追加しました（Fluxer は server_url・token・token_kind、Zulip は server_url・email・api_key）。",
+        "GET /api/v1/integrations/{provider}/channels/{channelID}/topics を追加し、メッセージ一覧に topic クエリ、送信本文に topic、Fluxer のメッセージ削除に channel_id クエリを追加しました。",
+        "管理設定に fluxer_default_server（環境変数 KNOTIA_FLUXER_DEFAULT_SERVER、既定 https://fluxer.com）と zulip_default_server（KNOTIA_ZULIP_DEFAULT_SERVER）を追加し、接続フォームの初期値に反映します。",
+        "Fluxer・Zulip のサーバー URL は https:// を必須とし、ローカル開発用のループバック http://localhost・127.0.0.1・[::1] のみ許可します。",
+        "メッセージ画面のサービスレールから Fluxer・Zulip の「準備中」表示を外し、実際のワークスペースを開けるようにしました。モバイルのペイン切り替えと Zulip のトピック入力・トピックタグのスタイルも追加しています。"
+      ]
+    },
+    {
+      "title": "確認",
+      "items": [
+        "Svelte チェック（0エラー/0警告）と本番ビルドを実行。",
+        "Fluxer・Zulip の偽サーバーを使った Go 統合テストを含む API テストを実行。",
+        "Service Worker のキャッシュ名を v0.8.48 に更新しました。",
+        "バージョンを 0.8.48 に更新しました。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "Fluxer の OAuth2 スコープは現時点で identify・email・guilds・connections・bot に限られ、チャンネルやメッセージの操作には Bot またはユーザーセッショントークンが必要です。そのため KNOTIA ではトークン認証を採用しています。",
+        "Fluxer の Bot トークンでできる操作は Bot の権限と参加サーバーに依存します。サーバー作成・招待参加にはユーザーセッショントークンを使用してください。",
+        "Zulip の利用可能な操作は接続先サーバーのバージョンとユーザー権限に依存します。API キーはパスワードと同等に扱い、KNOTIA の状態ファイルを安全に保護してください。",
+        "Fluxer・Zulip の API 仕様は各サービスのアップデートで変更される可能性があります。接続に失敗する場合は各サービスの API ドキュメントを確認してください。"
+      ]
+    }
+  ]
+}

@@ -64,6 +64,8 @@ func adminSettingDefs() []settingDef {
 		{Group: "外部サービス連携", Key: "linoa_client_id", Env: "KNOTIA_LINOA_CLIENT_ID", Label: "Linoa OAuth クライアント ID", Description: "Linoa の Developer apps で発行した public クライアントの client_id。ユーザーが接続画面で個別指定することもできます。", Type: "string", Runtime: true},
 		{Group: "外部サービス連携", Key: "linoa_default_server", Env: "KNOTIA_LINOA_DEFAULT_SERVER", Label: "Linoa 既定サーバー URL", Description: "接続画面に初期表示する Linoa サーバー URL（例: https://linoa.example）。", Type: "string", Runtime: true},
 		{Group: "外部サービス連携", Key: "linoa_redirect_uri", Env: "KNOTIA_LINOA_REDIRECT_URI", Label: "Linoa OAuth リダイレクト URI", Description: "Linoa アプリに登録するコールバック URL。空欄なら公開ベース URL + /api/v1/integrations/linoa/callback。", Type: "string", Runtime: true},
+		{Group: "外部サービス連携", Key: "fluxer_default_server", Env: "KNOTIA_FLUXER_DEFAULT_SERVER", Label: "Fluxer 既定サーバー URL", Description: "Fluxer 接続画面に初期表示するサーバー URL（例: https://fluxer.com）。", Type: "string", Runtime: true},
+		{Group: "外部サービス連携", Key: "zulip_default_server", Env: "KNOTIA_ZULIP_DEFAULT_SERVER", Label: "Zulip 既定サーバー URL", Description: "Zulip 接続画面に初期表示するサーバー URL（例: https://your-org.zulipchat.com）。", Type: "string", Runtime: true},
 	}
 }
 
@@ -197,7 +199,7 @@ func normalizeSettingValue(def settingDef, raw string) (string, error) {
 		if strings.ContainsAny(v, "/ :") {
 			return "", newInvalidInput("domain must be a hostname without scheme or port")
 		}
-	case "instance_url", "s3_endpoint", "linoa_default_server", "linoa_redirect_uri":
+	case "instance_url", "s3_endpoint", "linoa_default_server", "linoa_redirect_uri", "fluxer_default_server", "zulip_default_server":
 		if v != "" {
 			u, err := url.Parse(v)
 			if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {

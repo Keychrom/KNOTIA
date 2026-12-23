@@ -22,6 +22,8 @@
 		createdAt: string;
 		seq?: number;
 		edited?: boolean;
+		authorName?: string;
+		topic?: string;
 	}
 
 	import { onDestroy, onMount, tick } from 'svelte';
@@ -583,6 +585,38 @@
 	let linoaInviteExpiresAt = $state('');
 	let linoaInviteBusy = $state(false);
 
+	// Fluxer / Zulip connections and Zulip workspace
+	let fluxerServerUrl = $state('');
+	let fluxerToken = $state('');
+	let fluxerTokenKind = $state<'bot' | 'user'>('bot');
+	let fluxerBusy = $state(false);
+	let zulipServerUrl = $state('');
+	let zulipEmail = $state('');
+	let zulipApiKey = $state('');
+	let zulipBusy = $state(false);
+	let zulipOrg = $state<LinoaCommunity | null>(null);
+	let zulipStreams = $state<LinoaChannel[]>([]);
+	let zulipStreamsLoading = $state(false);
+	let zulipOrgLoaded = $state(false);
+	let zulipSelectedStreamId = $state<string | null>(null);
+	let zulipTopics = $state<{ name: string; max_id?: number }[]>([]);
+	let zulipSelectedTopic = $state('');
+	let zulipComposeTopic = $state('general');
+	let zulipMessages = $state<LinoaChatMessage[]>([]);
+	let zulipMessagesLoading = $state(false);
+	let zulipMessageText = $state('');
+	let zulipSending = $state(false);
+	let zulipWorkspaceNotice = $state('');
+	let zulipWorkspaceError = $state('');
+	let zulipStreamSearch = $state('');
+	let zulipMessagesEl: HTMLDivElement | undefined = $state();
+	let zulipPollTimer: ReturnType<typeof setTimeout> | undefined;
+	let zulipStreamModalOpen = $state(false);
+	let zulipStreamEditingId = $state<string | null>(null);
+	let zulipStreamName = $state('');
+	let zulipStreamDescription = $state('');
+	let zulipStreamBusy = $state(false);
+
 	let dmFilteredConversations = $derived.by(() => {
 		const q = dmSearch.trim().toLowerCase();
 		if (!q) return dmConversations;
@@ -605,9 +639,43 @@
 	let linoaProviderInfo = $derived(
 		integrationsInfo?.providers?.find((p) => p.id === 'linoa') ?? null
 	);
-	let plannedProvider = $derived(
-		integrationsInfo?.providers?.find((p) => p.id === chatSource) ?? null
+	let fluxerConnection = $derived(
+		integrationsInfo?.connections?.find((c) => c.provider === 'fluxer') ?? null
 	);
+	let zulipConnection = $derived(
+		integrationsInfo?.connections?.find((c) => c.provider === 'zulip') ?? null
+	);
+	let fluxerProviderInfo = $derived(
+		integrationsInfo?.providers?.find((p) => p.id === 'fluxer') ?? null
+	);
+	let zulipProviderInfo = $derived(
+		integrationsInfo?.providers?.find((p) => p.id === 'zulip') ?? null
+	);
+	let activeExternalProvider = $derived<'linoa' | 'fluxer'>(
+		chatSource === 'fluxer' ? 'fluxer' : 'linoa'
+	);
+	let activeExternalConnection = $derived(
+		integrationsInfo?.connections?.find((c) => c.provider === activeExternalProvider) ?? null
+	);
+	let activeExternalConnected = $derived(!!activeExternalConnection);
+	let activeExternalLabel = $derived(activeExternalProvider === 'fluxer' ? 'Fluxer' : 'Linoa');
+	let activeExternalCommunityLabel = $derived(
+		activeExternalProvider === 'fluxer' ? 'サーバー' : 'コミュニティ'
+	);
+	let activeExternalCanSelfService = $derived(
+		activeExternalProvider === 'fluxer' ? activeExternalConnection?.token_kind === 'user' : true
+	);
+	let zulipConnected = $derived(!!zulipConnection);
+	let zulipSelectedStream = $derived(
+		zulipStreams.find((stream) => stream.channel_id === zulipSelectedStreamId) ?? null
+	);
+	let zulipFilteredStreams = $derived.by(() => {
+		const q = zulipStreamSearch.trim().toLowerCase();
+		if (!q) return zulipStreams;
+		return zulipStreams.filter((stream) =>
+			[stream.name, stream.topic ?? ''].join(' ').toLowerCase().includes(q)
+		);
+	});
 	let linoaSelectedCommunity = $derived(
 		linoaCommunityDetail?.community?.community_id === linoaSelectedCommunityId
 			? linoaCommunityDetail.community
@@ -646,7 +714,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.47');
+	let currentVersion = $state('0.8.48');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1245,6 +1313,7 @@
 		if (timelineScrollTimer) clearTimeout(timelineScrollTimer);
 		if (clockTimer) clearInterval(clockTimer);
 		stopLinoaPolling();
+		stopZulipPolling();
 		window.removeEventListener('message', handleIntegrationMessage);
 	});
 
@@ -3094,7 +3163,24 @@
 		dmSearch = '';
 		chatSource = 'local';
 		stopLinoaPolling();
+		stopZulipPolling();
 		integrationsInfo = null;
+		fluxerServerUrl = '';
+		fluxerToken = '';
+		fluxerTokenKind = 'bot';
+		zulipServerUrl = '';
+		zulipEmail = '';
+		zulipApiKey = '';
+		zulipOrg = null;
+		zulipStreams = [];
+		zulipOrgLoaded = false;
+		zulipSelectedStreamId = null;
+		zulipTopics = [];
+		zulipSelectedTopic = '';
+		zulipComposeTopic = 'general';
+		zulipMessages = [];
+		zulipMessageText = '';
+		zulipStreamModalOpen = false;
 		integrationNotice = '';
 		integrationError = '';
 		linoaUser = null;
@@ -3749,6 +3835,12 @@
 			const provider = res.providers.find((p) => p.id === 'linoa');
 			if (!linoaServerUrl) linoaServerUrl = provider?.default_server_url || '';
 			if (!linoaClientId) linoaClientId = provider?.default_client_id || '';
+			const fluxerProvider = res.providers.find((p) => p.id === 'fluxer');
+			if (!fluxerServerUrl) {
+				fluxerServerUrl = fluxerProvider?.default_server_url || 'https://fluxer.com';
+			}
+			const zulipProvider = res.providers.find((p) => p.id === 'zulip');
+			if (!zulipServerUrl) zulipServerUrl = zulipProvider?.default_server_url || '';
 		} catch (e) {
 			integrationError = describeError(e);
 		} finally {
@@ -3757,13 +3849,14 @@
 	}
 
 	async function loadLinoaWorkspace() {
-		if (!linoaConnected) {
+		if (!activeExternalConnected) {
 			linoaCommunities = [];
 			linoaUser = null;
 			return;
 		}
 		try {
-			linoaUser = await api.integrationMe('linoa');
+			linoaUser =
+				activeExternalProvider === 'linoa' ? await api.integrationMe('linoa') : null;
 		} catch {
 			linoaUser = null;
 		}
@@ -3771,11 +3864,11 @@
 	}
 
 	async function refreshLinoaCommunities() {
-		if (!linoaConnected) return;
+		if (!activeExternalConnected) return;
 		linoaCommunitiesLoading = true;
 		linoaWorkspaceError = '';
 		try {
-			const res = await api.integrationCommunities('linoa');
+			const res = await api.integrationCommunities(activeExternalProvider);
 			linoaCommunities = res.communities ?? [];
 			if (
 				linoaSelectedCommunityId &&
@@ -3793,17 +3886,64 @@
 		}
 	}
 
-	function selectChatSource(source: 'local' | 'linoa' | 'fluxer' | 'zulip') {
-		chatSource = source;
+	function resetExternalWorkspace() {
+		linoaCommunities = [];
+		linoaSelectedCommunityId = null;
+		linoaCommunityDetail = null;
+		linoaSelectedChannelId = null;
+		linoaChannelMessages = [];
+		linoaInvites = [];
+		linoaMembers = [];
+		linoaCommunitySearch = '';
 		linoaWorkspaceError = '';
 		linoaWorkspaceNotice = '';
-		if (source === 'linoa') {
+		linoaCommunityModalOpen = false;
+		linoaDiscoverOpen = false;
+		linoaChannelModalOpen = false;
+		stopLinoaPolling();
+	}
+
+	function resetZulipWorkspace() {
+		zulipOrg = null;
+		zulipStreams = [];
+		zulipOrgLoaded = false;
+		zulipSelectedStreamId = null;
+		zulipTopics = [];
+		zulipSelectedTopic = '';
+		zulipComposeTopic = 'general';
+		zulipMessages = [];
+		zulipMessageText = '';
+		zulipStreamSearch = '';
+		zulipWorkspaceError = '';
+		zulipWorkspaceNotice = '';
+		zulipStreamModalOpen = false;
+		stopZulipPolling();
+	}
+
+	function selectChatSource(source: 'local' | 'linoa' | 'fluxer' | 'zulip') {
+		const previous = chatSource;
+		chatSource = source;
+		if (previous !== source) {
+			resetExternalWorkspace();
+			resetZulipWorkspace();
+		}
+		if (source === 'linoa' || source === 'fluxer') {
+			linoaWorkspaceError = '';
+			linoaWorkspaceNotice = '';
 			void loadIntegrations().then(() => {
-				if (linoaConnected && linoaCommunities.length === 0) void refreshLinoaCommunities();
+				if (activeExternalConnected && linoaCommunities.length === 0) void refreshLinoaCommunities();
 				scheduleLinoaPoll();
+			});
+		} else if (source === 'zulip') {
+			zulipWorkspaceError = '';
+			zulipWorkspaceNotice = '';
+			void loadIntegrations().then(async () => {
+				if (zulipConnected && !zulipOrgLoaded) await loadZulipWorkspace();
+				scheduleZulipPoll();
 			});
 		} else {
 			stopLinoaPolling();
+			stopZulipPolling();
 			if (source === 'local') void loadDMConversations();
 		}
 	}
@@ -3817,9 +3957,19 @@
 
 	function scheduleLinoaPoll() {
 		stopLinoaPolling();
-		if (!linoaSelectedChannelId || chatSource !== 'linoa' || view !== 'messages') return;
+		if (
+			!linoaSelectedChannelId ||
+			(chatSource !== 'linoa' && chatSource !== 'fluxer') ||
+			view !== 'messages'
+		)
+			return;
 		linoaPollTimer = setTimeout(async () => {
-			if (view === 'messages' && chatSource === 'linoa' && linoaSelectedChannelId && !linoaMessagesLoading) {
+			if (
+				view === 'messages' &&
+				(chatSource === 'linoa' || chatSource === 'fluxer') &&
+				linoaSelectedChannelId &&
+				!linoaMessagesLoading
+			) {
 				await loadLinoaMessages(false);
 			}
 			scheduleLinoaPoll();
@@ -3841,13 +3991,14 @@
 	}
 
 	async function loadLinoaCommunity(communityId: string, showLoading = true) {
-		if (!linoaConnected || !communityId) return;
+		if (!activeExternalConnected || !communityId) return;
 		if (showLoading) linoaCommunityLoading = true;
+		const provider = activeExternalProvider;
 		try {
 			const [detail, invitesRes, membersRes] = await Promise.all([
-				api.integrationCommunity('linoa', communityId),
-				api.integrationInvites('linoa', communityId).catch(() => ({ invites: [] as LinoaInvite[] })),
-				api.integrationMembers('linoa', communityId, 100).catch(() => ({ members: [] as LinoaMember[] }))
+				api.integrationCommunity(provider, communityId),
+				api.integrationInvites(provider, communityId).catch(() => ({ invites: [] as LinoaInvite[] })),
+				api.integrationMembers(provider, communityId, 100).catch(() => ({ members: [] as LinoaMember[] }))
 			]);
 			linoaCommunityDetail = detail;
 			linoaInvites = invitesRes.invites ?? [];
@@ -3875,7 +4026,11 @@
 	}
 
 	function linoaMessageIsMine(actor: string): boolean {
-		const myHandle = linoaUser?.handle || linoaConnection?.external_handle || '';
+		const myHandle =
+			(activeExternalProvider === 'linoa' ? linoaUser?.handle : '') ||
+			activeExternalConnection?.external_handle ||
+			(activeExternalProvider === 'linoa' ? linoaConnection?.external_handle : '') ||
+			'';
 		return !!myHandle && actor.toLowerCase() === myHandle.toLowerCase();
 	}
 
@@ -3916,7 +4071,9 @@
 					actor: ev.actor || '',
 					content: typeof payload.content === 'string' ? payload.content : '',
 					createdAt: ev.created_at || '',
-					seq: ev.seq
+					seq: ev.seq,
+					authorName: typeof payload.author_name === 'string' ? payload.author_name : undefined,
+					topic: typeof payload.topic === 'string' ? payload.topic : undefined
 				};
 				if (!byId.has(item.id)) order.push(item.id);
 				byId.set(item.id, item);
@@ -3936,10 +4093,12 @@
 	}
 
 	async function loadLinoaMessages(scroll = false) {
-		if (!linoaConnected || !linoaSelectedChannelId) return;
+		if (!activeExternalConnected || !linoaSelectedChannelId) return;
 		linoaMessagesLoading = true;
 		try {
-			const res = await api.integrationMessages('linoa', linoaSelectedChannelId, { limit: 100 });
+			const res = await api.integrationMessages(activeExternalProvider, linoaSelectedChannelId, {
+				limit: 100
+			});
 			linoaChannelMessages = parseLinoaMessages(res.events ?? []);
 			linoaWorkspaceError = '';
 			if (scroll) {
@@ -3976,7 +4135,7 @@
 		linoaSending = true;
 		linoaWorkspaceError = '';
 		try {
-			await api.integrationSendMessage('linoa', linoaSelectedChannelId, content);
+			await api.integrationSendMessage(activeExternalProvider, linoaSelectedChannelId, content);
 			linoaMessageText = '';
 			await loadLinoaMessages(true);
 		} catch (e) {
@@ -3988,11 +4147,15 @@
 
 	async function deleteLinoaMessage(msg: LinoaChatMessage) {
 		if (busy) return;
-		if (!window.confirm('このメッセージを Linoa から削除しますか？')) return;
+		if (!window.confirm('このメッセージを ' + activeExternalLabel + ' から削除しますか？')) return;
 		busy = true;
 		linoaWorkspaceError = '';
 		try {
-			await api.integrationDeleteMessage('linoa', msg.id);
+			await api.integrationDeleteMessage(
+				activeExternalProvider,
+				msg.id,
+				activeExternalProvider === 'fluxer' ? (linoaSelectedChannelId ?? undefined) : undefined
+			);
 			if (linoaSelectedChannelId) await loadLinoaMessages(false);
 		} catch (e) {
 			linoaWorkspaceError = describeError(e);
@@ -4028,7 +4191,7 @@
 		linoaWorkspaceNotice = '';
 		try {
 			if (linoaCommunityEditingId) {
-				const res = await api.integrationUpdateCommunity('linoa', linoaCommunityEditingId, {
+				const res = await api.integrationUpdateCommunity(activeExternalProvider, linoaCommunityEditingId, {
 					name: linoaCommunityName.trim(),
 					description: linoaCommunityDescription.trim(),
 					visibility: linoaCommunityVisibility,
@@ -4039,7 +4202,7 @@
 				if (linoaSelectedCommunityId === linoaCommunityEditingId) {
 					await loadLinoaCommunity(linoaCommunityEditingId);
 				}
-				linoaWorkspaceNotice = 'コミュニティ「' + (res.community?.name || linoaCommunityName.trim()) + '」を更新しました';
+				linoaWorkspaceNotice = activeExternalCommunityLabel + '「' + (res.community?.name || linoaCommunityName.trim()) + '」を更新しました';
 			} else {
 				const body: Record<string, unknown> = {
 					name: linoaCommunityName.trim(),
@@ -4049,12 +4212,12 @@
 				};
 				const localpart = linoaCommunityLocalpart.trim();
 				if (localpart) body.localpart = localpart;
-				const res = await api.integrationCreateCommunity('linoa', body);
+				const res = await api.integrationCreateCommunity(activeExternalProvider, body);
 				linoaCommunityModalOpen = false;
 				await refreshLinoaCommunities();
 				if (res.community?.community_id) {
 					await selectLinoaCommunity(res.community.community_id);
-					linoaWorkspaceNotice = 'コミュニティ「' + res.community.name + '」を作成しました';
+					linoaWorkspaceNotice = activeExternalCommunityLabel + '「' + res.community.name + '」を作成しました';
 				}
 			}
 		} catch (e) {
@@ -4066,12 +4229,12 @@
 
 	async function deleteLinoaCommunity(community: LinoaCommunity) {
 		if (busy) return;
-		if (!window.confirm('Linoa コミュニティ「' + community.name + '」を削除しますか？この操作は取り消せません。')) return;
+		if (!window.confirm(activeExternalLabel + ' ' + activeExternalCommunityLabel + '「' + community.name + '」を削除しますか？この操作は取り消せません。')) return;
 		busy = true;
 		linoaWorkspaceError = '';
 		linoaWorkspaceNotice = '';
 		try {
-			await api.integrationDeleteCommunity('linoa', community.community_id);
+			await api.integrationDeleteCommunity(activeExternalProvider, community.community_id);
 			if (linoaSelectedCommunityId === community.community_id) {
 				linoaSelectedCommunityId = null;
 				linoaSelectedChannelId = null;
@@ -4081,7 +4244,7 @@
 				stopLinoaPolling();
 			}
 			await refreshLinoaCommunities();
-			linoaWorkspaceNotice = 'コミュニティ「' + community.name + '」を削除しました';
+			linoaWorkspaceNotice = activeExternalCommunityLabel + '「' + community.name + '」を削除しました';
 		} catch (e) {
 			linoaWorkspaceError = describeError(e);
 		} finally {
@@ -4091,12 +4254,12 @@
 
 	async function leaveLinoaCommunity(community: LinoaCommunity) {
 		if (busy) return;
-		if (!window.confirm('Linoa コミュニティ「' + community.name + '」から退出しますか？')) return;
+		if (!window.confirm(activeExternalLabel + ' ' + activeExternalCommunityLabel + '「' + community.name + '」から退出しますか？')) return;
 		busy = true;
 		linoaWorkspaceError = '';
 		linoaWorkspaceNotice = '';
 		try {
-			await api.integrationLeaveCommunity('linoa', community.community_id);
+			await api.integrationLeaveCommunity(activeExternalProvider, community.community_id);
 			linoaSelectedCommunityId = null;
 			linoaSelectedChannelId = null;
 			linoaCommunityDetail = null;
@@ -4104,7 +4267,7 @@
 			linoaMembers = [];
 			stopLinoaPolling();
 			await refreshLinoaCommunities();
-			linoaWorkspaceNotice = 'コミュニティ「' + community.name + '」から退出しました';
+			linoaWorkspaceNotice = activeExternalCommunityLabel + '「' + community.name + '」から退出しました';
 		} catch (e) {
 			linoaWorkspaceError = describeError(e);
 		} finally {
@@ -4122,11 +4285,11 @@
 	}
 
 	async function searchLinoaDiscover() {
-		if (!linoaConnected) return;
+		if (!activeExternalConnected) return;
 		linoaDiscoverLoading = true;
 		linoaDiscoverError = '';
 		try {
-			const res = await api.integrationDiscover('linoa', linoaDiscoverQuery.trim());
+			const res = await api.integrationDiscover(activeExternalProvider, linoaDiscoverQuery.trim());
 			linoaDiscoverResults = res.communities ?? [];
 		} catch (e) {
 			linoaDiscoverError = describeError(e);
@@ -4143,7 +4306,7 @@
 		linoaWorkspaceNotice = '';
 		try {
 			const code = linoaDiscoverInviteCode.trim();
-			const res = await api.integrationJoinCommunity('linoa', community.community_id, {
+			const res = await api.integrationJoinCommunity(activeExternalProvider, community.community_id, {
 				invite_code: code || null,
 				message: null
 			});
@@ -4194,10 +4357,10 @@
 				slowmode_seconds: slowmode
 			};
 			if (linoaChannelEditingId) {
-				await api.integrationUpdateChannel('linoa', linoaChannelEditingId, payload);
+				await api.integrationUpdateChannel(activeExternalProvider, linoaChannelEditingId, payload);
 				linoaWorkspaceNotice = 'チャンネル「' + payload.name + '」を更新しました';
 			} else {
-				await api.integrationCreateChannel('linoa', linoaSelectedCommunityId, payload);
+				await api.integrationCreateChannel(activeExternalProvider, linoaSelectedCommunityId, payload);
 				linoaWorkspaceNotice = 'チャンネル「' + payload.name + '」を作成しました';
 			}
 			linoaChannelModalOpen = false;
@@ -4216,7 +4379,7 @@
 		linoaWorkspaceError = '';
 		linoaWorkspaceNotice = '';
 		try {
-			await api.integrationDeleteChannel('linoa', channel.channel_id);
+			await api.integrationDeleteChannel(activeExternalProvider, channel.channel_id);
 			if (linoaSelectedChannelId === channel.channel_id) {
 				linoaSelectedChannelId = null;
 				stopLinoaPolling();
@@ -4238,7 +4401,7 @@
 		try {
 			const maxUses = Math.max(0, parseInt(linoaInviteMaxUses || '0', 10) || 0);
 			const expiresAt = linoaInviteExpiresAt.trim() || null;
-			await api.integrationCreateInvite('linoa', linoaSelectedCommunityId, {
+			await api.integrationCreateInvite(activeExternalProvider, linoaSelectedCommunityId, {
 				max_uses: maxUses,
 				expires_at: expiresAt
 			});
@@ -4260,7 +4423,7 @@
 		linoaWorkspaceError = '';
 		linoaWorkspaceNotice = '';
 		try {
-			await api.integrationRevokeInvite('linoa', linoaSelectedCommunityId, invite.invite_id);
+			await api.integrationRevokeInvite(activeExternalProvider, linoaSelectedCommunityId, invite.invite_id);
 			await loadLinoaCommunity(linoaSelectedCommunityId, false);
 			linoaWorkspaceNotice = '招待コードを失効させました';
 		} catch (e) {
@@ -4348,6 +4511,314 @@
 			integrationError = describeError(e);
 		} finally {
 			integrationBusy = false;
+		}
+	}
+
+	async function startFluxerConnect() {
+		if (fluxerBusy) return;
+		fluxerBusy = true;
+		integrationError = '';
+		integrationNotice = '';
+		try {
+			const serverUrl = fluxerServerUrl.trim() || fluxerProviderInfo?.default_server_url || '';
+			await api.integrationConnectCredentials('fluxer', {
+				server_url: serverUrl,
+				token: fluxerToken.trim(),
+				token_kind: fluxerTokenKind
+			});
+			fluxerToken = '';
+			integrationNotice = 'Fluxer に接続しました';
+			integrationsInfo = null;
+			await loadIntegrations();
+			if (chatSource === 'fluxer') {
+				resetExternalWorkspace();
+				await refreshLinoaCommunities();
+			}
+		} catch (e) {
+			integrationError = describeError(e);
+		} finally {
+			fluxerBusy = false;
+		}
+	}
+
+	async function disconnectFluxer() {
+		if (fluxerBusy) return;
+		if (!window.confirm('Fluxer との接続を解除しますか？')) return;
+		fluxerBusy = true;
+		integrationError = '';
+		integrationNotice = '';
+		try {
+			await api.integrationDisconnect('fluxer');
+			integrationNotice = 'Fluxer との接続を解除しました';
+			if (chatSource === 'fluxer') resetExternalWorkspace();
+			integrationsInfo = null;
+			await loadIntegrations();
+		} catch (e) {
+			integrationError = describeError(e);
+		} finally {
+			fluxerBusy = false;
+		}
+	}
+
+	async function startZulipConnect() {
+		if (zulipBusy) return;
+		zulipBusy = true;
+		integrationError = '';
+		integrationNotice = '';
+		try {
+			const serverUrl = zulipServerUrl.trim() || zulipProviderInfo?.default_server_url || '';
+			await api.integrationConnectCredentials('zulip', {
+				server_url: serverUrl,
+				email: zulipEmail.trim(),
+				api_key: zulipApiKey.trim()
+			});
+			zulipApiKey = '';
+			integrationNotice = 'Zulip に接続しました';
+			integrationsInfo = null;
+			await loadIntegrations();
+			if (chatSource === 'zulip') {
+				resetZulipWorkspace();
+				await loadZulipWorkspace();
+			}
+		} catch (e) {
+			integrationError = describeError(e);
+		} finally {
+			zulipBusy = false;
+		}
+	}
+
+	async function disconnectZulip() {
+		if (zulipBusy) return;
+		if (!window.confirm('Zulip との接続を解除しますか？')) return;
+		zulipBusy = true;
+		integrationError = '';
+		integrationNotice = '';
+		try {
+			await api.integrationDisconnect('zulip');
+			integrationNotice = 'Zulip との接続を解除しました';
+			if (chatSource === 'zulip') resetZulipWorkspace();
+			integrationsInfo = null;
+			await loadIntegrations();
+		} catch (e) {
+			integrationError = describeError(e);
+		} finally {
+			zulipBusy = false;
+		}
+	}
+
+	function stopZulipPolling() {
+		if (zulipPollTimer) {
+			clearTimeout(zulipPollTimer);
+			zulipPollTimer = undefined;
+		}
+	}
+
+	function scheduleZulipPoll() {
+		stopZulipPolling();
+		if (!zulipSelectedStreamId || chatSource !== 'zulip' || view !== 'messages') return;
+		zulipPollTimer = setTimeout(async () => {
+			if (
+				view === 'messages' &&
+				chatSource === 'zulip' &&
+				zulipSelectedStreamId &&
+				!zulipMessagesLoading
+			) {
+				await loadZulipMessages(false);
+			}
+			scheduleZulipPoll();
+		}, 8000);
+	}
+
+	async function loadZulipWorkspace() {
+		if (!zulipConnected) {
+			zulipOrg = null;
+			zulipStreams = [];
+			zulipOrgLoaded = false;
+			zulipSelectedStreamId = null;
+			zulipTopics = [];
+			zulipMessages = [];
+			return;
+		}
+		zulipStreamsLoading = true;
+		zulipWorkspaceError = '';
+		try {
+			const res = await api.integrationCommunities('zulip');
+			const org = res.communities?.[0] ?? null;
+			zulipOrg = org;
+			zulipStreams = org?.channels ?? [];
+			zulipOrgLoaded = true;
+			if (
+				zulipSelectedStreamId &&
+				!zulipStreams.some((stream) => stream.channel_id === zulipSelectedStreamId)
+			) {
+				zulipSelectedStreamId = null;
+				zulipTopics = [];
+				zulipMessages = [];
+				stopZulipPolling();
+			}
+		} catch (e) {
+			zulipWorkspaceError = describeError(e);
+		} finally {
+			zulipStreamsLoading = false;
+		}
+	}
+
+	async function selectZulipStream(stream: LinoaChannel) {
+		zulipSelectedStreamId = stream.channel_id;
+		zulipSelectedTopic = '';
+		zulipComposeTopic = 'general';
+		zulipTopics = [];
+		zulipMessages = [];
+		zulipWorkspaceError = '';
+		zulipWorkspaceNotice = '';
+		await Promise.all([loadZulipTopics(stream.channel_id), loadZulipMessages(true)]);
+	}
+
+	async function loadZulipTopics(streamId: string) {
+		try {
+			const res = await api.integrationTopics('zulip', streamId);
+			zulipTopics = res.topics ?? [];
+		} catch {
+			zulipTopics = [];
+		}
+	}
+
+	async function loadZulipMessages(scroll = false) {
+		if (!zulipConnected || !zulipSelectedStreamId) return;
+		zulipMessagesLoading = true;
+		try {
+			const res = await api.integrationMessages('zulip', zulipSelectedStreamId, {
+				limit: 100,
+				topic: zulipSelectedTopic || undefined
+			});
+			zulipMessages = parseLinoaMessages(res.events ?? []);
+			zulipWorkspaceError = '';
+			if (scroll) {
+				await tick();
+				if (zulipMessagesEl) zulipMessagesEl.scrollTop = zulipMessagesEl.scrollHeight;
+			}
+		} catch (e) {
+			zulipWorkspaceError = describeError(e);
+		} finally {
+			zulipMessagesLoading = false;
+			scheduleZulipPoll();
+		}
+	}
+
+	function zulipFilterTopic(topic: string) {
+		zulipSelectedTopic = topic;
+		if (topic) zulipComposeTopic = topic;
+		void loadZulipMessages(true);
+	}
+
+	function zulipMessageIsMine(actor: string): boolean {
+		const myHandle = zulipConnection?.external_handle || '';
+		return !!myHandle && actor.toLowerCase() === myHandle.toLowerCase();
+	}
+
+	async function sendZulipMessage() {
+		if (!zulipSelectedStreamId || zulipSending) return;
+		const content = zulipMessageText.trim();
+		if (!content) return;
+		const topic = zulipComposeTopic.trim() || 'general';
+		zulipSending = true;
+		zulipWorkspaceError = '';
+		try {
+			await api.integrationSendMessage('zulip', zulipSelectedStreamId, content, topic);
+			zulipMessageText = '';
+			if (zulipSelectedTopic && zulipSelectedTopic !== topic) zulipSelectedTopic = topic;
+			await loadZulipMessages(true);
+			if (!zulipTopics.some((item) => item.name === topic)) {
+				void loadZulipTopics(zulipSelectedStreamId);
+			}
+		} catch (e) {
+			zulipWorkspaceError = describeError(e);
+		} finally {
+			zulipSending = false;
+		}
+	}
+
+	async function deleteZulipMessage(msg: LinoaChatMessage) {
+		if (busy) return;
+		if (!window.confirm('このメッセージを Zulip から削除しますか？')) return;
+		busy = true;
+		zulipWorkspaceError = '';
+		try {
+			await api.integrationDeleteMessage('zulip', msg.id);
+			if (zulipSelectedStreamId) await loadZulipMessages(false);
+		} catch (e) {
+			zulipWorkspaceError = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	function openZulipCreateStream() {
+		zulipStreamEditingId = null;
+		zulipStreamName = '';
+		zulipStreamDescription = '';
+		zulipStreamModalOpen = true;
+	}
+
+	function openZulipEditStream(stream: LinoaChannel) {
+		zulipStreamEditingId = stream.channel_id;
+		zulipStreamName = stream.name || '';
+		zulipStreamDescription = stream.topic || '';
+		zulipStreamModalOpen = true;
+	}
+
+	async function saveZulipStream() {
+		if (zulipStreamBusy || !zulipStreamName.trim()) return;
+		zulipStreamBusy = true;
+		zulipWorkspaceError = '';
+		zulipWorkspaceNotice = '';
+		try {
+			const payload = {
+				name: zulipStreamName.trim(),
+				topic: zulipStreamDescription.trim()
+			};
+			if (zulipStreamEditingId) {
+				const editingId = zulipStreamEditingId;
+				await api.integrationUpdateChannel('zulip', editingId, payload);
+				zulipStreamModalOpen = false;
+				await loadZulipWorkspace();
+				zulipWorkspaceNotice = 'チャンネル「' + payload.name + '」を更新しました';
+				if (zulipSelectedStreamId === editingId) await loadZulipMessages(false);
+			} else {
+				const res = await api.integrationCreateChannel('zulip', 'org', payload);
+				zulipStreamModalOpen = false;
+				await loadZulipWorkspace();
+				zulipWorkspaceNotice = 'チャンネル「' + payload.name + '」を作成しました';
+				if (res.channel?.channel_id) await selectZulipStream(res.channel);
+			}
+		} catch (e) {
+			zulipWorkspaceError = describeError(e);
+		} finally {
+			zulipStreamBusy = false;
+		}
+	}
+
+	async function deleteZulipStream(stream: LinoaChannel) {
+		if (zulipStreamBusy) return;
+		if (!window.confirm('Zulip チャンネル「#' + stream.name + '」をアーカイブしますか？')) return;
+		zulipStreamBusy = true;
+		zulipWorkspaceError = '';
+		zulipWorkspaceNotice = '';
+		try {
+			await api.integrationDeleteChannel('zulip', stream.channel_id);
+			if (zulipSelectedStreamId === stream.channel_id) {
+				zulipSelectedStreamId = null;
+				zulipTopics = [];
+				zulipMessages = [];
+				stopZulipPolling();
+			}
+			zulipStreamModalOpen = false;
+			await loadZulipWorkspace();
+			zulipWorkspaceNotice = 'チャンネル「#' + stream.name + '」をアーカイブしました';
+		} catch (e) {
+			zulipWorkspaceError = describeError(e);
+		} finally {
+			zulipStreamBusy = false;
 		}
 	}
 
@@ -5079,8 +5550,15 @@
 				if (chatSource === 'local' && activeDMId) await loadActiveDMMessages(true);
 				else if (chatSource === 'local') await loadDMConversations();
 				await loadIntegrations();
-				if (chatSource === 'linoa' && linoaConnected && linoaCommunities.length === 0) {
+				if (
+					(chatSource === 'linoa' || chatSource === 'fluxer') &&
+					activeExternalConnected &&
+					linoaCommunities.length === 0
+				) {
 					await refreshLinoaCommunities();
+				}
+				if (chatSource === 'zulip' && zulipConnected && !zulipOrgLoaded) {
+					await loadZulipWorkspace();
 				}
 			} else if (target === 'feeds') {
 				await loadFeeds();
@@ -8810,44 +9288,50 @@
 					onclick={(e) => {
 						if (e.target === e.currentTarget) linoaCommunityModalOpen = false;
 					}}>
-					<div class="modal-card" role="dialog" aria-modal="true" aria-label="Linoa コミュニティ">
-						<h2>{linoaCommunityEditingId ? 'Linoa コミュニティを編集' : 'Linoa コミュニティを作成'}</h2>
+					<div class="modal-card" role="dialog" aria-modal="true" aria-label="{activeExternalLabel} {activeExternalCommunityLabel}">
+						<h2>{linoaCommunityEditingId ? activeExternalLabel + ' ' + activeExternalCommunityLabel + 'を編集' : activeExternalLabel + ' ' + activeExternalCommunityLabel + 'を作成'}</h2>
 						<p class="muted small">
 							{linoaCommunityEditingId
-								? '名前・説明・公開範囲・参加方式を変更します。変更は Linoa に即時反映されます。'
-								: 'Linoa サーバー上に新しいコミュニティを作成します（既定の general チャンネルが自動作成されます）。'}
+								? (activeExternalProvider === 'fluxer'
+									? 'サーバー名を変更します。変更は Fluxer に即時反映されます。'
+									: '名前・説明・公開範囲・参加方式を変更します。変更は Linoa に即時反映されます。')
+								: (activeExternalProvider === 'fluxer'
+									? 'Fluxer 上に新しいサーバー（ギルド）を作成します（ユーザーセッショントークンが必要です）。'
+									: 'Linoa サーバー上に新しいコミュニティを作成します（既定の general チャンネルが自動作成されます）。')}
 						</p>
 						<label class="field">
-							コミュニティ名
+							{activeExternalCommunityLabel}名
 							<input bind:value={linoaCommunityName} maxlength="100" placeholder="例: KNOTIA 開発者" />
 						</label>
-						{#if !linoaCommunityEditingId}
+						{#if !linoaCommunityEditingId && activeExternalProvider === 'linoa'}
 							<label class="field">
 								ローカルパート（任意）
 								<input bind:value={linoaCommunityLocalpart} maxlength="32" placeholder="例: knotia-dev（空欄で自動生成）" />
 							</label>
 						{/if}
-						<label class="field">
-							説明
-							<textarea bind:value={linoaCommunityDescription} rows="3" maxlength="1000" placeholder="コミュニティの説明"></textarea>
-						</label>
-						<div class="linoa-form-grid">
+						{#if activeExternalProvider === 'linoa'}
 							<label class="field">
-								公開範囲
-								<select bind:value={linoaCommunityVisibility}>
-									<option value="public">公開（ディレクトリに表示）</option>
-									<option value="unlisted">非公開（一覧外）</option>
-								</select>
+								説明
+								<textarea bind:value={linoaCommunityDescription} rows="3" maxlength="1000" placeholder="コミュニティの説明"></textarea>
 							</label>
-							<label class="field">
-								参加方式
-								<select bind:value={linoaCommunityJoinPolicy}>
-									<option value="invite">招待制</option>
-									<option value="open">誰でも参加</option>
-									<option value="approval">承認制</option>
-								</select>
-							</label>
-						</div>
+							<div class="linoa-form-grid">
+								<label class="field">
+									公開範囲
+									<select bind:value={linoaCommunityVisibility}>
+										<option value="public">公開（ディレクトリに表示）</option>
+										<option value="unlisted">非公開（一覧外）</option>
+									</select>
+								</label>
+								<label class="field">
+									参加方式
+									<select bind:value={linoaCommunityJoinPolicy}>
+										<option value="invite">招待制</option>
+										<option value="open">誰でも参加</option>
+										<option value="approval">承認制</option>
+									</select>
+								</label>
+							</div>
+						{/if}
 						<div class="composer-row">
 							<div class="spacer"></div>
 							<button class="ghost sm" onclick={() => (linoaCommunityModalOpen = false)} disabled={linoaCommunityBusy}>
@@ -8868,9 +9352,9 @@
 					onclick={(e) => {
 						if (e.target === e.currentTarget) linoaDiscoverOpen = false;
 					}}>
-					<div class="modal-card linoa-discover-modal" role="dialog" aria-modal="true" aria-label="Linoa コミュニティを探す">
+					<div class="modal-card linoa-discover-modal" role="dialog" aria-modal="true" aria-label="{activeExternalLabel} {activeExternalCommunityLabel}を探す">
 						<div class="section-bar">
-							<h2>Linoa コミュニティを探す</h2>
+							<h2>{activeExternalLabel} {activeExternalCommunityLabel}を探す</h2>
 							<span class="spacer"></span>
 							<button class="icon-btn" onclick={() => (linoaDiscoverOpen = false)} aria-label="閉じる" title="閉じる">
 								<Icon name="close" size={18} />
@@ -8880,7 +9364,7 @@
 							<Icon name="search" size={15} />
 							<input
 								bind:value={linoaDiscoverQuery}
-								placeholder="コミュニティ名・ハンドルで検索"
+								placeholder="{activeExternalCommunityLabel}名・IDで検索"
 								onkeydown={(e) => {
 									if (e.key === 'Enter') {
 										e.preventDefault();
@@ -8893,12 +9377,12 @@
 						</div>
 						{#if linoaDiscoverError}<div class="banner error">{linoaDiscoverError}</div>{/if}
 						<label class="field">
-							招待コード（招待制コミュニティに参加する場合）
+							招待コード / 招待リンク（必要な場合。Fluxer は招待コード、Linoa は招待コードまたは URL）
 							<input bind:value={linoaDiscoverInviteCode} placeholder="招待コード / 招待 URL のコード" autocomplete="off" />
 						</label>
 						<div class="linoa-discover-list">
 							{#if !linoaDiscoverLoading && linoaDiscoverResults.length === 0}
-								<p class="muted small">該当する公開コミュニティはありません。</p>
+								<p class="muted small">該当する公開{activeExternalCommunityLabel}はありません。</p>
 							{/if}
 							{#each linoaDiscoverResults as community (community.community_id)}
 								<div class="linoa-discover-row">
@@ -8927,8 +9411,8 @@
 					onclick={(e) => {
 						if (e.target === e.currentTarget) linoaChannelModalOpen = false;
 					}}>
-					<div class="modal-card" role="dialog" aria-modal="true" aria-label="Linoa チャンネル">
-						<h2>{linoaChannelEditingId ? 'Linoa チャンネルを編集' : 'Linoa チャンネルを作成'}</h2>
+					<div class="modal-card" role="dialog" aria-modal="true" aria-label="{activeExternalLabel} チャンネル">
+						<h2>{linoaChannelEditingId ? activeExternalLabel + ' チャンネルを編集' : activeExternalLabel + ' チャンネルを作成'}</h2>
 						<label class="field">
 							チャンネル名
 							<input bind:value={linoaChannelName} maxlength="64" placeholder="例: announcements" />
@@ -8938,13 +9422,15 @@
 							<textarea bind:value={linoaChannelTopic} rows="2" maxlength="300" placeholder="チャンネルの説明"></textarea>
 						</label>
 						<div class="linoa-form-grid">
-							<label class="field">
-								公開範囲
-								<select bind:value={linoaChannelVisibility}>
-									<option value="public">公開（全メンバー）</option>
-									<option value="restricted">制限付き（ロール限定）</option>
-								</select>
-							</label>
+							{#if activeExternalProvider === 'linoa'}
+								<label class="field">
+									公開範囲
+									<select bind:value={linoaChannelVisibility}>
+										<option value="public">公開（全メンバー）</option>
+										<option value="restricted">制限付き（ロール限定）</option>
+									</select>
+								</label>
+							{/if}
 							<label class="field">
 								スローモード（秒・0 = オフ）
 								<input type="number" min="0" max="21600" bind:value={linoaChannelSlowmode} />
@@ -8957,6 +9443,42 @@
 							</button>
 							<button class="primary sm" onclick={() => void saveLinoaChannel()} disabled={linoaChannelBusy || !linoaChannelName.trim()}>
 								{linoaChannelBusy ? '保存中…' : linoaChannelEditingId ? '更新' : '作成'}
+							</button>
+						</div>
+					</div>
+				</div>
+			{/if}
+
+			{#if zulipStreamModalOpen}
+				<div
+					class="modal-backdrop"
+					role="presentation"
+					onclick={(e) => {
+						if (e.target === e.currentTarget) zulipStreamModalOpen = false;
+					}}>
+					<div class="modal-card" role="dialog" aria-modal="true" aria-label="Zulip チャンネル">
+						<h2>{zulipStreamEditingId ? 'Zulip チャンネルを編集' : 'Zulip チャンネルを作成'}</h2>
+						<p class="muted small">
+							{zulipStreamEditingId
+								? 'チャンネル名と説明を変更します。変更は Zulip に反映されます。'
+								: 'Zulip に新しいチャンネル（ストリーム）を作成します。'}
+						</p>
+						<label class="field">
+							チャンネル名
+							<input bind:value={zulipStreamName} maxlength="60" placeholder="例: general" />
+						</label>
+						<label class="field">
+							説明（任意）
+							<textarea bind:value={zulipStreamDescription} rows="2" maxlength="300" placeholder="チャンネルの説明"></textarea>
+						</label>
+						<div class="composer-row">
+							{#if zulipStreamEditingId && zulipSelectedStream && zulipSelectedStream.channel_id === zulipStreamEditingId}
+								<button class="ghost sm danger" onclick={() => void deleteZulipStream(zulipSelectedStream!)} disabled={zulipStreamBusy}>アーカイブ</button>
+							{/if}
+							<div class="spacer"></div>
+							<button class="ghost sm" onclick={() => (zulipStreamModalOpen = false)} disabled={zulipStreamBusy}>キャンセル</button>
+							<button class="primary sm" onclick={() => void saveZulipStream()} disabled={zulipStreamBusy || !zulipStreamName.trim()}>
+								{zulipStreamBusy ? '保存中…' : zulipStreamEditingId ? '更新' : '作成'}
 							</button>
 						</div>
 					</div>
@@ -9345,7 +9867,7 @@
 					{/if}
 				</section>
 {:else if view === 'messages'}
-				<div class="dm-workspace {chatSource === 'local' && activeDMId ? 'local-active' : ''} {chatSource === 'linoa' && linoaSelectedCommunityId ? 'linoa-active' : ''}" aria-label="メッセージ">
+				<div class="dm-workspace {chatSource === 'local' && activeDMId ? 'local-active' : ''} {(chatSource === 'linoa' || chatSource === 'fluxer') && linoaSelectedCommunityId ? 'linoa-active' : ''} {chatSource === 'zulip' && zulipSelectedStreamId ? 'zulip-active' : ''}" aria-label="メッセージ">
 					<aside class="dm-rail" aria-label="チャットサービス">
 						<div class="dm-rail-brand" title="KNOTIA メッセージ">
 							<img src="/logo.png" alt="" />
@@ -9367,18 +9889,20 @@
 							{#if linoaConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
 						</button>
 						<button
-							class="dm-rail-btn planned {chatSource === 'fluxer' ? 'active' : ''}"
+							class="dm-rail-btn {chatSource === 'fluxer' ? 'active' : ''}"
 							onclick={() => selectChatSource('fluxer')}
-							title="Fluxer（準備中）"
-							aria-label="Fluxer（準備中）">
+							title="Fluxer"
+							aria-label="Fluxer">
 							<span class="dm-rail-glyph fluxer">F</span>
+							{#if fluxerConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
 						</button>
 						<button
-							class="dm-rail-btn planned {chatSource === 'zulip' ? 'active' : ''}"
+							class="dm-rail-btn {chatSource === 'zulip' ? 'active' : ''}"
 							onclick={() => selectChatSource('zulip')}
-							title="Zulip（準備中）"
-							aria-label="Zulip（準備中）">
+							title="Zulip"
+							aria-label="Zulip">
 							<span class="dm-rail-glyph zulip">Z</span>
+							{#if zulipConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
 						</button>
 						<div class="dm-rail-spacer"></div>
 						<button
@@ -9565,25 +10089,31 @@
 								</div>
 							{/if}
 						</section>
-					{:else if chatSource === 'linoa'}
+					{:else if chatSource === 'linoa' || chatSource === 'fluxer'}
 						<aside class="dm-side-panel {linoaSelectedCommunityId ? 'mobile-hide' : ''}">
 							<div class="dm-panel-head">
-								<h2>Linoa</h2>
-								<div class="dm-panel-head-actions">
-									<button class="icon-btn" onclick={openLinoaDiscover} title="コミュニティを探す" aria-label="コミュニティを探す" disabled={!linoaConnected}>
-										<Icon name="search" size={17} />
-									</button>
-									<button class="icon-btn" onclick={openLinoaCreateCommunity} title="コミュニティを作成" aria-label="コミュニティを作成" disabled={!linoaConnected}>
-										<Icon name="plus" size={18} />
-									</button>
-								</div>
+								<h2>{activeExternalLabel}</h2>
+								{#if activeExternalCanSelfService}
+									<div class="dm-panel-head-actions">
+										<button class="icon-btn" onclick={openLinoaDiscover} title="{activeExternalCommunityLabel}を探す" aria-label="{activeExternalCommunityLabel}を探す" disabled={!activeExternalConnected}>
+											<Icon name="search" size={17} />
+										</button>
+										<button class="icon-btn" onclick={openLinoaCreateCommunity} title="{activeExternalCommunityLabel}を作成" aria-label="{activeExternalCommunityLabel}を作成" disabled={!activeExternalConnected}>
+											<Icon name="plus" size={18} />
+										</button>
+									</div>
+								{/if}
 							</div>
-							{#if !linoaConnected}
+							{#if !activeExternalConnected}
 								<div class="dm-linoa-connect">
-									<div class="dm-empty-icon"><span class="dm-rail-glyph linoa large">L</span></div>
-									<h3>Linoa に接続</h3>
-									<p class="muted small">Linoa アカウントでログインすると、KNOTIA から Linoa のコミュニティ・チャンネル・招待・メッセージを管理できます。</p>
-									{#if linoaConnection?.needs_reconnect}
+									<div class="dm-empty-icon"><span class="dm-rail-glyph {chatSource} large">{activeExternalProvider === 'fluxer' ? 'F' : 'L'}</span></div>
+									<h3>{activeExternalLabel} に接続</h3>
+									<p class="muted small">
+										{activeExternalProvider === 'fluxer'
+											? 'Fluxer の Bot トークンまたはユーザーセッショントークンで接続すると、KNOTIA からサーバー・チャンネル・招待・メッセージを管理できます。'
+											: 'Linoa アカウントでログインすると、KNOTIA から Linoa のコミュニティ・チャンネル・招待・メッセージを管理できます。'}
+									</p>
+									{#if activeExternalConnection?.needs_reconnect}
 										<p class="banner error small">認証の有効期限が切れました。再接続してください。</p>
 									{/if}
 									<button class="primary sm" onclick={() => void openSettings('links', 'chats')}>接続設定を開く</button>
@@ -9591,17 +10121,17 @@
 							{:else}
 								<div class="dm-panel-search">
 									<Icon name="search" size={15} />
-									<input bind:value={linoaCommunitySearch} placeholder="コミュニティ・チャンネルを検索" aria-label="Linoa を検索" />
+									<input bind:value={linoaCommunitySearch} placeholder="{activeExternalCommunityLabel}・チャンネルを検索" aria-label="{activeExternalLabel} を検索" />
 									{#if linoaCommunitySearch}<button class="link-btn" onclick={() => (linoaCommunitySearch = '')} aria-label="検索をクリア">×</button>{/if}
 								</div>
-								{#if linoaConnection?.needs_reconnect}
+								{#if activeExternalConnection?.needs_reconnect}
 									<button class="banner error small dm-reconnect-banner" onclick={() => void openSettings('links', 'chats')}>再接続が必要です — 設定を開く</button>
 								{/if}
 								<div class="dm-panel-list">
 									{#if linoaCommunitiesLoading && linoaCommunities.length === 0}
 										<p class="dm-panel-empty">読み込み中…</p>
 									{:else if linoaFilteredCommunities.length === 0}
-										<p class="dm-panel-empty">{linoaCommunitySearch ? '一致する項目はありません。' : 'Linoa のコミュニティはまだありません。'}</p>
+										<p class="dm-panel-empty">{linoaCommunitySearch ? '一致する項目はありません。' : activeExternalLabel + ' の' + activeExternalCommunityLabel + 'はまだありません。'}</p>
 									{/if}
 									{#each linoaFilteredCommunities as community (community.community_id)}
 										<div class="linoa-community-item">
@@ -9619,7 +10149,7 @@
 											{#if linoaSelectedCommunityId === community.community_id && linoaCommunityDetail?.community.community_id === community.community_id}
 												<div class="linoa-channel-list">
 													<button class="linoa-channel-row {linoaSelectedChannelId === null ? 'active' : ''}" onclick={() => openLinoaCommunityOverview()}>
-														<Icon name="settings" size={14} /><span>コミュニティ管理</span>
+														<Icon name="settings" size={14} /><span>{activeExternalCommunityLabel}管理</span>
 													</button>
 													{#each sortedLinoaChannels as channel (channel.channel_id)}
 														<button class="linoa-channel-row {linoaSelectedChannelId === channel.channel_id ? 'active' : ''}" onclick={() => void openLinoaChannel(channel)}>
@@ -9633,15 +10163,15 @@
 											{/if}
 										</div>
 									{/each}
-									{#if linoaCommunities.length === 0 && !linoaCommunitiesLoading}
+									{#if linoaCommunities.length === 0 && !linoaCommunitiesLoading && activeExternalCanSelfService}
 										<div class="linoa-sidebar-actions">
-											<button class="ghost sm" onclick={openLinoaDiscover}><Icon name="search" size={14} /> コミュニティを探す</button>
+											<button class="ghost sm" onclick={openLinoaDiscover}><Icon name="search" size={14} /> {activeExternalCommunityLabel}を探す</button>
 											<button class="ghost sm" onclick={openLinoaCreateCommunity}><Icon name="plus" size={14} /> 作成する</button>
 										</div>
 									{/if}
 								</div>
 								<div class="dm-panel-footer">
-									<span class="muted small linoa-account">{linoaConnection?.external_display_name || linoaConnection?.external_handle || 'Linoa'}</span>
+									<span class="muted small linoa-account">{activeExternalConnection?.external_display_name || activeExternalConnection?.external_handle || activeExternalLabel}</span>
 									<button class="link-btn small" onclick={() => void refreshLinoaCommunities()} disabled={linoaCommunitiesLoading}>
 										<Icon name="refresh" size={13} /> 更新
 									</button>
@@ -9649,16 +10179,20 @@
 							{/if}
 						</aside>
 						<section class="dm-main-panel">
-							{#if !linoaConnected}
+							{#if !activeExternalConnected}
 								<div class="dm-empty-main">
-									<div class="dm-empty-icon"><span class="dm-rail-glyph linoa large">L</span></div>
-									<h2>Linoa と連携</h2>
-									<p>Linoa にログインして、KNOTIA からコミュニティ・チャンネル・招待・メッセージをまとめて管理。</p>
-									<button class="primary sm" onclick={() => void openSettings('links', 'chats')}>Linoa に接続する</button>
+									<div class="dm-empty-icon"><span class="dm-rail-glyph {chatSource} large">{activeExternalProvider === 'fluxer' ? 'F' : 'L'}</span></div>
+									<h2>{activeExternalLabel} と連携</h2>
+									<p>
+										{activeExternalProvider === 'fluxer'
+											? 'Fluxer の Bot / ユーザーセッショントークンで接続し、サーバーとチャンネルの会話を KNOTIA から管理。'
+											: 'Linoa にログインして、KNOTIA からコミュニティ・チャンネル・招待・メッセージをまとめて管理。'}
+									</p>
+									<button class="primary sm" onclick={() => void openSettings('links', 'chats')}>{activeExternalLabel} に接続する</button>
 								</div>
 							{:else if linoaSelectedChannelId && linoaSelectedChannel}
 								<header class="dm-thread-head">
-									<button class="icon-btn dm-mobile-back" onclick={() => (linoaSelectedChannelId = null)} title="コミュニティ管理へ" aria-label="コミュニティ管理へ">
+									<button class="icon-btn dm-mobile-back" onclick={() => (linoaSelectedChannelId = null)} title="{activeExternalCommunityLabel}管理へ" aria-label="{activeExternalCommunityLabel}管理へ">
 										<Icon name="arrowLeft" size={18} />
 									</button>
 									<div class="dm-thread-title">
@@ -9685,10 +10219,10 @@
 									{#each linoaChannelMessages as msg (msg.id)}
 										<div class="dm-message {linoaMessageIsMine(msg.actor) ? 'mine' : ''}">
 											{#if !linoaMessageIsMine(msg.actor)}
-												{@render avatar({ display_name: linoaDisplayName(msg.actor), avatar_url: undefined }, 'xs')}
+												{@render avatar({ display_name: msg.authorName || linoaDisplayName(msg.actor), avatar_url: undefined }, 'xs')}
 											{/if}
 											<div class="dm-bubble-wrap">
-												<div class="dm-sender">{linoaDisplayName(msg.actor)} <span class="muted tiny">{msg.actor}</span></div>
+												<div class="dm-sender">{msg.authorName || linoaDisplayName(msg.actor)} <span class="muted tiny">{msg.actor}</span></div>
 												<div class="dm-bubble"><div class="dm-content">{msg.content}</div></div>
 												<div class="dm-meta">
 													<span>{msg.createdAt ? new Date(msg.createdAt).toLocaleString('ja-JP') : ''}</span>
@@ -9718,7 +10252,7 @@
 											{linoaSending ? '送信中…' : '送信'}
 										</button>
 									</div>
-									<p class="muted tiny">Linoa のチャンネルへ送信します（KNOTIA には保存されません）。</p>
+									<p class="muted tiny">{activeExternalLabel} のチャンネルへ送信します（KNOTIA には保存されません）。</p>
 								</div>
 							{:else if linoaSelectedCommunity}
 								<div class="linoa-manage-scroll">
@@ -9751,7 +10285,7 @@
 												</div>
 											</div>
 											<div class="linoa-meta-grid">
-												<div><span class="muted tiny">コミュニティ ID</span><strong>{linoaSelectedCommunity.community_id}</strong></div>
+												<div><span class="muted tiny">{activeExternalCommunityLabel} ID</span><strong>{linoaSelectedCommunity.community_id}</strong></div>
 												<div><span class="muted tiny">オーナー</span><strong>{linoaSelectedCommunity.owner || '-'}</strong></div>
 												<div><span class="muted tiny">公開範囲</span><strong>{linoaVisibilityLabel(linoaSelectedCommunity.visibility)}</strong></div>
 												<div><span class="muted tiny">参加方式</span><strong>{linoaJoinPolicyLabel(linoaSelectedCommunity.join_policy)}</strong></div>
@@ -9759,8 +10293,12 @@
 												<div><span class="muted tiny">権限</span><strong>{linoaSelectedCommunity.permissions?.length ? linoaSelectedCommunity.permissions?.join(', ') : '一般メンバー'}</strong></div>
 											</div>
 											<div class="composer-row" style="margin-top: 10px; flex-wrap: wrap">
-												<button class="ghost sm" onclick={() => void leaveLinoaCommunity(linoaSelectedCommunity)} disabled={busy}>コミュニティから退出</button>
-												{#if linoaSelectedCommunity.handle}<span class="muted small">Linoa ハンドル: <code>{linoaSelectedCommunity.handle}</code></span>{/if}
+												{#if chatSource === 'linoa'}
+													<button class="ghost sm" onclick={() => void leaveLinoaCommunity(linoaSelectedCommunity)} disabled={busy}>コミュニティから退出</button>
+													{#if linoaSelectedCommunity.handle}<span class="muted small">Linoa ハンドル: <code>{linoaSelectedCommunity.handle}</code></span>{/if}
+												{:else}
+													<span class="muted small">Fluxer Bot ではサーバー退出はできません（必要なら Fluxer 側で実行してください）。</span>
+												{/if}
 											</div>
 										</div>
 
@@ -9847,39 +10385,169 @@
 								{#if linoaWorkspaceError}<div class="banner error dm-main-banner">{linoaWorkspaceError}</div>{/if}
 								{#if linoaWorkspaceNotice}<div class="banner info dm-main-banner">{linoaWorkspaceNotice}</div>{/if}
 								<div class="dm-empty-main">
-									<div class="dm-empty-icon"><span class="dm-rail-glyph linoa large">L</span></div>
+									<div class="dm-empty-icon"><span class="dm-rail-glyph {chatSource} large">{activeExternalProvider === 'fluxer' ? 'F' : 'L'}</span></div>
 									<h2>新しいチャット（プレビュー）</h2>
-									<p>{linoaCommunities.length > 0 ? '左の一覧からコミュニティとチャンネルを選んでください。' : 'Linoa のコミュニティを作成するか、公開コミュニティを探して参加しましょう。'}</p>
-									<div class="composer-row" style="justify-content: center">
-										<button class="primary sm" onclick={openLinoaCreateCommunity}><Icon name="plus" size={14} /> コミュニティを作成</button>
-										<button class="ghost sm" onclick={openLinoaDiscover}><Icon name="search" size={14} /> コミュニティを探す</button>
-									</div>
+									<p>
+										{linoaCommunities.length > 0
+											? '左の一覧から' + activeExternalCommunityLabel + 'とチャンネルを選んでください。'
+											: activeExternalCanSelfService
+												? activeExternalLabel + ' の' + activeExternalCommunityLabel + 'を作成するか、公開' + activeExternalCommunityLabel + 'を探して参加しましょう。'
+												: activeExternalLabel + ' の' + activeExternalCommunityLabel + '一覧を読み込んでいます。左の一覧から選択してください。'}
+									</p>
+									{#if activeExternalCanSelfService}
+										<div class="composer-row" style="justify-content: center">
+											<button class="primary sm" onclick={openLinoaCreateCommunity}><Icon name="plus" size={14} /> {activeExternalCommunityLabel}を作成</button>
+											<button class="ghost sm" onclick={openLinoaDiscover}><Icon name="search" size={14} /> {activeExternalCommunityLabel}を探す</button>
+										</div>
+									{/if}
 								</div>
 							{/if}
 						</section>
-					{:else}
-						<aside class="dm-side-panel">
+					{:else if chatSource === 'zulip'}
+						<aside class="dm-side-panel {zulipSelectedStreamId ? 'mobile-hide' : ''}">
 							<div class="dm-panel-head">
-								<h2>{plannedProvider?.name ?? chatSource}</h2>
-								<span class="vis-tag">準備中</span>
+								<h2>Zulip</h2>
+								<div class="dm-panel-head-actions">
+									<button class="icon-btn" onclick={openZulipCreateStream} title="チャンネルを作成" aria-label="チャンネルを作成" disabled={!zulipConnected}>
+										<Icon name="plus" size={18} />
+									</button>
+								</div>
 							</div>
-							<div class="dm-panel-list">
-								<p class="dm-panel-empty">このサービスは将来の連携に向けて準備中です。</p>
-							</div>
+							{#if !zulipConnected}
+								<div class="dm-linoa-connect">
+									<div class="dm-empty-icon"><span class="dm-rail-glyph zulip large">Z</span></div>
+									<h3>Zulip に接続</h3>
+									<p class="muted small">Zulip のメールアドレスと API キーで接続すると、KNOTIA からチャンネルとトピックのメッセージを管理できます。</p>
+									{#if zulipConnection?.needs_reconnect}
+										<p class="banner error small">認証が必要です。再接続してください。</p>
+									{/if}
+									<button class="primary sm" onclick={() => void openSettings('links', 'chats')}>接続設定を開く</button>
+								</div>
+							{:else}
+								<div class="dm-panel-search">
+									<Icon name="search" size={15} />
+									<input bind:value={zulipStreamSearch} placeholder="チャンネルを検索" aria-label="Zulip チャンネルを検索" />
+									{#if zulipStreamSearch}<button class="link-btn" onclick={() => (zulipStreamSearch = '')} aria-label="検索をクリア">×</button>{/if}
+								</div>
+								{#if zulipConnection?.needs_reconnect}
+									<button class="banner error small dm-reconnect-banner" onclick={() => void openSettings('links', 'chats')}>再接続が必要です — 設定を開く</button>
+								{/if}
+								<div class="dm-panel-list">
+									{#if zulipStreamsLoading && zulipStreams.length === 0}
+										<p class="dm-panel-empty">読み込み中…</p>
+									{:else if zulipFilteredStreams.length === 0}
+										<p class="dm-panel-empty">{zulipStreamSearch ? '一致するチャンネルはありません。' : 'Zulip のチャンネルはまだありません。'}</p>
+									{/if}
+									{#each zulipFilteredStreams as stream (stream.channel_id)}
+										<button class="dm-conv-item {zulipSelectedStreamId === stream.channel_id ? 'active' : ''}" onclick={() => void selectZulipStream(stream)}>
+											<span class="linoa-avatar zulip-avatar">#</span>
+											<div class="dm-conv-main">
+												<div class="dm-conv-top">
+													<strong>{stream.name}</strong>
+													{#if stream.visibility === 'private'}<Icon name="lock" size={12} />{/if}
+												</div>
+												<div class="dm-conv-preview"><span class="muted small">{stream.topic || '説明なし'}</span></div>
+											</div>
+										</button>
+									{/each}
+								</div>
+								<div class="dm-panel-footer">
+									<span class="muted small linoa-account">{zulipConnection?.external_display_name || zulipConnection?.external_handle || 'Zulip'}</span>
+									<button class="link-btn small" onclick={() => void loadZulipWorkspace()} disabled={zulipStreamsLoading}>
+										<Icon name="refresh" size={13} /> 更新
+									</button>
+								</div>
+							{/if}
 						</aside>
 						<section class="dm-main-panel">
-							<div class="dm-empty-main">
-								<div class="dm-empty-icon"><span class="dm-rail-glyph {chatSource} large">{plannedProvider?.name?.slice(0, 1) ?? '?'}</span></div>
-								<h2>{plannedProvider?.name ?? chatSource} 連携（準備中）</h2>
-								<p>{plannedProvider?.description || '将来の連携に向けてプロバイダーを予約済みです。'}</p>
-								{#if plannedProvider?.planned_capabilities?.length}
-									<div class="chips" style="justify-content: center">
-										{#each plannedProvider.planned_capabilities as cap}<span class="chip mini">{cap}</span>{/each}
+							{#if !zulipConnected}
+								<div class="dm-empty-main">
+									<div class="dm-empty-icon"><span class="dm-rail-glyph zulip large">Z</span></div>
+									<h2>Zulip と連携</h2>
+									<p>Zulip のメールアドレスと API キーで接続し、チャンネルとトピックの会話を KNOTIA から扱えます。</p>
+									<button class="primary sm" onclick={() => void openSettings('links', 'chats')}>Zulip に接続する</button>
+								</div>
+							{:else if zulipSelectedStream}
+								<header class="dm-thread-head">
+									<button class="icon-btn dm-mobile-back" onclick={() => { zulipSelectedStreamId = null; stopZulipPolling(); }} title="チャンネル一覧へ" aria-label="チャンネル一覧へ">
+										<Icon name="arrowLeft" size={18} />
+									</button>
+									<div class="dm-thread-title">
+										<strong><span class="linoa-channel-hash">#</span> {zulipSelectedStream.name}</strong>
+										<span class="muted small">{zulipSelectedStream.topic || zulipConnection?.server_url || 'Zulip'}</span>
 									</div>
-								{/if}
-								{#if plannedProvider?.notes}<p class="muted small">{plannedProvider.notes}</p>{/if}
-								<button class="ghost sm" onclick={() => void openSettings('links', 'chats')}>チャット連携の設定を開く</button>
-							</div>
+									<div class="spacer"></div>
+									<button class="ghost sm" onclick={() => openZulipEditStream(zulipSelectedStream)}><Icon name="settings" size={14} /> 管理</button>
+									<button class="icon-btn" onclick={() => void loadZulipMessages(true)} title="更新" aria-label="更新" disabled={zulipMessagesLoading}>
+										<Icon name="refresh" size={16} />
+									</button>
+								</header>
+								<div class="zulip-topic-bar" aria-label="トピック">
+									<button class="chip mini {zulipSelectedTopic === '' ? 'active' : ''}" onclick={() => zulipFilterTopic('')}>すべてのトピック</button>
+									{#each zulipTopics as topic (topic.name)}
+										<button class="chip mini {zulipSelectedTopic === topic.name ? 'active' : ''}" onclick={() => zulipFilterTopic(topic.name)} title={topic.name}>{topic.name}</button>
+									{/each}
+								</div>
+								{#if zulipWorkspaceError}<div class="banner error dm-main-banner">{zulipWorkspaceError}</div>{/if}
+								{#if zulipWorkspaceNotice}<div class="banner info dm-main-banner">{zulipWorkspaceNotice}</div>{/if}
+								<div class="dm-messages" bind:this={zulipMessagesEl}>
+									{#if zulipMessagesLoading && zulipMessages.length === 0}
+										<p class="empty">読み込み中…</p>
+									{/if}
+									{#if !zulipMessagesLoading && zulipMessages.length === 0}
+										<p class="empty">まだメッセージはありません。トピックを入力して最初のメッセージを送ってみましょう。</p>
+									{/if}
+									{#each zulipMessages as msg (msg.id)}
+										<div class="dm-message {zulipMessageIsMine(msg.actor) ? 'mine' : ''}">
+											{#if !zulipMessageIsMine(msg.actor)}
+												{@render avatar({ display_name: msg.authorName || msg.actor, avatar_url: undefined }, 'xs')}
+											{/if}
+											<div class="dm-bubble-wrap">
+												<div class="dm-sender">
+													{msg.authorName || msg.actor} <span class="muted tiny">{msg.actor}</span>
+													{#if msg.topic}<span class="vis-tag zulip-topic-tag">#{msg.topic}</span>{/if}
+												</div>
+												<div class="dm-bubble"><div class="dm-content">{msg.content}</div></div>
+												<div class="dm-meta">
+													<span>{msg.createdAt ? new Date(msg.createdAt).toLocaleString('ja-JP') : ''}</span>
+													{#if zulipMessageIsMine(msg.actor)}
+														<button class="link-btn" onclick={() => void deleteZulipMessage(msg)} disabled={busy}>削除</button>
+													{/if}
+												</div>
+											</div>
+										</div>
+									{/each}
+								</div>
+								<div class="dm-composer">
+									<div class="dm-composer-row zulip-composer-row">
+										<input class="zulip-topic-input" bind:value={zulipComposeTopic} maxlength="60" placeholder="トピック（例: general）" aria-label="送信先トピック" />
+										<textarea
+											bind:value={zulipMessageText}
+											rows="1"
+											maxlength="8000"
+											placeholder="#{zulipSelectedStream.name} にメッセージを送信…（Enter で送信 / Shift+Enter で改行）"
+											onkeydown={(e) => {
+												if (e.key === 'Enter' && !e.shiftKey) {
+													e.preventDefault();
+													void sendZulipMessage();
+												}
+											}}></textarea>
+										<button class="primary sm" onclick={() => void sendZulipMessage()} disabled={zulipSending || !zulipMessageText.trim()}>
+											{zulipSending ? '送信中…' : '送信'}
+										</button>
+									</div>
+									<p class="muted tiny">Zulip の #{zulipSelectedStream.name} チャンネル（トピック: {zulipComposeTopic.trim() || 'general'}）へ送信します（KNOTIA には保存されません）。</p>
+								</div>
+							{:else}
+								{#if zulipWorkspaceError}<div class="banner error dm-main-banner">{zulipWorkspaceError}</div>{/if}
+								{#if zulipWorkspaceNotice}<div class="banner info dm-main-banner">{zulipWorkspaceNotice}</div>{/if}
+								<div class="dm-empty-main">
+									<div class="dm-empty-icon"><span class="dm-rail-glyph zulip large">Z</span></div>
+									<h2>新しいチャット（プレビュー）</h2>
+									<p>{zulipStreams.length > 0 ? '左の一覧から Zulip チャンネルを選んでください。' : 'Zulip のチャンネルを作成して会話を始めましょう。'}</p>
+									<button class="primary sm" onclick={openZulipCreateStream}><Icon name="plus" size={14} /> チャンネルを作成</button>
+								</div>
+							{/if}
 						</section>
 					{/if}
 				</div>
@@ -12261,7 +12929,200 @@
 											{/if}
 										</div>
 									{/if}
-									{#each integrationsInfo?.providers?.filter((p) => p.id !== 'linoa') ?? [] as provider (provider.id)}
+									{#if fluxerProviderInfo}
+										<div class="integration-card">
+											<div class="integration-head">
+												<div class="dm-rail-glyph fluxer">F</div>
+												<div class="integration-head-main">
+													<strong>{fluxerProviderInfo.name}</strong>
+													<span class="muted small">Bot トークン / ユーザーセッショントークン</span>
+												</div>
+												{#if fluxerConnection}<span class="vis-tag">接続済み</span>{:else}<span class="vis-tag">未接続</span>{/if}
+											</div>
+											<p class="muted small">{fluxerProviderInfo.description}</p>
+											{#if fluxerConnection}
+												<div class="integration-connected">
+													<div><span class="muted tiny">アカウント</span><strong>{fluxerConnection.external_display_name || fluxerConnection.external_handle || '-'}</strong></div>
+													<div><span class="muted tiny">ハンドル</span><strong>{fluxerConnection.external_handle || '-'}</strong></div>
+													<div><span class="muted tiny">サーバー</span><strong>{fluxerConnection.server_url}</strong></div>
+													<div><span class="muted tiny">認証</span><strong>{fluxerConnection.token_kind === 'user' ? 'ユーザーセッション' : 'Bot トークン'}</strong></div>
+												</div>
+												{#if fluxerConnection.needs_reconnect}
+													<div class="banner error small">認証が切れました。トークンを再入力して再接続してください。</div>
+												{/if}
+												<div class="composer-row" style="flex-wrap: wrap; margin-top: 10px">
+													<button
+														class="primary sm"
+														onclick={() => {
+															view = 'messages';
+															chatSource = 'fluxer';
+															resetExternalWorkspace();
+															settingsOpen = false;
+															void loadIntegrations().then(async () => {
+																if (activeExternalConnected) await refreshLinoaCommunities();
+																scheduleLinoaPoll();
+															});
+														}}>
+														Fluxer を開く
+													</button>
+													<button class="ghost sm danger" onclick={() => void disconnectFluxer()} disabled={fluxerBusy}>
+														接続を解除
+													</button>
+												</div>
+												<details class="integration-help">
+													<summary>別のトークン / サーバーで再接続する</summary>
+													<div class="linoa-connect-form">
+														<label class="field">
+															Fluxer サーバー URL
+															<input bind:value={fluxerServerUrl} placeholder="https://fluxer.com" autocomplete="off" />
+														</label>
+														<label class="field">
+															トークン種別
+															<select bind:value={fluxerTokenKind}>
+																<option value="bot">Bot トークン（推奨）</option>
+																<option value="user">ユーザーセッショントークン</option>
+															</select>
+														</label>
+														<label class="field">
+															Fluxer トークン
+															<input type="password" bind:value={fluxerToken} placeholder="<application_id>.<secret>" autocomplete="off" />
+														</label>
+														<button class="primary sm" onclick={() => void startFluxerConnect()} disabled={fluxerBusy || !fluxerToken.trim()}>
+															{fluxerBusy ? '接続中…' : '再接続'}
+														</button>
+													</div>
+												</details>
+											{:else}
+												<div class="linoa-connect-form">
+													<label class="field">
+														Fluxer サーバー URL
+														<input bind:value={fluxerServerUrl} placeholder="https://fluxer.com" autocomplete="off" />
+													</label>
+													<label class="field">
+														トークン種別
+														<select bind:value={fluxerTokenKind}>
+															<option value="bot">Bot トークン（推奨）</option>
+															<option value="user">ユーザーセッショントークン</option>
+														</select>
+													</label>
+													<label class="field">
+														Fluxer トークン
+														<input type="password" bind:value={fluxerToken} placeholder="<application_id>.<secret>" autocomplete="off" />
+													</label>
+													<div class="composer-row" style="flex-wrap: wrap">
+														<button
+															class="primary sm"
+															onclick={() => void startFluxerConnect()}
+															disabled={fluxerBusy || !fluxerServerUrl.trim() || !fluxerToken.trim()}>
+															{fluxerBusy ? '接続中…' : 'Fluxer に接続'}
+														</button>
+														{#if fluxerProviderInfo.docs_url}
+															<a class="ghost sm" href={fluxerProviderInfo.docs_url} target="_blank" rel="noreferrer">Fluxer API ドキュメント</a>
+														{/if}
+													</div>
+													<p class="muted small">
+														Bot トークンは Fluxer の Developer 設定でアプリを作成して取得します（形式: <code>&lt;application_id&gt;.&lt;secret&gt;</code>）。Bot を対象サーバーに招待してください。
+														サーバー作成・招待からの参加にはユーザーセッショントークンが必要です。
+													</p>
+													{#if fluxerProviderInfo.notes}<p class="muted small">{fluxerProviderInfo.notes}</p>{/if}
+												</div>
+											{/if}
+										</div>
+									{/if}
+									{#if zulipProviderInfo}
+										<div class="integration-card">
+											<div class="integration-head">
+												<div class="dm-rail-glyph zulip">Z</div>
+												<div class="integration-head-main">
+													<strong>{zulipProviderInfo.name}</strong>
+													<span class="muted small">メールアドレス + API キー（Basic 認証）</span>
+												</div>
+												{#if zulipConnection}<span class="vis-tag">接続済み</span>{:else}<span class="vis-tag">未接続</span>{/if}
+											</div>
+											<p class="muted small">{zulipProviderInfo.description}</p>
+											{#if zulipConnection}
+												<div class="integration-connected">
+													<div><span class="muted tiny">アカウント</span><strong>{zulipConnection.external_display_name || zulipConnection.external_handle || '-'}</strong></div>
+													<div><span class="muted tiny">メール</span><strong>{zulipConnection.external_handle || '-'}</strong></div>
+													<div><span class="muted tiny">サーバー</span><strong>{zulipConnection.server_url}</strong></div>
+												</div>
+												{#if zulipConnection.needs_reconnect}
+													<div class="banner error small">認証が必要です。メールと API キーを再入力してください。</div>
+												{/if}
+												<div class="composer-row" style="flex-wrap: wrap; margin-top: 10px">
+													<button
+														class="primary sm"
+														onclick={() => {
+															view = 'messages';
+															chatSource = 'zulip';
+															resetZulipWorkspace();
+															settingsOpen = false;
+															void loadIntegrations().then(async () => {
+																if (zulipConnected) await loadZulipWorkspace();
+																scheduleZulipPoll();
+															});
+														}}>
+														Zulip を開く
+													</button>
+													<button class="ghost sm danger" onclick={() => void disconnectZulip()} disabled={zulipBusy}>
+														接続を解除
+													</button>
+												</div>
+												<details class="integration-help">
+													<summary>別のアカウント / サーバーで再接続する</summary>
+													<div class="linoa-connect-form">
+														<label class="field">
+															Zulip サーバー URL
+															<input bind:value={zulipServerUrl} placeholder="https://your-org.zulipchat.com" autocomplete="off" />
+														</label>
+														<label class="field">
+															メールアドレス
+															<input bind:value={zulipEmail} placeholder="bot@your-org.zulipchat.com" autocomplete="off" />
+														</label>
+														<label class="field">
+															API キー
+															<input type="password" bind:value={zulipApiKey} placeholder="Zulip API キー" autocomplete="off" />
+														</label>
+														<button class="primary sm" onclick={() => void startZulipConnect()} disabled={zulipBusy || !zulipEmail.trim() || !zulipApiKey.trim()}>
+															{zulipBusy ? '接続中…' : '再接続'}
+														</button>
+													</div>
+												</details>
+											{:else}
+												<div class="linoa-connect-form">
+													<label class="field">
+														Zulip サーバー URL
+														<input bind:value={zulipServerUrl} placeholder="https://your-org.zulipchat.com" autocomplete="off" />
+													</label>
+													<label class="field">
+														メールアドレス（ユーザーまたは Bot）
+														<input bind:value={zulipEmail} placeholder="bot@your-org.zulipchat.com" autocomplete="off" />
+													</label>
+													<label class="field">
+														API キー
+														<input type="password" bind:value={zulipApiKey} placeholder="Zulip API キー" autocomplete="off" />
+													</label>
+													<div class="composer-row" style="flex-wrap: wrap">
+														<button
+															class="primary sm"
+															onclick={() => void startZulipConnect()}
+															disabled={zulipBusy || !zulipServerUrl.trim() || !zulipEmail.trim() || !zulipApiKey.trim()}>
+															{zulipBusy ? '接続中…' : 'Zulip に接続'}
+														</button>
+														{#if zulipProviderInfo.docs_url}
+															<a class="ghost sm" href={zulipProviderInfo.docs_url} target="_blank" rel="noreferrer">Zulip API ドキュメント</a>
+														{/if}
+													</div>
+													<p class="muted small">
+														API キーは Zulip の「設定 → アカウントとプライバシー → API キー」で取得できます。
+														Bot を使う場合は Bot のメールアドレスと API キーを入力してください。
+													</p>
+													{#if zulipProviderInfo.notes}<p class="muted small">{zulipProviderInfo.notes}</p>{/if}
+												</div>
+											{/if}
+										</div>
+									{/if}
+									{#each integrationsInfo?.providers?.filter((p) => p.status === 'planned') ?? [] as provider (provider.id)}
 										<div class="integration-card planned">
 											<div class="integration-head">
 												<div class="dm-rail-glyph {provider.id}">{provider.name.slice(0, 1)}</div>

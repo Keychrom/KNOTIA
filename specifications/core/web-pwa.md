@@ -198,17 +198,18 @@ For viewports `<= 760px`:
 - Messages view uses a three-pane workspace: service rail, searchable list
   panel, and chat/main panel. The shell widens (`shell-chat`) and hides the
   right column while Messages is active; the standard center header is hidden.
-- Service rail switches between local KNOTIA DMs, Linoa, and planned Fluxer /
-  Zulip providers (marked 準備中). Local DMs keep unread badges and the new-
-  message modal; the empty main pane shows 「新しいチャット（プレビュー）」.
+- Service rail switches between local KNOTIA DMs, Linoa, Fluxer and Zulip
+  providers (Fluxer and Zulip became live workspaces in v0.8.48; see §11).
+  Local DMs keep unread badges and the new-message modal; the empty main pane
+  shows 「新しいチャット（プレビュー）」.
 - Linoa pane: connect prompt when disconnected; community list with search
   and channel expansion when connected; channel chat with polling refresh,
   send/delete; community management dashboard for profile edit/delete, leave,
   channel CRUD, invite issue/copy/revoke and member list; discover modal for
   public communities and join/leave with optional invite code.
 - Settings → 連携・Identity → チャット連携 hosts the Linoa OAuth connect form,
-  redirect-URI copy helper, connected account card, reconnect/disconnect, and
-  planned provider cards for Fluxer and Zulip.
+  redirect-URI copy helper, connected account card, reconnect/disconnect, plus
+  the Fluxer and Zulip credential cards added in v0.8.48.
 - OAuth popups receive `postMessage({type:'knotia-integration', provider,
   status, message})`; full-window fallback handles `/?integration=linoa&
   status=…` on entry, opens Settings → チャット連携 and shows the result.
@@ -232,3 +233,21 @@ For viewports `<= 760px`:
   `https://matrix.org/assets/favicon.svg` bundled at `/matrix-logo.svg` with
   `currentColor` so it follows theme/accent colors. Both are rendered in the
   desktop sidebar, mobile bottom bar, drawer and navigation settings lists.
+
+## 11. Fluxer & Zulip chat workspaces (v0.8.48)
+
+- Service rail entries for Fluxer and Zulip are live (no 準備中 label);
+  reconnect dots reflect each provider's `needs_reconnect` state.
+- Fluxer mirrors the searchable community workflow (servers as communities,
+  text channels, management dashboard, discover, invites/members) using bot or
+  user session tokens; self-service actions (server create/discover/leave) are
+  hidden for bot connections.
+- Zulip pane: searchable stream list; topic filter chips; topic-aware composer
+  (topic input defaults to `general`); message list with author names and
+  topic tags plus own-message delete; stream create/edit/archive modal. The
+  connected organization is exposed as the single `org` community.
+- Settings → 連携・Identity → チャット連携 adds Fluxer (server URL, token kind,
+  token) and Zulip (server URL, email, API key) cards; secret values are
+  write-only and cleared after connecting.
+- Mobile: `.dm-workspace.zulip-active` swaps the stream list and chat panes;
+  the Zulip topic input wraps above the message box on narrow screens.

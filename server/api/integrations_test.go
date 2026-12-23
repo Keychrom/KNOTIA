@@ -370,7 +370,7 @@ func TestLinoaIntegrationFlow(t *testing.T) {
 		t.Fatalf("unauthenticated integrations status=%d, want 401", rec.Code)
 	}
 
-	// Provider catalog advertises Linoa available and Fluxer/Zulip planned.
+	// Provider catalog advertises all three chat providers as available.
 	rec, out := doJSON(t, h, http.MethodGet, "/api/v1/integrations", nil, adminToken)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list integrations status=%d body=%s", rec.Code, rec.Body.String())
@@ -384,8 +384,11 @@ func TestLinoaIntegrationFlow(t *testing.T) {
 		p := raw.(map[string]any)
 		byID[p["id"].(string)] = p
 	}
-	if byID["linoa"]["status"] != "available" || byID["fluxer"]["status"] != "planned" || byID["zulip"]["status"] != "planned" {
+	if byID["linoa"]["status"] != "available" || byID["fluxer"]["status"] != "available" || byID["zulip"]["status"] != "available" {
 		t.Errorf("provider statuses = %+v", byID)
+	}
+	if byID["linoa"]["auth_type"] != "oauth2_pkce" || byID["fluxer"]["auth_type"] != "token" || byID["zulip"]["auth_type"] != "api_key" {
+		t.Errorf("provider auth types = %+v", byID)
 	}
 	if byID["linoa"]["redirect_uri"] != "https://knotia.example/api/v1/integrations/linoa/callback" {
 		t.Errorf("linoa redirect_uri = %v", byID["linoa"]["redirect_uri"])
@@ -397,12 +400,12 @@ func TestLinoaIntegrationFlow(t *testing.T) {
 		t.Errorf("initial connections = %v", out["connections"])
 	}
 
-	// Planned providers cannot be connected.
+	// Token/API-key providers reject the OAuth connect endpoint.
 	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/integrations/fluxer/connect", map[string]any{
 		"server_url": "https://fluxer.example", "client_id": "cid_x",
 	}, adminToken)
-	if rec.Code != http.StatusNotImplemented || errorCode(t, out) != "provider_not_available" {
-		t.Errorf("fluxer connect = %d %v", rec.Code, out)
+	if rec.Code != http.StatusBadRequest || errorCode(t, out) != "invalid_request" {
+		t.Errorf("fluxer oauth connect = %d %v", rec.Code, out)
 	}
 
 	// Invalid server URLs are rejected (plain http on a public host).

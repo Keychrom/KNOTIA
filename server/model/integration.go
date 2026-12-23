@@ -17,7 +17,11 @@ type ExternalIntegration struct {
 	AccountID           string     `json:"account_id"`
 	Provider            string     `json:"provider"`
 	ServerURL           string     `json:"server_url"`
+	APIBase             string     `json:"api_base,omitempty"`
 	ClientID            string     `json:"client_id"`
+	AuthMode            string     `json:"auth_mode,omitempty"`  // oauth_pkce | token | api_key
+	TokenKind           string     `json:"token_kind,omitempty"` // bot | user | api_key
+	CredentialUser      string     `json:"credential_user,omitempty"`
 	ExternalUserID      string     `json:"external_user_id,omitempty"`
 	ExternalHandle      string     `json:"external_handle,omitempty"`
 	ExternalDisplayName string     `json:"external_display_name,omitempty"`

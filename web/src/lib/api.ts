@@ -179,7 +179,10 @@ export interface IntegrationConnectionInfo {
 	id: string;
 	provider: string;
 	server_url: string;
+	api_base?: string;
 	client_id: string;
+	auth_mode?: string;
+	token_kind?: string;
 	external_user_id?: string;
 	external_handle?: string;
 	external_display_name?: string;
@@ -1513,28 +1516,49 @@ export const api = {
 			`/api/v1/integrations/${encodeURIComponent(provider)}/channels/${encodeURIComponent(channelId)}`,
 			{ method: 'DELETE' }
 		),
+	integrationConnectCredentials: (
+		provider: string,
+		body: {
+			server_url?: string;
+			email?: string;
+			api_key?: string;
+			username?: string;
+			secret?: string;
+			token?: string;
+			token_kind?: string;
+		}
+	) =>
+		request<{ connection: IntegrationConnectionInfo }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/credentials`,
+			{ method: 'POST', body: JSON.stringify(body) }
+		),
 	integrationMessages: (
 		provider: string,
 		channelId: string,
-		params: { limit?: number; before_seq?: number; after_seq?: number } = {}
+		params: { limit?: number; before_seq?: number; after_seq?: number; topic?: string } = {}
 	) => {
 		const query = new URLSearchParams();
 		if (params.limit) query.set('limit', String(params.limit));
 		if (params.before_seq) query.set('before_seq', String(params.before_seq));
 		if (params.after_seq) query.set('after_seq', String(params.after_seq));
+		if (params.topic) query.set('topic', params.topic);
 		const qs = query.toString();
 		return request<LinoaMessagesResponse>(
 			`/api/v1/integrations/${encodeURIComponent(provider)}/channels/${encodeURIComponent(channelId)}/messages${qs ? `?${qs}` : ''}`
 		);
 	},
-	integrationSendMessage: (provider: string, channelId: string, content: string) =>
+	integrationTopics: (provider: string, channelId: string) =>
+		request<{ topics: { name: string; max_id?: number }[] }>(
+			`/api/v1/integrations/${encodeURIComponent(provider)}/channels/${encodeURIComponent(channelId)}/topics`
+		),
+	integrationSendMessage: (provider: string, channelId: string, content: string, topic?: string) =>
 		request<{ event: LinoaEvent }>(
 			`/api/v1/integrations/${encodeURIComponent(provider)}/channels/${encodeURIComponent(channelId)}/messages`,
-			{ method: 'POST', body: JSON.stringify({ content }) }
+			{ method: 'POST', body: JSON.stringify(topic ? { content, topic } : { content }) }
 		),
-	integrationDeleteMessage: (provider: string, eventId: string) =>
+	integrationDeleteMessage: (provider: string, eventId: string, channelId?: string) =>
 		request<unknown>(
-			`/api/v1/integrations/${encodeURIComponent(provider)}/messages/${encodeURIComponent(eventId)}`,
+			`/api/v1/integrations/${encodeURIComponent(provider)}/messages/${encodeURIComponent(eventId)}${channelId ? `?channel_id=${encodeURIComponent(channelId)}` : ''}`,
 			{ method: 'DELETE' }
 		),
 	mutes: () =>

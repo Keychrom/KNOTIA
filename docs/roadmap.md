@@ -467,7 +467,13 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.36 — Unified action hover/active effects and repost toggle (current)
+## v0.8.37 — Resting active state = icon color only; circle background on hover/press (current)
+
+- [x] Liked/selected action buttons show only accent-colored icon (filled star) at rest; accent-soft circle background appears only on hover/focus/press
+- [x] Applies to like, bookmark, repost, reply, quote, reaction picker, edit; counts stay plain
+- [x] Release notes `server/release/releases/0.8.37.json`
+
+## v0.8.36 — Unified action hover/active effects and repost toggle
 
 - [x] Liked star gets its accent-soft circular background back (count stays plain)
 - [x] All post action buttons share the accent-soft circular hover/focus/active effect (danger actions keep red)

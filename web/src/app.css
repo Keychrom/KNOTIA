@@ -3752,3 +3752,55 @@ button.action-count {
 	color: var(--muted);
 	background: transparent;
 }
+
+/* ---------- v0.8.37: active = accent icon only; circle background on hover/press ---------- */
+
+.icon-btn.active {
+	color: var(--accent);
+	background: transparent;
+}
+
+.icon-btn.active:hover,
+.icon-btn.active:focus-visible,
+.icon-btn.active:active {
+	color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.icon-btn.danger.active:hover,
+.icon-btn.danger.active:focus-visible,
+.icon-btn.danger.active:active {
+	color: var(--err);
+	background: var(--danger-soft);
+}
+
+.like-btn.active,
+.like-btn.liked,
+.like-btn.active:hover,
+.like-btn.liked:hover {
+	color: var(--accent);
+}
+
+.like-btn.active,
+.like-btn.liked {
+	background: transparent;
+}
+
+.like-btn.active:hover,
+.like-btn.liked:hover,
+.like-btn.active:focus-visible,
+.like-btn.liked:focus-visible,
+.like-btn.active:active,
+.like-btn.liked:active {
+	background: var(--accent-soft);
+}
+
+.like-wrap .icon-btn:hover,
+.like-wrap .icon-btn:focus-visible {
+	background: var(--accent-soft);
+	color: var(--accent);
+}
+
+.bookmark-btn.active svg {
+	fill: currentColor;
+}

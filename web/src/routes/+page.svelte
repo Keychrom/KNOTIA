@@ -5552,7 +5552,7 @@
 					</div>
 				</span>
 				<button
-					class="icon-btn {post.bookmarked ? 'active' : ''}"
+					class="icon-btn bookmark-btn {post.bookmarked ? 'active' : ''}"
 					onclick={() => toggleBookmark(post)}
 					title={post.bookmarked ? 'ブックマークを解除' : 'ブックマーク'}
 					aria-label="ブックマーク">

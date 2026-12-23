@@ -65,12 +65,11 @@ For viewports `<= 760px`:
 
 - Like buttons show the KNOTIA like count by default; hovering/focusing (or
   tapping the count) reveals per-platform like counts from `by_protocol`.
-- Active like state shows the star accent-colored and filled with the accent-soft
-  circular background (`aria-pressed`); the count stays plain text. All post
-  action buttons share the same accent-soft circular hover/focus/press effect,
-  and toggled/open actions (reply, quote, repost, bookmark, reaction picker,
-  edit) keep the accent background while selected (v0.8.36). Pressing like or
-  repost again removes it. Emoji reaction pills and the
+- At rest, selected actions (liked star, bookmarked, reposted, open reply/quote/
+  reaction picker, editing) show only the accent-colored icon (the star and
+  bookmark are filled) with `aria-pressed`; the count stays plain text. The
+  accent-soft circular background appears only on hover, focus or press
+  (v0.8.37). Pressing like or repost again removes it. Emoji reaction pills and the
   picker toggle the viewer's reaction and render custom emoji images when
   `emoji_urls` is present.
 - The post action bar uses fixed-width equal-spaced cells; like/repost counts

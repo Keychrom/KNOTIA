@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.35 — Action notification cleanup and stable action bar (current)
+## v0.8.36 — Unified action hover/active effects and repost toggle (current)
+
+- [x] Liked star gets its accent-soft circular background back (count stays plain)
+- [x] All post action buttons share the accent-soft circular hover/focus/active effect (danger actions keep red)
+- [x] Selected/open states highlighted: reply, quote, repost, bookmark, emoji picker, edit
+- [x] Repost toggle (`DELETE /posts/{id}/repost`, Undo for AP/KNP, NIP-09 kind 5 for Nostr) and `viewer_repost_event_id`
+- [x] Tests, specs, READMEs and release notes `server/release/releases/0.8.36.json`
+
+## v0.8.35 — Action notification cleanup and stable action bar
 
 - [x] Routine action success banners removed (like/unlike/react, bookmark, mute/block, poll, follow/unfollow, edit, reply, post success); failures/errors remain
 - [x] Post action bar uses fixed-width equal-spaced cells; repost/like counts overlay the cell edge so icons never shift when counts change

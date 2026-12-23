@@ -1351,7 +1351,10 @@ func (s *Server) reactionSummaryFor(postID, viewerID string) model.ReactionSumma
 				summary.ViewerLikeEventID = rec.SourceObjectID
 			}
 		case model.ReactionKindRepost:
-			summary.ViewerReposted = true
+			if !summary.ViewerReposted {
+				summary.ViewerReposted = true
+				summary.ViewerRepostEventID = rec.SourceObjectID
+			}
 		case model.ReactionKindEmoji:
 			seen := false
 			for _, existing := range summary.ViewerEmojis {

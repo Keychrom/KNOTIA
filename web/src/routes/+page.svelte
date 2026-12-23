@@ -5027,7 +5027,7 @@
 					? post.reactions.viewer_like_event_id
 					: kind === 'react'
 						? post.reactions.viewer_emoji_event_ids?.[emoji]
-						: undefined;
+						: post.reactions.viewer_repost_event_id;
 			if (!reactionEventID) {
 				throw new Error('取り消し対象の Nostr リアクション ID が不明です');
 			}
@@ -5076,7 +5076,7 @@
 						? await api.unreact(post.id, emoji)
 						: await api.react(post.id, emoji);
 			} else {
-				res = await api.repost(post.id);
+				res = removing || post.reactions.viewer_reposted ? await api.unrepost(post.id) : await api.repost(post.id);
 			}
 			if (res.delivery) lastDeliveries = [res.delivery];
 			applyReactionUpdate(post.id, { ...post, reactions: res.summary });
@@ -5490,14 +5490,29 @@
 				</div>
 			{/if}
 			<div class="post-actions">
-				<button class="icon-btn" onclick={() => toggleReply(post)} title="返信" aria-label="返信">
+				<button
+					class="icon-btn {replyingTo === post.id ? 'active' : ''}"
+					onclick={() => toggleReply(post)}
+					title="返信"
+					aria-label="返信"
+					aria-pressed={replyingTo === post.id ? 'true' : 'false'}>
 					<Icon name="reply" size={18} />
 				</button>
-				<button class="icon-btn" onclick={() => toggleQuote(post)} title="引用" aria-label="引用">
+				<button
+					class="icon-btn {quotedPost?.id === post.id ? 'active' : ''}"
+					onclick={() => toggleQuote(post)}
+					title="引用"
+					aria-label="引用"
+					aria-pressed={quotedPost?.id === post.id ? 'true' : 'false'}>
 					<Icon name="quote" size={17} />
 				</button>
 				<span class="action-stat">
-					<button class="icon-btn" onclick={() => interact('repost', post)} title="リポスト" aria-label="リポスト">
+					<button
+						class="icon-btn {post.reactions.viewer_reposted ? 'active' : ''}"
+						onclick={() => interact('repost', post)}
+						title={post.reactions.viewer_reposted ? 'リポストを取り消す' : 'リポスト'}
+						aria-label={post.reactions.viewer_reposted ? 'リポストを取り消す' : 'リポスト'}
+						aria-pressed={post.reactions.viewer_reposted ? 'true' : 'false'}>
 						<Icon name="repost" size={18} />
 					</button>
 					{#if post.reactions.reposts > 0}
@@ -5548,7 +5563,12 @@
 						<Icon name="list" size={17} />
 					</button>
 				{/if}
-				<button class="icon-btn" onclick={() => toggleEmoji(post.id)} title="リアクション" aria-label="リアクション">
+				<button
+					class="icon-btn {emojiPickerFor === post.id ? 'active' : ''}"
+					onclick={() => toggleEmoji(post.id)}
+					title="リアクション"
+					aria-label="リアクション"
+					aria-pressed={emojiPickerFor === post.id ? 'true' : 'false'}>
 					<Icon name="smile" size={18} />
 				</button>
 				{#if !post.author.local_account_id}
@@ -5569,7 +5589,11 @@
 				</button>
 				<span class="spacer"></span>
 				{#if post.author.local_account_id === me?.id}
-					<button class="icon-btn" onclick={() => startEditPost(post)} title="編集" aria-label="編集">
+					<button
+						class="icon-btn {editingPostId === post.id ? 'active' : ''}"
+						onclick={() => startEditPost(post)}
+						title="編集"
+						aria-label="編集">
 						<Icon name="pen" size={16} />
 					</button>
 					<button class="icon-btn danger" onclick={() => removePost(post.id)} title="削除" aria-label="削除">

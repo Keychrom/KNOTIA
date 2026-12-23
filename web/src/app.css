@@ -3716,3 +3716,39 @@ button.action-count {
 		font-size: 9.5px;
 	}
 }
+
+
+/* ---------- v0.8.36: hover/active effects for all post actions ---------- */
+
+.icon-btn:active {
+	background: var(--accent-soft);
+	color: var(--accent);
+}
+
+.icon-btn.danger:active {
+	background: var(--danger-soft);
+	color: var(--err);
+}
+
+.like-wrap .icon-btn:hover,
+.like-wrap .icon-btn:focus-visible,
+.like-btn.active,
+.like-btn.liked,
+.like-btn.active:hover,
+.like-btn.liked:hover {
+	color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.like-btn.active svg,
+.like-btn.liked svg {
+	fill: currentColor;
+}
+
+.like-count,
+.like-count:hover,
+.like-count.active,
+.like-count.active:hover {
+	color: var(--muted);
+	background: transparent;
+}

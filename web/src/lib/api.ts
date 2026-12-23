@@ -109,6 +109,7 @@ export interface ReactionSummary {
 	viewer_reposted?: boolean;
 	viewer_emojis?: string[];
 	viewer_like_event_id?: string;
+	viewer_repost_event_id?: string;
 	viewer_emoji_event_ids?: Record<string, string>;
 }
 

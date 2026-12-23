@@ -47,6 +47,7 @@ type ReactionSummary struct {
 	ViewerReposted      bool                               `json:"viewer_reposted,omitempty"`
 	ViewerEmojis        []string                           `json:"viewer_emojis,omitempty"`
 	ViewerLikeEventID   string                             `json:"viewer_like_event_id,omitempty"`
+	ViewerRepostEventID string                             `json:"viewer_repost_event_id,omitempty"`
 	ViewerEmojiEventIDs map[string]string                  `json:"viewer_emoji_event_ids,omitempty"`
 }
 

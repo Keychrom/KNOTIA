@@ -63,9 +63,10 @@ KNOTIA stores one internal model:
   protocol. Remote ActivityPub actors (Misskey, Akkoma, Mastodon, …) count
   under `activitypub`, Nostr actors under `nostr`, Concrnt actors under
   `concrnt`.
-- `viewer_liked`, `viewer_reposted`, `viewer_emojis`, `viewer_like_event_id`
-  and `viewer_emoji_event_ids`: the authenticated viewer's own reaction state
-  and source IDs (used for client-signed Nostr deletions). Matching uses the
+- `viewer_liked`, `viewer_reposted`, `viewer_emojis`, `viewer_like_event_id`,
+  `viewer_repost_event_id` and `viewer_emoji_event_ids`: the authenticated
+  viewer's own reaction state and source IDs (used for client-signed Nostr
+  deletions). Matching uses the
   local account and verified linked identities (Nostr pubkey, Concrnt CCID).
 
 The Web UI shows KNOTIA's like count by default and reveals the per-platform

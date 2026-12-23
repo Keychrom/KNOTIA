@@ -126,6 +126,24 @@ func TestReactionPlatformBreakdownViewerStateAndToggle(t *testing.T) {
 		t.Errorf("knotia bucket should be absent after removals: %v", summary["by_protocol"])
 	}
 
+	// Repost toggles viewer_reposted and can be removed.
+	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/posts/"+postID+"/repost", nil, bobToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("repost: %d %s", rec.Code, rec.Body.String())
+	}
+	summary = out["summary"].(map[string]any)
+	if summary["viewer_reposted"] != true || summary["reposts"].(float64) != 1 {
+		t.Errorf("after repost summary = %v", summary)
+	}
+	rec, out = doJSON(t, h, http.MethodDelete, "/api/v1/posts/"+postID+"/repost", nil, bobToken)
+	if rec.Code != http.StatusOK || out["removed"] != true {
+		t.Fatalf("unrepost: %d %s", rec.Code, rec.Body.String())
+	}
+	summary = out["summary"].(map[string]any)
+	if summary["viewer_reposted"] == true || summary["reposts"].(float64) != 0 {
+		t.Errorf("after unrepost summary = %v", summary)
+	}
+
 	// Ensure Bob's ID is usable (sanity check for auth token).
 	if bobID == "" {
 		t.Errorf("missing bob id")

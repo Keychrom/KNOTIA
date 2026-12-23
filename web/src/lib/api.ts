@@ -598,7 +598,7 @@ export interface MatrixRoomMessagesResponse {
 
 export interface BridgeStatus {
 	nostr: { configured: boolean; pubkey?: string; npub?: string };
-	atproto: { configured: boolean; identifier?: string; handle?: string };
+	atproto: { configured: boolean; identifier?: string; handle?: string; pds?: string };
 }
 
 export interface NostrBridgePostResult {

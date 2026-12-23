@@ -1,0 +1,34 @@
+{
+  "version": "0.8.23",
+  "released_at": "2026-12-25T06:00:00+09:00",
+  "title": "アップデート: AT Protocol 投稿を PDS 一般対応へ（Bluesky / Blacksky / 自前 PDS）",
+  "summary": "AT Protocol への投稿は Bluesky 専用 API ではなく、アカウントの PDS に標準レコード（app.bsky.feed.post）を書き込む方式です。KNOTIA の表示・説明・設定を AT Protocol / PDS 一般として整理し、Bluesky に限らず Blacksky や自前 PDS のアカウントをブリッジ／個人連携の両方で扱えるようにしました。任意の PDS URL 上書き設定と、ブリッジの接続先 PDS 表示も追加しています。",
+  "sections": [
+    {
+      "title": "変更・追加",
+      "items": [
+        "AT Protocol の PDS 解決: ハンドルまたは DID から DID ドキュメントの #atproto_pds を読み、その PDS に com.atproto.repo.createRecord で標準レコードを書き込みます（書き込み先を bsky.social に固定していません）。",
+        "管理設定に任意の atproto_bridge_pds（環境変数 KNOTIA_ATPROTO_BRIDGE_PDS）を追加。空欄なら DID ドキュメントから自動解決し、Blacksky や自前 PDS など解決できない／明示したい場合に PDS ベース URL を指定できます。",
+        "GET /api/v1/bridges の atproto 情報に解決済み／設定済みの pds URL を追加。Web UI の AT Protocol ブリッジ表示と投稿先ヒントに「handle @ PDS」を表示します。",
+        "UI・エラーメッセージ・仕様書の「Bluesky へ投稿」という表現を「AT Protocol（PDS）へ投稿」に整理。個人連携の入力例も alice.bsky.social に加えて Blacksky などのカスタムハンドル／DID を案内します。",
+        "Blacksky について: Blacksky の AppView（api.blacksky.community）は標準の app.bsky.feed.post を AT Protocol ネットワークから参照するため、標準レコードを PDS に書けば Blacksky 側でも扱われます。一方 Blacksky 独自の AppView 保存コミュニティ投稿（community.blacksky.feed.*、PDS 外・プライベート）は別レキシコンであり KNOTIA では未対応です。"
+      ]
+    },
+    {
+      "title": "テスト",
+      "items": [
+        "明示的な任意 PDS（DID 識別子 + PDS 上書き）へのブリッジ投稿テストを追加し、DID ドキュメント解決なしでも指定 PDS に createRecord できることを確認。",
+        "既存の個人 PDS セッション・ブリッジ・上限テスト、全 Go テスト / go vet / Svelte チェック / ビルドを実行。"
+      ]
+    },
+    {
+      "title": "制限・注意",
+      "items": [
+        "AT Protocol への書き込みには、いずれかの PDS 上のアカウント（Bluesky / Blacksky / 自前 PDS）が必要です。アカウントなしで書き込むことは AT Protocol の仕組み上できません。",
+        "PDS に書き込んだレコードが各 AppView（Bluesky / Blacksky 等）の画面に表示されるかは、その AppView のインデックス対象・モデレーション・独自ルールに依存します。",
+        "Blacksky の AppView 専用コミュニティ投稿（community.blacksky.feed.*）や独自レキシコンには未対応です。",
+        "バージョンを 0.8.23 に更新しました。"
+      ]
+    }
+  ]
+}

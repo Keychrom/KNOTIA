@@ -42,6 +42,7 @@ type fakeATProtoBridge struct {
 func (f *fakeATProtoBridge) BridgeConfigured() bool   { return f.configured }
 func (f *fakeATProtoBridge) BridgeIdentifier() string { return f.identifier }
 func (f *fakeATProtoBridge) BridgeHandle() string     { return f.identifier }
+func (f *fakeATProtoBridge) BridgePDS() string        { return "https://pds.blacksky.example" }
 
 func newBridgeTestServer(t *testing.T) (http.Handler, *fakeNostrBridge, *fakeATProtoBridge) {
 	t.Helper()
@@ -75,7 +76,7 @@ func TestBridgeStatusAndNostrBridgePost(t *testing.T) {
 	if nostr["configured"] != true || nostr["npub"] != "npub1bridge" {
 		t.Errorf("nostr status = %v", nostr)
 	}
-	if atproto["configured"] != true || atproto["identifier"] != "bridge.bsky.social" {
+	if atproto["configured"] != true || atproto["identifier"] != "bridge.bsky.social" || atproto["pds"] != "https://pds.blacksky.example" {
 		t.Errorf("atproto status = %v", atproto)
 	}
 

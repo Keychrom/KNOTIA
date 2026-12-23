@@ -246,13 +246,52 @@ func (a *Adapter) resolveIdentity(ctx context.Context, identifier string) (did, 
 // tokens in memory (never in the state snapshot) and returns the DID, handle
 // and PDS endpoint.
 func (a *Adapter) CreateSession(ctx context.Context, accountID, identifier, appPassword string) (did, handle, pds string, err error) {
+	return a.createSession(ctx, accountID, identifier, appPassword, "")
+}
+
+// createSession creates a PDS session, optionally using an explicit PDS base
+// URL instead of the #atproto_pds service in the account's DID document
+// (useful for non-Bluesky / self-hosted AT Protocol PDS deployments).
+func (a *Adapter) createSession(ctx context.Context, accountID, identifier, appPassword, pdsOverride string) (did, handle, pds string, err error) {
 	id := strings.TrimPrefix(strings.TrimSpace(identifier), "@")
 	if accountID == "" || id == "" || appPassword == "" {
 		return "", "", "", fmt.Errorf("%w: account id, identifier and app password are required", adapter.ErrNotFound)
 	}
-	resolvedDID, resolvedHandle, pdsURL, err := a.resolveIdentity(ctx, id)
-	if err != nil {
-		return "", "", "", err
+	var resolvedDID, resolvedHandle, pdsURL string
+	pdsOverride = strings.TrimRight(strings.TrimSpace(pdsOverride), "/")
+	if pdsOverride != "" {
+		parsed, parseErr := url.Parse(pdsOverride)
+		if parseErr != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return "", "", "", fmt.Errorf("%w: invalid AT Protocol PDS URL %q", adapter.ErrNotFound, pdsOverride)
+		}
+		pdsURL = pdsOverride
+		if strings.HasPrefix(id, "did:") {
+			resolvedDID = id
+		} else {
+			resolvedHandle = strings.ToLower(id)
+			resolvedDID, err = a.resolveHandle(ctx, resolvedHandle)
+			if err != nil {
+				// Some self-hosted PDS deployments also expose handle resolution.
+				status, data, rerr := a.doJSON(ctx, http.MethodGet, pdsURL+"/xrpc/com.atproto.identity.resolveHandle?handle="+url.QueryEscape(resolvedHandle), nil, "")
+				if rerr == nil && status >= 200 && status < 300 {
+					var out struct {
+						DID string `json:"did"`
+					}
+					if json.Unmarshal(data, &out) == nil && strings.HasPrefix(out.DID, "did:") {
+						resolvedDID = out.DID
+						err = nil
+					}
+				}
+				if err != nil {
+					return "", "", "", err
+				}
+			}
+		}
+	} else {
+		resolvedDID, resolvedHandle, pdsURL, err = a.resolveIdentity(ctx, id)
+		if err != nil {
+			return "", "", "", err
+		}
 	}
 	status, data, err := a.doJSON(ctx, http.MethodPost, pdsURL+"/xrpc/com.atproto.server.createSession",
 		map[string]string{"identifier": id, "password": appPassword}, "")

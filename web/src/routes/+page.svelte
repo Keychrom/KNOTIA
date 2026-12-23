@@ -576,10 +576,11 @@
 					const personal = !!linkedAtproto;
 					const bridge = !!bridgeInfo?.atproto?.configured;
 					enabled = personal || bridge;
+					const bridgeLabel = `${bridgeInfo?.atproto?.handle || bridgeInfo?.atproto?.identifier || 'AT Protocol'}${bridgeInfo?.atproto?.pds ? ` @ ${bridgeInfo.atproto.pds}` : ''}`;
 					hint = personal
-						? 'あなたの Bluesky アカウント（PDS セッション）で投稿します（テキストのみ・300 graphemes 上限）'
+						? 'あなたの AT Protocol アカウント（PDS セッション）で投稿します（テキストのみ・300 graphemes 上限）'
 						: bridge
-							? `インスタンスの AT Protocol ブリッジ（${bridgeInfo?.atproto?.handle || bridgeInfo?.atproto?.identifier || 'Bluesky'}）で投稿します（設定不要・テキストのみ・300 graphemes 上限）`
+							? `インスタンスの AT Protocol ブリッジ（${bridgeLabel}）で投稿します（設定不要・テキストのみ・300 graphemes 上限）`
 							: 'AT Protocol ブリッジが未設定です（管理者がインスタンス設定で設定できます）';
 					break;
 				}
@@ -4372,7 +4373,7 @@
 								addResult(
 									'AT Protocol',
 									'success',
-									`${viaBridge ? 'Bluesky（インスタンスブリッジ）' : 'Bluesky'} に投稿しました${note ? `（${note}）` : ''}`
+									`${viaBridge ? 'AT Protocol（インスタンスブリッジ）' : 'AT Protocol'} に投稿しました${note ? `（${note}）` : ''}`
 								);
 							}
 							continue;
@@ -7146,10 +7147,12 @@
 									</p>
 								</div>
 								<div class="settings-card">
-									<h2><Icon name="globe" size={16} /> AT Protocol（Bluesky）</h2>
+									<h2><Icon name="globe" size={16} /> AT Protocol（PDS / Bluesky・Blacksky など）</h2>
 									<p class="muted small">
 										ハンドルまたは DID を公開情報（DNS / DID ドキュメント）で双方向検証してリンクします。
-										PDS への書き込みには Bluesky の「アプリパスワード」でセッションを作成してください。
+										KNOTIA は AT Protocol の標準レコード（app.bsky.feed.post など）を、DID ドキュメントが指すお使いの PDS へ書き込みます。
+										Bluesky の bsky.social に限らず、Blacksky や自前 PDS など任意の AT Protocol PDS で利用できます。
+										PDS セッション作成にはその PDS のパスワード（Bluesky ではアプリパスワード）を入力してください。
 										トークンはサーバーメモリ内のみに保持され、再起動で消えます（パスワードは保存されません）。
 									</p>
 									{#if linkedAtproto}
@@ -7160,7 +7163,7 @@
 									<div class="token-form">
 										<input
 											bind:value={atprotoIdentifier}
-											placeholder="alice.bsky.social または did:plc:…"
+											placeholder="alice.bsky.social / alice.blacksky.community / did:plc:…"
 											autocomplete="off" />
 										<button class="primary sm" onclick={linkAtprotoIdentity} disabled={atprotoBusy}>Identity をリンク</button>
 									</div>
@@ -7168,21 +7171,21 @@
 										<input
 											type="password"
 											bind:value={atprotoPassword}
-											placeholder="アプリパスワード（xxxx-xxxx-xxxx-xxxx）"
+											placeholder="PDS パスワード / アプリパスワード"
 											autocomplete="off" />
 										<button class="ghost sm" onclick={createAtprotoSession} disabled={atprotoBusy}>PDS セッション作成</button>
 									</div>
 									{#if atprotoStatus}<p class="muted small">{atprotoStatus}</p>{/if}
 									<p class="muted small">
-										セッション作成後は、公開（public）投稿が Bluesky にもクロスポストされ、Bluesky
-										投稿への返信・いいね・リポストも行えます。
+										セッション作成後は、公開（public）投稿が AT Protocol（PDS）にもクロスポストされ、AT Protocol
+										投稿への返信・いいね・リポストも行えます。投稿は同じ AT Protocol ネットワーク上の各 AppView（Bluesky / Blacksky など）から参照できます。
 									</p>
 									<p class="muted small">
 										インスタンスの AT Protocol ブリッジ:
 										{#if bridgeInfo?.atproto?.configured}
-											<strong>{bridgeInfo.atproto.handle || bridgeInfo.atproto.identifier}</strong>（個人設定なしで公開テキスト投稿が Bluesky へ自動投稿されます。AT Protocol の 300 graphemes / 3000 bytes 制限を守り、超過分は省略して via KNOTIA 表記を付けます）
+											<strong>{bridgeInfo.atproto.handle || bridgeInfo.atproto.identifier}</strong>{#if bridgeInfo.atproto.pds} <span class="muted small">@ {bridgeInfo.atproto.pds}</span>{/if}（個人設定なしで公開テキスト投稿が AT Protocol の PDS へ自動投稿されます。300 graphemes / 3000 bytes 制限を守り、超過分は省略して via KNOTIA 表記を付けます。Blacksky や自前 PDS のアカウントも指定できます）
 										{:else}
-											未設定（管理者が管理画面のインスタンス設定でブリッジアカウントを設定すると、ユーザー側の設定なしで投稿できるようになります）
+											未設定（管理者が管理画面のインスタンス設定でブリッジアカウントを設定すると、ユーザー側の設定なしで投稿できるようになります。Bluesky に限らず Blacksky / 自前 PDS のアカウントを指定可能です）
 										{/if}
 									</p>
 								</div>

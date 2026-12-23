@@ -97,6 +97,7 @@ func main() {
 		"atproto_jetstream":           envOr("KNOTIA_ATPROTO_JETSTREAM", atprotosync.DefaultJetstreamEndpoint),
 		"atproto_bridge_identifier":   envOr("KNOTIA_ATPROTO_BRIDGE_IDENTIFIER", ""),
 		"atproto_bridge_app_password": envOr("KNOTIA_ATPROTO_BRIDGE_APP_PASSWORD", ""),
+		"atproto_bridge_pds":          envOr("KNOTIA_ATPROTO_BRIDGE_PDS", ""),
 		"concrnt_servers":             envOr("KNOTIA_CONCRNT_SERVERS", concrnt.DefaultServerURL),
 		"matrix_homeserver":           envOr("KNOTIA_MATRIX_HOMESERVER", matrix.DefaultHomeserver),
 		"matrix_access_token":         envOr("KNOTIA_MATRIX_ACCESS_TOKEN", ""),
@@ -190,6 +191,7 @@ func main() {
 	logger.Info("nostr bridge identity ready", "npub", nostrBridgeKey.Npub, "key_file", nostrBridgePath)
 	atprotoAdapter := atproto.New()
 	atprotoAdapter.SetBridgeCredentials(cfg("atproto_bridge_identifier"), cfg("atproto_bridge_app_password"))
+	atprotoAdapter.SetBridgePDS(cfg("atproto_bridge_pds"))
 	concrntAdapter := concrnt.NewWithBases(nil, splitRelays(cfg("concrnt_servers")))
 	matrixHomeservers := splitRelays(cfg("matrix_homeserver"))
 	if len(matrixHomeservers) == 0 {
@@ -425,6 +427,7 @@ func main() {
 		}
 		atprotoSync.SetDefaultEndpoint(jetstream)
 		atprotoAdapter.SetBridgeCredentials(values["atproto_bridge_identifier"], values["atproto_bridge_app_password"])
+		atprotoAdapter.SetBridgePDS(values["atproto_bridge_pds"])
 		if atprotoAdapter.BridgeConfigured() {
 			go func() {
 				loginCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

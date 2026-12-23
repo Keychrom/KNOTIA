@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// AT Protocol / Bluesky post limits: 300 graphemes and 3000 UTF-8 bytes.
+	// AT Protocol standard post limits (Bluesky lexicon): 300 graphemes and 3000 UTF-8 bytes.
 	maxPostGraphemes = 300
 	maxPostBytes     = 3000
 	bridgeAccountID  = "urn:knotia:bridge:atproto"
@@ -31,6 +31,35 @@ func (a *Adapter) SetBridgeCredentials(identifier, appPassword string) {
 	if changed {
 		a.DeleteSession(bridgeAccountID)
 	}
+}
+
+// SetBridgePDS sets an optional explicit PDS base URL for the bridge account.
+// Empty uses the #atproto_pds service endpoint discovered from the DID
+// document, so any standards-compliant AT Protocol PDS (including Blacksky or
+// self-hosted PDS instances) works without this override.
+func (a *Adapter) SetBridgePDS(pds string) {
+	pds = strings.TrimRight(strings.TrimSpace(pds), "/")
+	a.bridgeCredMu.Lock()
+	changed := a.bridgePDS != pds
+	a.bridgePDS = pds
+	a.bridgeCredMu.Unlock()
+	if changed {
+		a.DeleteSession(bridgeAccountID)
+	}
+}
+
+// BridgePDS returns the PDS base URL used by the bridge session, or the
+// configured override before login.
+func (a *Adapter) BridgePDS() string {
+	a.mu.RLock()
+	sess := a.sessions[bridgeAccountID]
+	a.mu.RUnlock()
+	if sess != nil && sess.PDS != "" {
+		return sess.PDS
+	}
+	a.bridgeCredMu.RLock()
+	defer a.bridgeCredMu.RUnlock()
+	return a.bridgePDS
 }
 
 // BridgeConfigured reports whether instance bridge credentials are present.
@@ -70,12 +99,12 @@ func (a *Adapter) EnsureBridgeSession(ctx context.Context) error {
 		return nil
 	}
 	a.bridgeCredMu.RLock()
-	id, pass := a.bridgeIdentifier, a.bridgeAppPassword
+	id, pass, pds := a.bridgeIdentifier, a.bridgeAppPassword, a.bridgePDS
 	a.bridgeCredMu.RUnlock()
 	if id == "" || pass == "" {
 		return fmt.Errorf("%w: AT Protocol bridge credentials are not configured", adapter.ErrUnauthorized)
 	}
-	_, _, _, err := a.CreateSession(ctx, bridgeAccountID, id, pass)
+	_, _, _, err := a.createSession(ctx, bridgeAccountID, id, pass, pds)
 	return err
 }
 
@@ -103,10 +132,10 @@ func truncateGraphemes(s string, maxGraphemes, maxBytes int) string {
 
 func validatePostText(text string) error {
 	if graphemeCount(text) > maxPostGraphemes {
-		return fmt.Errorf("atproto: post text exceeds the 300-grapheme Bluesky limit")
+		return fmt.Errorf("atproto: post text exceeds the 300-grapheme AT Protocol limit")
 	}
 	if len(text) > maxPostBytes {
-		return fmt.Errorf("atproto: post text exceeds the 3000-byte Bluesky limit")
+		return fmt.Errorf("atproto: post text exceeds the 3000-byte AT Protocol limit")
 	}
 	return nil
 }

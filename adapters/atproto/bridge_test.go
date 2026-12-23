@@ -105,3 +105,31 @@ func TestATProtoPersonalPublishRejectsAttachmentsAndOverlongText(t *testing.T) {
 		t.Errorf("301 graphemes should be rejected")
 	}
 }
+
+func TestATProtoBridgeUsesArbitraryPDS(t *testing.T) {
+	mock := newMockATProto(t)
+	// Treat the mock PDS as a non-Bluesky AT Protocol PDS (for example Blacksky
+	// or a self-hosted PDS) via explicit PDS override with a DID identifier.
+	a := atproto.NewWithOptions(mock.server.Client(), "http://127.0.0.1:1")
+	a.SetBridgeCredentials("did:plc:alice", "app-password")
+	a.SetBridgePDS(mock.server.URL)
+	if !a.BridgeConfigured() || a.BridgePDS() != mock.server.URL {
+		t.Fatalf("bridge config = configured %v pds %q", a.BridgeConfigured(), a.BridgePDS())
+	}
+	ctx := context.Background()
+	res, err := a.PublishBridge(ctx, "post through custom PDS", "Alice")
+	if err != nil {
+		t.Fatalf("PublishBridge via custom PDS: %v", err)
+	}
+	if !res.Delivered || !strings.HasPrefix(res.ObjectID, "at://did:plc:alice/app.bsky.feed.post/") {
+		t.Errorf("result = %+v", res)
+	}
+	if a.BridgeHandle() != "alice.example" || a.BridgePDS() != mock.server.URL {
+		t.Errorf("session handle %q pds %q", a.BridgeHandle(), a.BridgePDS())
+	}
+	mock.mu.Lock()
+	defer mock.mu.Unlock()
+	if len(mock.records) != 1 || mock.records[0].Repo != "did:plc:alice" || mock.records[0].Collection != "app.bsky.feed.post" {
+		t.Errorf("records = %+v", mock.records)
+	}
+}

@@ -375,7 +375,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: router delivery target gating and API target validation; Concrnt subkey parse/sign/recover Node verification; full Go/Svelte checks
 - [x] Specs (`core/objects.md`, `interoperability/concrnt.md`, `interoperability/matrix.md`), READMEs and release notes `server/release/releases/0.8.21.json`
 
-## v0.8.22 — Major update: zero-setup Nostr/AT Protocol bridges & immediate Concrnt timeline ingestion (current)
+## v0.8.22 — Major update: zero-setup Nostr/AT Protocol bridges & immediate Concrnt timeline ingestion
 
 - [x] Nostr instance bridge: auto-generated/persisted operator key (`var/nostr-bridge-key.json` / `KNOTIA_NOSTR_BRIDGE_KEY_FILE`), `POST /api/v1/nostr/bridge/post` signs kind 1 notes with `client`/hashtag tags and `— <name> (<handle>) via KNOTIA` attribution; 32 KiB limit; public text-only; personal key still preferred
 - [x] AT Protocol instance bridge: admin settings `atproto_bridge_identifier` / `atproto_bridge_app_password` (env aliases), lazy/in-memory PDS session, router fallback when no verified linked identity, `GET /api/v1/bridges` status; respects 300 graphemes / 3000 bytes with grapheme-safe truncation + attribution; rejects media/polls/quotes; personal linked session still preferred
@@ -385,9 +385,18 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: Nostr bridge key persistence/signing/relay publish, ATProto bridge limits/truncation/facets/attachment rejection, router bridge fallback, API bridge status/Nostr bridge endpoint, Concrnt committed mapping/ingestion idempotency
 - [x] Docs/specs/env/release notes `server/release/releases/0.8.22.json`
 
+## v0.8.23 — AT Protocol PDS generalization (Bluesky / Blacksky / self-hosted) (current)
+
+- [x] Clarified and generalized AT Protocol publishing as PDS-record writes (`com.atproto.repo.createRecord` of `app.bsky.feed.post`), not a Bluesky-only API; UI/status/error wording updated from Bluesky-specific to AT Protocol/PDS
+- [x] Optional `atproto_bridge_pds` / `KNOTIA_ATPROTO_BRIDGE_PDS` override (runtime admin setting) for non-standard or self-hosted PDS deployments; blank continues to use `#atproto_pds` from the DID document
+- [x] `GET /api/v1/bridges` now includes the resolved/configured bridge `pds` URL; Settings → 連携・Identity displays handle @ PDS
+- [x] Tests: bridge publish through an explicit arbitrary/custom PDS using DID identifier; existing PDS/session/bridge tests; full checks
+- [x] Spec/README/env/release notes `server/release/releases/0.8.23.json` (including Blacksky standard posts vs AppView-only `community.blacksky.feed.*`)
+
 ## Later
 
 - [ ] Additional migration polish (remote ActivityPub alsoKnownAs setup guidance, moving media/DMs)
 - [ ] Matrix E2EE decryption and full incremental sync (browser room joining and writes shipped in v0.8.20)
+- [ ] Blacksky/AppView-specific custom lexicons and private community posts
 - [ ] Custom protocol support via external adapter plugins
 - [ ] Third-party clients using the SDK and public API

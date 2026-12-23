@@ -43,6 +43,7 @@ type Adapter struct {
 	bridgeCredMu      sync.RWMutex
 	bridgeIdentifier  string
 	bridgeAppPassword string
+	bridgePDS         string
 	bridgeLoginMu     sync.Mutex
 }
 

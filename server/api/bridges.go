@@ -27,6 +27,7 @@ type ATProtoBridge interface {
 	BridgeConfigured() bool
 	BridgeIdentifier() string
 	BridgeHandle() string
+	BridgePDS() string
 }
 
 // handleBridges reports non-secret status of the instance posting bridges.
@@ -47,6 +48,9 @@ func (s *Server) handleBridges(w http.ResponseWriter, r *http.Request) {
 		if configured {
 			atproto["identifier"] = s.atprotoBridge.BridgeIdentifier()
 			atproto["handle"] = s.atprotoBridge.BridgeHandle()
+			if pds := s.atprotoBridge.BridgePDS(); pds != "" {
+				atproto["pds"] = pds
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"nostr": nostr, "atproto": atproto})

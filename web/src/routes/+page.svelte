@@ -1498,14 +1498,12 @@
 				if (view === 'bookmarks') {
 					bookmarkedPosts = bookmarkedPosts.filter((p) => p.id !== post.id);
 				}
-				notice = 'ブックマークを解除しました';
 			} else {
 				await api.bookmarkPost(post.id);
 				patchPostEverywhere(post.id, { bookmarked: true });
 				if (view === 'bookmarks' && !bookmarkedPosts.some((p) => p.id === post.id)) {
 					bookmarkedPosts = [{ ...post, bookmarked: true }, ...bookmarkedPosts];
 				}
-				notice = 'ブックマークに保存しました';
 			}
 		} catch (e) {
 			error = describeError(e);
@@ -1528,7 +1526,6 @@
 				display_name: author.display_name,
 				protocol: author.protocol
 			});
-			notice = `${author.display_name || author.handle || author.id} をミュートしました`;
 			await reloadAfterSafetyChange();
 		} catch (e) {
 			error = describeError(e);
@@ -1558,7 +1555,6 @@
 				display_name: author.display_name,
 				protocol: author.protocol
 			});
-			notice = `${author.display_name || author.handle || author.id} をブロックしました`;
 			await reloadAfterSafetyChange();
 		} catch (e) {
 			error = describeError(e);
@@ -1658,7 +1654,6 @@
 		try {
 			const res = await api.votePoll(post.id, optionIds);
 			replacePost(res.post);
-			notice = '投票しました';
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -1679,7 +1674,6 @@
 				poll: { close: true }
 			});
 			replacePost(res.post);
-			notice = '投票を締め切りました';
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -1710,7 +1704,6 @@
 			replacePost(updated);
 			editingPostId = null;
 			lastDeliveries = res.deliveries ?? [];
-			notice = '投稿を編集しました';
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -4475,7 +4468,6 @@
 			if (userProfile.is_following && userProfile.follow_id) {
 				await api.unfollow(userProfile.follow_id);
 				userProfile = { ...userProfile, is_following: false, follow_id: undefined };
-				notice = 'フォローを解除しました';
 			} else {
 				const raw = userProfile.handle || userProfile.id;
 				const target =
@@ -4488,7 +4480,6 @@
 				const follow = res.follow as { id?: string } | undefined;
 				userProfile = { ...userProfile, is_following: true, follow_id: follow?.id };
 				if (res.delivery) lastDeliveries = [res.delivery];
-				notice = 'フォローしました';
 			}
 			await refreshMe();
 		} catch (e) {
@@ -4556,7 +4547,6 @@
 		try {
 			await api.unfollow(follow.id);
 			followListItems = followListItems.filter((item) => item.id !== follow.id);
-			notice = 'フォローを解除しました';
 			await refreshMe();
 		} catch (e) {
 			error = describeError(e);
@@ -4814,13 +4804,7 @@
 				if (view === 'profile') await loadProfilePosts();
 			}
 			const failCount = failures.length;
-			if (failCount > 0) {
-				notice = `投稿結果: 失敗 ${failCount} 件`;
-				composerOpen = true;
-			} else {
-				notice = '投稿しました';
-				composerOpen = false;
-			}
+			composerOpen = failCount > 0;
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -4856,8 +4840,7 @@
 				for (const m of content.matchAll(/#([\p{L}\p{N}_]+)/gu)) tags.push(['t', m[1].toLowerCase()]);
 				const signed = await signNostrEvent(1, content, tags);
 				if (!signed) throw new Error('Nostr イベントに署名できませんでした');
-				const res = await api.publishNostrEvent(signed as unknown as Record<string, unknown>);
-				notice = `Nostr に返信を送信しました (${res.accepted_relays}/${res.total_relays} リレー)`;
+				await api.publishNostrEvent(signed as unknown as Record<string, unknown>);
 				replyingTo = null;
 				replyText = '';
 				return;
@@ -4951,15 +4934,9 @@
 			await loadTimeline();
 			if (view === 'profile') await loadProfilePosts();
 			await refreshMe();
-			if (results.length > 0) {
-				const okCount = results.filter((r) => r.ok).length;
-				const failures = results.filter((r) => !r.ok);
-				notice = `投稿を削除しました（連携先: 成功 ${okCount} / 失敗 ${failures.length}）`;
-				if (failures.length > 0) {
-					notice += ` — ${failures.map((f) => `${f.target}: ${f.message}`).join(' / ')}`;
-				}
-			} else {
-				notice = '投稿を削除しました';
+			const failures = results.filter((r) => !r.ok);
+			if (failures.length > 0) {
+				notice = `削除に失敗した連携先があります — ${failures.map((f) => `${f.target}: ${f.message}`).join(' / ')}`;
 			}
 		} catch (e) {
 			error = describeError(e);
@@ -5067,10 +5044,7 @@
 			signed = await signNostrEvent(6, '', tags);
 		}
 		if (!signed) throw new Error('Nostr イベントに署名できませんでした');
-		const res = await api.publishNostrEvent(signed as unknown as Record<string, unknown>);
-		notice = removing
-			? `Nostr のリアクションを取り消しました (${res.accepted_relays}/${res.total_relays} リレー)`
-			: `Nostr に配信しました (${res.accepted_relays}/${res.total_relays} リレー)`;
+		await api.publishNostrEvent(signed as unknown as Record<string, unknown>);
 		// The server mirrors the client-signed event into its local store.
 		const updated = await api.post(post.id);
 		applyReactionUpdate(post.id, updated);
@@ -5104,16 +5078,8 @@
 			} else {
 				res = await api.repost(post.id);
 			}
-			if (res.delivery) {
-				lastDeliveries = [res.delivery];
-				if (res.delivery.lossy) {
-					notice = '変換先プロトコルが絵文字リアクションに未対応のため、Like として送信しました（lossy）。';
-				}
-			}
+			if (res.delivery) lastDeliveries = [res.delivery];
 			applyReactionUpdate(post.id, { ...post, reactions: res.summary });
-			if (removing || (kind === 'like' && post.reactions.viewer_liked)) {
-				notice = kind === 'like' ? 'いいねを取り消しました' : 'リアクションを取り消しました';
-			}
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -5134,7 +5100,6 @@
 		try {
 			const res = await api.follow(target);
 			if (res.delivery) lastDeliveries = [res.delivery];
-			notice = `フォローしました: ${rawTarget}`;
 			await refreshMe();
 		} catch (e) {
 			error = describeError(e);
@@ -5531,11 +5496,15 @@
 				<button class="icon-btn" onclick={() => toggleQuote(post)} title="引用" aria-label="引用">
 					<Icon name="quote" size={17} />
 				</button>
-				<button class="icon-btn" onclick={() => interact('repost', post)} title="リポスト" aria-label="リポスト">
-					<Icon name="repost" size={18} />
-					{#if post.reactions.reposts > 0}<span>{post.reactions.reposts}</span>{/if}
-				</button>
-				<span class="like-wrap">
+				<span class="action-stat">
+					<button class="icon-btn" onclick={() => interact('repost', post)} title="リポスト" aria-label="リポスト">
+						<Icon name="repost" size={18} />
+					</button>
+					{#if post.reactions.reposts > 0}
+						<span class="action-count" aria-label={`リポスト ${post.reactions.reposts}`}>{post.reactions.reposts}</span>
+					{/if}
+				</span>
+				<span class="action-stat like-wrap">
 					<button
 						class="icon-btn like-btn {post.reactions.viewer_liked ? 'active liked' : ''}"
 						onclick={() => interact('like', post)}
@@ -5546,7 +5515,7 @@
 					</button>
 					{#if (post.reactions.likes ?? 0) > 0 || post.reactions.viewer_liked}
 						<button
-							class="like-count {post.reactions.viewer_liked ? 'active' : ''}"
+							class="action-count like-count"
 							onclick={() => toggleLikeBreakdown(post.id)}
 							title="プラットフォーム別のいいね数"
 							aria-label="プラットフォーム別のいいね数">

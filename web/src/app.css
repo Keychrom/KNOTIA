@@ -3609,3 +3609,110 @@ img.avatar {
 		border-radius: 16px 16px 12px 12px;
 	}
 }
+
+
+/* ---------- v0.8.34 follow-up: equal action spacing, stable counts, minimal liked state ---------- */
+
+.post-actions {
+	gap: 0;
+}
+
+.post-actions > .icon-btn,
+.post-actions > .action-stat {
+	flex: 0 0 42px;
+	width: 42px;
+	height: 34px;
+}
+
+.post-actions > .icon-btn,
+.post-actions .action-stat .icon-btn {
+	width: 42px;
+	height: 34px;
+	min-width: 0;
+	min-height: 0;
+	padding: 0;
+	justify-content: center;
+}
+
+.action-stat {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.action-stat .icon-btn {
+	flex: 1 1 auto;
+}
+
+.action-count {
+	position: absolute;
+	right: 0;
+	top: 50%;
+	transform: translateY(-50%);
+	border: none;
+	background: transparent;
+	color: var(--muted);
+	font-size: 10px;
+	font-weight: 600;
+	line-height: 1;
+	padding: 0;
+	width: 12px;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
+
+button.action-count {
+	pointer-events: auto;
+	cursor: pointer;
+}
+
+.like-wrap .icon-btn:hover,
+.like-wrap .icon-btn:focus-visible {
+	background: transparent;
+}
+
+.like-btn.active,
+.like-btn.liked,
+.like-btn.active:hover,
+.like-btn.liked:hover {
+	color: var(--accent);
+	background: transparent;
+}
+
+.like-count,
+.like-count:hover,
+.like-count.active,
+.like-count.active:hover {
+	color: var(--muted);
+	background: transparent;
+}
+
+.like-btn:focus-visible,
+.like-count:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+	border-radius: 8px;
+}
+
+@media (max-width: 760px) {
+	.post-actions > .icon-btn,
+	.post-actions > .action-stat {
+		flex-basis: 40px;
+		width: 40px;
+		height: 38px;
+	}
+	.post-actions > .icon-btn,
+	.post-actions .action-stat .icon-btn {
+		width: 40px;
+		height: 38px;
+		min-width: 0;
+		min-height: 0;
+		padding: 0;
+	}
+	.action-count {
+		width: 11px;
+		font-size: 9.5px;
+	}
+}

@@ -65,10 +65,15 @@ For viewports `<= 760px`:
 
 - Like buttons show the KNOTIA like count by default; hovering/focusing (or
   tapping the count) reveals per-platform like counts from `by_protocol`.
-- Active like state is highlighted (`aria-pressed`, filled icon, accent
-  background). Pressing like again removes it. Emoji reaction pills and the
+- Active like state is shown only by the star icon turning accent-colored and
+  filled (`aria-pressed`); there is no background circle or highlighted count
+  pill (v0.8.35). Pressing like again removes it. Emoji reaction pills and the
   picker toggle the viewer's reaction and render custom emoji images when
   `emoji_urls` is present.
+- The post action bar uses fixed-width equal-spaced cells; like/repost counts
+  are overlaid at the cell edge so counts appearing or changing never shift
+  the surrounding icons. Routine interaction successes do not show the top
+  notification banner (only errors/failures do).
 - The protocol filter chips were removed from the Home timeline header and
   moved to Settings → プロトコル・配信 → タイムライン表示 (persisted in
   `localStorage`).

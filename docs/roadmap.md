@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.34 — Per-platform reactions, like toggle, and feed/composer UI cleanup (current)
+## v0.8.35 — Action notification cleanup and stable action bar (current)
+
+- [x] Routine action success banners removed (like/unlike/react, bookmark, mute/block, poll, follow/unfollow, edit, reply, post success); failures/errors remain
+- [x] Post action bar uses fixed-width equal-spaced cells; repost/like counts overlay the cell edge so icons never shift when counts change
+- [x] Liked state is just a purple/filled star (no background circle, no colored count pill); count stays plain muted text
+- [x] Service worker cache bumped; release notes `server/release/releases/0.8.35.json`
+
+## v0.8.34 — Per-platform reactions, like toggle, and feed/composer UI cleanup
 
 - [x] Reaction summary `by_protocol` breakdown (knotia/activitypub/nostr/concrnt/matrix/atproto), `emoji_urls`, viewer state (`viewer_liked`, `viewer_reposted`, `viewer_emojis`, event IDs)
 - [x] Like button defaults to KNOTIA likes; hover/focus/tap shows per-platform like counts; active liked styling with `aria-pressed`

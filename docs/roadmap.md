@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.48 — Fluxer & Zulip chat integrations (current)
+## v0.8.49 — Chat service rail toggles (current)
+
+- [x] Settings → 表示設定 → ナビゲーション に「チャットサービス」タブ: KNOTIA DM / Linoa / Fluxer / Zulip の表示スイッチ、最後の1つはオフ不可、現在のサービスをオフにした場合は残りのサービスへ自動切替
+- [x] `knotia-nav-config-v1` に `chatServices` を保存（既存設定は全サービス表示、初期設定に戻すで全サービスへ復元）
+- [x] サービスレールの非表示対応、チャット連携設定の「開く」/ Linoa OAuth 完了時の自動再有効化、モバイル・ペイン切替との整合
+- [x] Specs (`core/settings.md`, `core/web-pwa.md` §12, `core/integrations.md`), READMEs, release notes `server/release/releases/0.8.49.json`; Svelte check/build + Go tests
+
+## v0.8.48 — Fluxer & Zulip chat integrations
 
 - [x] Fluxer provider (`server/integration/fluxer.go`): bot/user-session token credentials, `/.well-known/fluxer` API discovery, guilds as communities, text channels, messages, invites, members, discover/join; `POST /api/v1/integrations/fluxer/credentials`
 - [x] Zulip provider (`server/integration/zulip.go`): email + API key Basic auth, single `org` community, subscribed streams as channels, topic listing, topic-filtered message list/send/delete, stream create/edit/archive, members

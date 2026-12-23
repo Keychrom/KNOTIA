@@ -114,3 +114,11 @@ Settings → 表示設定 → ナビゲーション → サイドバー (v0.8.47
 narrow sidebar with tooltips) and 文字のみ (labels without icons). The choice is
 saved in localStorage `knotia-nav-config-v1` as `sidebarDisplay`
 (`both | icon | text`) and applies to the desktop sidebar only.
+
+Settings → 表示設定 → ナビゲーション → チャットサービス (v0.8.49) toggles which
+services appear in the Messages workspace service rail (KNOTIA DM, Linoa,
+Fluxer, Zulip). The enabled list is persisted in `knotia-nav-config-v1` as
+`chatServices` (`local | linoa | fluxer | zulip`), defaults to all four, and
+prevents turning off the last enabled service. Disabling the active service
+switches to the first remaining service; opening a service from the chat
+integration settings automatically re-enables it.

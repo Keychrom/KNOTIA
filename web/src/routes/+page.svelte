@@ -215,11 +215,18 @@
 		icon: string;
 	}
 	type SidebarDisplayMode = 'both' | 'icon' | 'text';
+	type ChatServiceId = 'local' | 'linoa' | 'fluxer' | 'zulip';
+	interface ChatServiceDef {
+		id: ChatServiceId;
+		label: string;
+		description: string;
+	}
 	interface NavConfig {
 		sidebar: NavItemId[];
 		mobile: NavItemId[];
 		mobileHideDuplicates: boolean;
 		sidebarDisplay: SidebarDisplayMode;
+		chatServices: ChatServiceId[];
 	}
 	const NAV_ITEMS: NavItemDef[] = [
 		{ id: 'home', label: 'ホーム', icon: 'home' },
@@ -237,6 +244,13 @@
 		{ id: 'updates', label: '更新履歴', icon: 'history' },
 		{ id: 'profile', label: 'プロフィール', icon: 'user' }
 	];
+	const CHAT_SERVICES: ChatServiceDef[] = [
+		{ id: 'local', label: 'KNOTIA DM', description: 'KNOTIA のダイレクトメッセージ' },
+		{ id: 'linoa', label: 'Linoa', description: 'Linoa のコミュニティ・チャンネル' },
+		{ id: 'fluxer', label: 'Fluxer', description: 'Fluxer のサーバー・チャンネル' },
+		{ id: 'zulip', label: 'Zulip', description: 'Zulip のチャンネル・トピック' }
+	];
+	const DEFAULT_CHAT_SERVICES: ChatServiceId[] = ['local', 'linoa', 'fluxer', 'zulip'];
 	const DEFAULT_NAV_CONFIG: NavConfig = {
 		sidebar: [
 			'home',
@@ -256,7 +270,8 @@
 		],
 		mobile: ['home', 'notifications', 'messages', 'search'],
 		mobileHideDuplicates: false,
-		sidebarDisplay: 'both'
+		sidebarDisplay: 'both',
+		chatServices: [...DEFAULT_CHAT_SERVICES]
 	};
 	const NAV_CONFIG_STORAGE_KEY = 'knotia-nav-config-v1';
 	const MOBILE_NAV_LIMIT = 4;
@@ -714,7 +729,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.48');
+	let currentVersion = $state('0.8.49');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -745,7 +760,7 @@
 	let settingsSection = $state<SettingsSection>('profile');
 	let settingsSub = $state('');
 	let navConfig = $state<NavConfig>(cloneNavConfig());
-	let navSettingsTab = $state<'sidebar' | 'mobile'>('sidebar');
+	let navSettingsTab = $state<'sidebar' | 'mobile' | 'services'>('sidebar');
 	let navAddOpen = $state(false);
 	let navDrag = $state<{ list: 'sidebar' | 'mobile'; id: NavItemId } | null>(null);
 	let navSettingsNotice = $state('');
@@ -1226,11 +1241,14 @@
 	let availableMobileNavItems = $derived(
 		NAV_ITEMS.filter((item) => !navConfig.mobile.includes(item.id))
 	);
+	let navListTab = $derived<'sidebar' | 'mobile'>(
+		navSettingsTab === 'mobile' ? 'mobile' : 'sidebar'
+	);
 	let editingNavItems = $derived(
-		navSettingsTab === 'sidebar' ? sidebarNavItems : mobileNavItems
+		navListTab === 'sidebar' ? sidebarNavItems : mobileNavItems
 	);
 	let availableEditingNavItems = $derived(
-		navSettingsTab === 'sidebar' ? availableSidebarNavItems : availableMobileNavItems
+		navListTab === 'sidebar' ? availableSidebarNavItems : availableMobileNavItems
 	);
 	let mobileDrawerNavItems = $derived(
 		navConfig.mobileHideDuplicates
@@ -1503,7 +1521,8 @@
 			sidebar: [...DEFAULT_NAV_CONFIG.sidebar],
 			mobile: [...DEFAULT_NAV_CONFIG.mobile],
 			mobileHideDuplicates: DEFAULT_NAV_CONFIG.mobileHideDuplicates,
-			sidebarDisplay: DEFAULT_NAV_CONFIG.sidebarDisplay
+			sidebarDisplay: DEFAULT_NAV_CONFIG.sidebarDisplay,
+			chatServices: [...DEFAULT_NAV_CONFIG.chatServices]
 		};
 	}
 
@@ -1520,6 +1539,15 @@
 		return result;
 	}
 
+	function sanitizeChatServices(value: unknown): ChatServiceId[] {
+		if (Array.isArray(value)) {
+			const enabled = new Set(value.filter((item): item is string => typeof item === 'string'));
+			const filtered = CHAT_SERVICES.map((service) => service.id).filter((id) => enabled.has(id));
+			if (filtered.length > 0) return filtered;
+		}
+		return [...DEFAULT_CHAT_SERVICES];
+	}
+
 	function loadNavConfig() {
 		if (typeof localStorage === 'undefined') return;
 		try {
@@ -1534,8 +1562,12 @@
 				sidebar: sanitizeNavList(parsed.sidebar, DEFAULT_NAV_CONFIG.sidebar),
 				mobile: sanitizeNavList(parsed.mobile, DEFAULT_NAV_CONFIG.mobile).slice(0, MOBILE_NAV_LIMIT),
 				mobileHideDuplicates: parsed.mobileHideDuplicates === true,
-				sidebarDisplay
+				sidebarDisplay,
+				chatServices: sanitizeChatServices(parsed.chatServices)
 			};
+			if (!navConfig.chatServices.includes(chatSource)) {
+				chatSource = navConfig.chatServices[0] ?? 'local';
+			}
 		} catch {
 			// ignore malformed navigation preferences
 		}
@@ -1570,7 +1602,7 @@
 		void switchView(id);
 	}
 
-	function setNavSettingsTab(tab: 'sidebar' | 'mobile') {
+	function setNavSettingsTab(tab: 'sidebar' | 'mobile' | 'services') {
 		navSettingsTab = tab;
 		navAddOpen = false;
 		navSettingsNotice = '';
@@ -1616,6 +1648,45 @@
 		navConfig = { ...navConfig, sidebarDisplay: mode };
 		saveNavConfig();
 		navSettingsNotice = '';
+	}
+
+	function chatServiceEnabled(id: ChatServiceId): boolean {
+		return navConfig.chatServices.includes(id);
+	}
+
+	function ensureChatServiceVisible(id: ChatServiceId) {
+		if (navConfig.chatServices.includes(id)) return;
+		navConfig = {
+			...navConfig,
+			chatServices: CHAT_SERVICES.map((service) => service.id).filter(
+				(sid) => sid === id || navConfig.chatServices.includes(sid)
+			)
+		};
+		saveNavConfig();
+	}
+
+	function toggleChatService(id: ChatServiceId) {
+		const label = CHAT_SERVICES.find((service) => service.id === id)?.label ?? id;
+		const enabled = chatServiceEnabled(id);
+		if (enabled && navConfig.chatServices.length <= 1) {
+			navSettingsNotice = 'メッセージサービスは少なくとも1つ表示してください。';
+			return;
+		}
+		const nextIds: ChatServiceId[] = enabled
+			? navConfig.chatServices.filter((sid) => sid !== id)
+			: CHAT_SERVICES.map((service) => service.id).filter(
+					(sid) => sid === id || navConfig.chatServices.includes(sid)
+				);
+		navConfig = { ...navConfig, chatServices: nextIds };
+		saveNavConfig();
+		navSettingsNotice = enabled
+			? label + ' をサービスレールから非表示にしました。'
+			: label + ' をサービスレールに表示しました。';
+		if (enabled && chatSource === id) {
+			const fallback = nextIds[0] ?? 'local';
+			if (view === 'messages') selectChatSource(fallback);
+			else chatSource = fallback;
+		}
 	}
 
 	function resetNavConfig() {
@@ -3921,6 +3992,9 @@
 	}
 
 	function selectChatSource(source: 'local' | 'linoa' | 'fluxer' | 'zulip') {
+		if (!navConfig.chatServices.includes(source)) {
+			source = navConfig.chatServices[0] ?? 'local';
+		}
 		const previous = chatSource;
 		chatSource = source;
 		if (previous !== source) {
@@ -4835,6 +4909,7 @@
 				void loadLinoaWorkspace();
 				if (settingsOpen) selectSettingsSection('links', 'chats');
 				else if (view === 'messages') {
+					ensureChatServiceVisible('linoa');
 					chatSource = 'linoa';
 					scheduleLinoaPoll();
 				}
@@ -5547,6 +5622,9 @@
 			} else if (target === 'notifications') {
 				await loadNotifications();
 			} else if (target === 'messages') {
+				if (!chatServiceEnabled(chatSource)) {
+					chatSource = navConfig.chatServices[0] ?? 'local';
+				}
 				if (chatSource === 'local' && activeDMId) await loadActiveDMMessages(true);
 				else if (chatSource === 'local') await loadDMConversations();
 				await loadIntegrations();
@@ -9872,6 +9950,7 @@
 						<div class="dm-rail-brand" title="KNOTIA メッセージ">
 							<img src="/logo.png" alt="" />
 						</div>
+						{#if chatServiceEnabled('local')}
 						<button
 							class="dm-rail-btn {chatSource === 'local' ? 'active' : ''}"
 							onclick={() => selectChatSource('local')}
@@ -9880,6 +9959,8 @@
 							<Icon name="mail" size={20} />
 							{#if dmUnreadCount > 0}<span class="dm-rail-badge">{dmUnreadCount > 99 ? '99+' : dmUnreadCount}</span>{/if}
 						</button>
+						{/if}
+						{#if chatServiceEnabled('linoa')}
 						<button
 							class="dm-rail-btn {chatSource === 'linoa' ? 'active' : ''}"
 							onclick={() => selectChatSource('linoa')}
@@ -9888,6 +9969,8 @@
 							<span class="dm-rail-glyph linoa">L</span>
 							{#if linoaConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
 						</button>
+						{/if}
+						{#if chatServiceEnabled('fluxer')}
 						<button
 							class="dm-rail-btn {chatSource === 'fluxer' ? 'active' : ''}"
 							onclick={() => selectChatSource('fluxer')}
@@ -9896,6 +9979,8 @@
 							<span class="dm-rail-glyph fluxer">F</span>
 							{#if fluxerConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
 						</button>
+						{/if}
+						{#if chatServiceEnabled('zulip')}
 						<button
 							class="dm-rail-btn {chatSource === 'zulip' ? 'active' : ''}"
 							onclick={() => selectChatSource('zulip')}
@@ -9904,6 +9989,7 @@
 							<span class="dm-rail-glyph zulip">Z</span>
 							{#if zulipConnection?.needs_reconnect}<span class="dm-rail-dot" title="再接続が必要"></span>{/if}
 						</button>
+						{/if}
 						<div class="dm-rail-spacer"></div>
 						<button
 							class="dm-rail-btn"
@@ -12365,7 +12451,7 @@
 							<div class="settings-card {settingsSub === 'navigation' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="sliders" size={16} /> ナビゲーション</h2>
 								<p class="muted small">
-									サイドバーとモバイルの下部バーに表示する項目を、並び替え・追加・削除できます。変更はこのブラウザー（localStorage）に保存されます。
+									サイドバーとモバイルの下部バーに表示する項目の並び替え・追加・削除と、メッセージ画面のサービスレールに表示するサービスの切り替えができます。変更はこのブラウザー（localStorage）に保存されます。
 								</p>
 								{#if navSettingsNotice}
 									<div class="banner info" style="margin-bottom: 10px">{navSettingsNotice}</div>
@@ -12386,6 +12472,14 @@
 										aria-selected={navSettingsTab === 'mobile'}
 										onclick={() => setNavSettingsTab('mobile')}>
 										モバイルナビゲーション
+									</button>
+									<button
+										class="nav-settings-tab {navSettingsTab === 'services' ? 'active' : ''}"
+										type="button"
+										role="tab"
+										aria-selected={navSettingsTab === 'services'}
+										onclick={() => setNavSettingsTab('services')}>
+										チャットサービス
 									</button>
 								</div>
 								{#if navSettingsTab === 'sidebar'}
@@ -12426,6 +12520,40 @@
 										</p>
 									</div>
 								{/if}
+								{#if navSettingsTab === 'services'}
+									<p class="muted small nav-settings-hint">
+										メッセージ画面の左レールに表示するサービスです。オフにしたサービスはレールから隠れ、メッセージ画面を開いたときの選択対象からも外れます。
+									</p>
+									<div class="chat-service-list" role="list">
+										{#each CHAT_SERVICES as service (service.id)}
+											<div class="chat-service-row" role="listitem">
+												<span class="chat-service-icon {service.id}">
+													{#if service.id === 'local'}
+														<Icon name="mail" size={15} />
+													{:else}
+														{service.id === 'linoa' ? 'L' : service.id === 'fluxer' ? 'F' : 'Z'}
+													{/if}
+												</span>
+												<span class="chat-service-main">
+													<strong>{service.label}</strong>
+													<span class="muted small">{service.description}</span>
+												</span>
+												<button
+													class="toggle-switch {chatServiceEnabled(service.id) ? 'on' : ''}"
+													type="button"
+													role="switch"
+													aria-checked={chatServiceEnabled(service.id)}
+													aria-label="{service.label} をサービスレールに表示"
+													onclick={() => toggleChatService(service.id)}>
+													<span class="toggle-switch-knob"></span>
+												</button>
+											</div>
+										{/each}
+									</div>
+									<p class="muted small chat-service-count">
+										{navConfig.chatServices.length} / {CHAT_SERVICES.length} 件のサービスを表示中
+									</p>
+								{:else}
 								<p class="muted small nav-settings-hint">
 									{navSettingsTab === 'sidebar'
 										? 'サイドバーに表示する項目です。ドラッグハンドルまたは矢印ボタンで並び替えできます。'
@@ -12436,9 +12564,9 @@
 										<div
 											class="nav-settings-row {navDrag?.id === item.id ? 'dragging' : ''}"
 											draggable="true"
-											ondragstart={(e) => onNavDragStart(e, navSettingsTab, item.id)}
+											ondragstart={(e) => onNavDragStart(e, navListTab, item.id)}
 											ondragover={(e) => e.preventDefault()}
-											ondrop={(e) => onNavDrop(e, navSettingsTab, item.id)}
+											ondrop={(e) => onNavDrop(e, navListTab, item.id)}
 											ondragend={onNavDragEnd}
 											role="listitem">
 											<span class="nav-drag-handle" aria-hidden="true"><Icon name="grip" size={16} /></span>
@@ -12451,7 +12579,7 @@
 												<button
 													class="icon-btn"
 													type="button"
-													onclick={() => moveNavItem(navSettingsTab, item.id, -1)}
+													onclick={() => moveNavItem(navListTab, item.id, -1)}
 													disabled={index === 0}
 													title="上へ移動"
 													aria-label="{item.label} を上へ移動">
@@ -12460,7 +12588,7 @@
 												<button
 													class="icon-btn"
 													type="button"
-													onclick={() => moveNavItem(navSettingsTab, item.id, 1)}
+													onclick={() => moveNavItem(navListTab, item.id, 1)}
 													disabled={index === editingNavItems.length - 1}
 													title="下へ移動"
 													aria-label="{item.label} を下へ移動">
@@ -12469,7 +12597,7 @@
 												<button
 													class="icon-btn nav-remove-btn"
 													type="button"
-													onclick={() => removeNavItem(navSettingsTab, item.id)}
+													onclick={() => removeNavItem(navListTab, item.id)}
 													title="非表示にする"
 													aria-label="{item.label} を非表示にする">
 													<Icon name="close" size={15} />
@@ -12502,7 +12630,7 @@
 											<button
 												class="nav-add-item"
 												type="button"
-												onclick={() => addNavItem(navSettingsTab, item.id)}>
+												onclick={() => addNavItem(navListTab, item.id)}>
 												{@render navIcon(item, 15)}
 												<span>{item.label}</span>
 												<Icon name="plus" size={13} />
@@ -12512,6 +12640,7 @@
 											<p class="muted small">追加できる項目はありません。</p>
 										{/if}
 									</div>
+								{/if}
 								{/if}
 								{#if navSettingsTab === 'mobile'}
 									<label class="check-label" style="margin-top: 12px">
@@ -12858,6 +12987,7 @@
 													<button
 														class="primary sm"
 														onclick={() => {
+															ensureChatServiceVisible('linoa');
 															view = 'messages';
 															chatSource = 'linoa';
 															settingsOpen = false;
@@ -12954,6 +13084,7 @@
 													<button
 														class="primary sm"
 														onclick={() => {
+															ensureChatServiceVisible('fluxer');
 															view = 'messages';
 															chatSource = 'fluxer';
 															resetExternalWorkspace();
@@ -13053,6 +13184,7 @@
 													<button
 														class="primary sm"
 														onclick={() => {
+															ensureChatServiceVisible('zulip');
 															view = 'messages';
 															chatSource = 'zulip';
 															resetZulipWorkspace();

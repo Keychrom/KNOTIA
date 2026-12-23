@@ -23,7 +23,10 @@ normal shell:
 
 - **Service rail:** KNOTIA DM, Linoa, Fluxer and Zulip icons, plus a settings
   shortcut and account avatar. Unread local DMs and provider reconnect
-  warnings (`needs_reconnect`) are badged on the rail.
+  warnings (`needs_reconnect`) are badged on the rail. Individual services can
+  be hidden from Settings → 表示設定 → ナビゲーション → チャットサービス
+  (v0.8.49; `chatServices` in localStorage `knotia-nav-config-v1`, at least one
+  service remains enabled).
 - **List panel:** searchable local conversation list with a new-message button;
   for Linoa and Fluxer, a searchable community/server list that expands into
   channels and management actions; for Zulip, a searchable channel (stream)

@@ -251,3 +251,15 @@ For viewports `<= 760px`:
   write-only and cleared after connecting.
 - Mobile: `.dm-workspace.zulip-active` swaps the stream list and chat panes;
   the Zulip topic input wraps above the message box on narrow screens.
+
+## 12. Chat service rail toggles (v0.8.49)
+
+- Settings → 表示設定 → ナビゲーション gains a チャットサービス tab with
+  switches for KNOTIA DM, Linoa, Fluxer and Zulip. Disabled services are removed
+  from the Messages workspace service rail and cannot be selected.
+- The selection is saved in `knotia-nav-config-v1` as `chatServices`
+  (`local | linoa | fluxer | zulip`), defaults to all four, and keeps at least
+  one service enabled. Disabling the active service falls back to the first
+  remaining service; 「初期設定に戻す」 restores all services.
+- Opening Linoa/Fluxer/Zulip from Settings → チャット連携 (or completing the
+  Linoa OAuth flow) re-enables the target service if it was hidden.

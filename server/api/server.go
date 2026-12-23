@@ -115,6 +115,9 @@ type Server struct {
 	settingsApply    func(values map[string]string) error
 	accountMover     AccountMover
 	matrixService    *matrixsync.Service
+	concrntIngester  ConcrntIngester
+	nostrBridge      NostrBridge
+	atprotoBridge    ATProtoBridge
 }
 
 // SetCORSOrigin changes the allowed browser origin at runtime.
@@ -147,6 +150,17 @@ func (s *Server) SetConcrntService(service ConcrntService) {
 // SetMatrixService enables Matrix public room and room message read endpoints.
 func (s *Server) SetMatrixService(service *matrixsync.Service) {
 	s.matrixService = service
+}
+
+// ConcrntIngester stores newly committed Concrnt documents in the local
+// timeline immediately (implemented by server/concrnt.Service).
+type ConcrntIngester interface {
+	IngestCommitted(ctx context.Context, signedDocument []byte) (*model.Post, error)
+}
+
+// SetConcrntIngester enables immediate local ingestion of Concrnt commits.
+func (s *Server) SetConcrntIngester(ingester ConcrntIngester) {
+	s.concrntIngester = ingester
 }
 
 // SetKNPKeyRotator enables admin KNP key rotation.
@@ -197,6 +211,17 @@ func (s *Server) SetInstanceURL(instanceURL string) {
 // POST /api/v1/nostr/events.
 func (s *Server) SetNostrPublisher(p NostrPublisher) {
 	s.nostrPub = p
+}
+
+// SetNostrBridge enables instance-signed Nostr note publishing for users
+// without a personal Nostr key.
+func (s *Server) SetNostrBridge(b NostrBridge) {
+	s.nostrBridge = b
+}
+
+// SetATProtoBridge exposes the instance AT Protocol bridge status.
+func (s *Server) SetATProtoBridge(b ATProtoBridge) {
+	s.atprotoBridge = b
 }
 
 // SetATProtoSessionManager enables PDS session creation via
@@ -338,6 +363,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/search", s.handleSearch)
 	mux.HandleFunc("GET /api/v1/trends", s.handleTrends)
 	mux.HandleFunc("POST /api/v1/nostr/events", s.handleNostrEvent)
+	mux.HandleFunc("POST /api/v1/nostr/bridge/post", s.handleNostrBridgePost)
+	mux.HandleFunc("GET /api/v1/bridges", s.handleBridges)
 	mux.HandleFunc("POST /api/v1/atproto/session", s.handleATProtoSession)
 	mux.HandleFunc("GET /api/v1/concrnt/communities", s.handleConcrntCommunities)
 	mux.HandleFunc("POST /api/v1/concrnt/commit", s.handleConcrntCommit)

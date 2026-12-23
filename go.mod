@@ -7,6 +7,7 @@ require (
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/nbd-wtf/go-nostr v0.52.3
+	github.com/rivo/uniseg v0.4.7
 )
 
 require (

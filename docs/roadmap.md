@@ -364,7 +364,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: Matrix API public rooms/messages/validation, existing ingestion/profile tests; Svelte typecheck/build
 - [x] Spec (`interoperability/matrix.md`), relays/settings docs, READMEs and release notes `server/release/releases/0.8.20.json`
 
-## v0.8.21 — Major update: multi-destination composer, per-target results & Concrnt subkey fix (current)
+## v0.8.21 — Major update: multi-destination composer, per-target results & Concrnt subkey fix
 
 - [x] Composer protocol chips are now a real multi-select 「投稿先」 control (すべて / KNOTIA / ActivityPub / Nostr / AT Protocol / Concrnt / Matrix); selection persists in browser localStorage; unavailable destinations are disabled with setup hints
 - [x] Timeline protocol filter separated from the composer and moved above the timeline as 「タイムライン表示」
@@ -374,6 +374,16 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Concrnt subkey fix: accept `concrnt-subkey` v2 and legacy `concurrent-subkey`; token CCID is the account/master CCID (document author), CKID derived from the subkey public key, proof key `cckv://<account-ccid>/keys/<ckid>`; signature self-test recovers signer CKID; settings shows key kind, CCID, CKID, domain, proof type and self-test status
 - [x] Tests: router delivery target gating and API target validation; Concrnt subkey parse/sign/recover Node verification; full Go/Svelte checks
 - [x] Specs (`core/objects.md`, `interoperability/concrnt.md`, `interoperability/matrix.md`), READMEs and release notes `server/release/releases/0.8.21.json`
+
+## v0.8.22 — Major update: zero-setup Nostr/AT Protocol bridges & immediate Concrnt timeline ingestion (current)
+
+- [x] Nostr instance bridge: auto-generated/persisted operator key (`var/nostr-bridge-key.json` / `KNOTIA_NOSTR_BRIDGE_KEY_FILE`), `POST /api/v1/nostr/bridge/post` signs kind 1 notes with `client`/hashtag tags and `— <name> (<handle>) via KNOTIA` attribution; 32 KiB limit; public text-only; personal key still preferred
+- [x] AT Protocol instance bridge: admin settings `atproto_bridge_identifier` / `atproto_bridge_app_password` (env aliases), lazy/in-memory PDS session, router fallback when no verified linked identity, `GET /api/v1/bridges` status; respects 300 graphemes / 3000 bytes with grapheme-safe truncation + attribution; rejects media/polls/quotes; personal linked session still preferred
+- [x] Personal AT Protocol publish now enforces grapheme/byte limits and rejects attachments instead of silently dropping them
+- [x] Composer destination availability uses bridge status; Nostr/AT Protocol usable without per-user settings when bridges are available; Settings cards show bridge identity/status
+- [x] Concrnt immediate local ingestion: `CommittedPost` adapter mapping + `IngestCommitted` service; commit API stores the post immediately and returns `post`, SSE refresh; Concrnt page reloads right after commit; idempotent with periodic sync
+- [x] Tests: Nostr bridge key persistence/signing/relay publish, ATProto bridge limits/truncation/facets/attachment rejection, router bridge fallback, API bridge status/Nostr bridge endpoint, Concrnt committed mapping/ingestion idempotency
+- [x] Docs/specs/env/release notes `server/release/releases/0.8.22.json`
 
 ## Later
 

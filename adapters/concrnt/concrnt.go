@@ -572,6 +572,37 @@ func (a *Adapter) FetchPost(ctx context.Context, objectID string) (*adapter.Remo
 	if err != nil {
 		return nil, err
 	}
+	return a.mapResolvedPost(ctx, objectID, resolved)
+}
+
+// CommittedPost maps a client-signed Concrnt commit envelope to a RemotePost
+// immediately, so posts committed from KNOTIA appear in its timelines without
+// waiting for the community timeline ingestion cycle.
+func (a *Adapter) CommittedPost(ctx context.Context, rawSigned []byte) (*adapter.RemotePost, error) {
+	var envelope struct {
+		Document string          `json:"document"`
+		Proof    json.RawMessage `json:"proof"`
+	}
+	if err := json.Unmarshal(rawSigned, &envelope); err != nil || strings.TrimSpace(envelope.Document) == "" {
+		return nil, fmt.Errorf("%w: signed document must contain a document string", adapter.ErrInvalidInput)
+	}
+	var doc concrntDocument
+	if err := json.Unmarshal([]byte(envelope.Document), &doc); err != nil {
+		return nil, fmt.Errorf("%w: document is not valid JSON", adapter.ErrInvalidInput)
+	}
+	objectID := strings.TrimSpace(doc.Key)
+	if objectID == "" {
+		return nil, fmt.Errorf("%w: committed document has no key", adapter.ErrInvalidInput)
+	}
+	resolved := &resolvedDocument{
+		SD:  signedDocument{Document: envelope.Document, Proof: envelope.Proof},
+		Doc: doc,
+		Raw: rawSigned,
+	}
+	return a.mapResolvedPost(ctx, objectID, resolved)
+}
+
+func (a *Adapter) mapResolvedPost(ctx context.Context, objectID string, resolved *resolvedDocument) (*adapter.RemotePost, error) {
 	doc := resolved.Doc
 	var val messageValue
 	if len(doc.Value) > 0 {
@@ -662,6 +693,10 @@ func (a *Adapter) FetchPost(ctx context.Context, objectID string) (*adapter.Remo
 		if strings.Contains(dist, "/concrnt.world/communities/") {
 			if info, cerr := a.communityInfo(ctx, dist, ""); cerr == nil {
 				community = info
+			} else {
+				community = &model.CommunityInfo{
+					URI: dist, Protocol: model.ProtocolConcrnt, Server: ownerOfURI(dist),
+				}
 			}
 			break
 		}

@@ -1,0 +1,41 @@
+{
+  "version": "0.8.22",
+  "released_at": "2026-12-25T00:00:00+09:00",
+  "title": "大幅アップデート: 設定なしで使える Nostr / AT Protocol 自動投稿ブリッジと Concrnt 即時取り込み",
+  "summary": "ユーザーが Nostr や AT Protocol の鍵を設定しなくても投稿できるよう、インスタンスブリッジを追加しました。Nostr はサーバーが自動生成・保存するブリッジ鍵で kind 1 投稿、AT Protocol は管理者が1回設定する共有 Bluesky アカウントで公開テキスト投稿を自動配信します。各プラットフォームの上限（Nostr 32 KiB・AT Protocol 300 graphemes / 3000 bytes など）を守り、個人の連携 Identity がある場合はそちらを優先します。Concrnt へ投稿した内容は成功直後に KNOTIA のタイムライン／コミュニティ表示へ取り込まれるようになりました。",
+  "sections": [
+    {
+      "title": "追加・変更",
+      "items": [
+        "Nostr インスタンスブリッジ: 起動時に `var/nostr-bridge-key.json`（`KNOTIA_NOSTR_BRIDGE_KEY_FILE` で変更可）へ Ed25519/secp256k1 Nostr 鍵を自動生成・保存し、サーバーのブリッジ名義で kind 1 ノートを署名・リレー配信します。ユーザー側の鍵設定は不要です。",
+        "POST /api/v1/nostr/bridge/post（認証必須）: 公開テキスト投稿を受け付け、`client=knotia`、`knotia=<アカウントhandle>`、ハッシュタグの `t` タグを付与。本文末尾に `— 表示名 (handle) via KNOTIA` の出所表記を追加します。内容は 32 KiB 上限（出所表記込み）、メディア・投票・引用・非公開投稿は拒否します。",
+        "個人の Nostr 鍵（NIP-07 / NIP-46 / ブラウザー保存 nsec）とリンク済み Identity がある場合は従来どおりユーザー自身の鍵で署名し、ブリッジは使いません。",
+        "AT Protocol インスタンスブリッジ: 管理画面のインスタンス設定に `atproto_bridge_identifier` と `atproto_bridge_app_password`（環境変数 `KNOTIA_ATPROTO_BRIDGE_IDENTIFIER` / `KNOTIA_ATPROTO_BRIDGE_APP_PASSWORD`）を追加。管理者が共有 Bluesky アカウントを1回設定すると、ユーザーは何も設定せずに公開テキスト投稿を Bluesky へ自動投稿できます。PDS セッションはサーバーメモリ内のみに保持します。",
+        "AT Protocol ブリッジの制限遵守: 1投稿 300 graphemes / 3000 UTF-8 bytes を厳守（grapheme 境界で計測・省略）。出所表記 `— 表示名 (handle) via KNOTIA` を付け、上限を超える場合は末尾を `…` で省略して結果に注記します。メディア・投票・引用はブリッジでは明確に拒否します。個人のリンク済み AT Protocol Identity + PDS セッションがある場合は個人アカウントを優先します。",
+        "個人 AT Protocol 投稿も grapheme / byte 上限を検証し、未対応の添付メディアを黙って捨てずエラーとして報告するようにしました。",
+        "GET /api/v1/bridges: 秘密情報を含まずに Nostr ブリッジ（npub / configured）と AT Protocol ブリッジ（configured / handle / identifier）の状態を返します。Web UI の投稿先チップはブリッジの有効状態を反映し、設定 → 連携・Identity の Nostr / AT Protocol カードにブリッジ情報を表示します。",
+        "Concrnt 即時取り込み: クライアント署名付きコミットが Concrnt サーバーに受理された直後、KNOTIA が署名ドキュメントをローカル投稿（protocol: concrnt、distributes からコミュニティ情報を復元）として保存します。`POST /api/v1/concrnt/commit` のレスポンスに `post` を含め、SSE でも更新通知。Concrnt ページは投稿後に即座にコミュニティを再読み込みします。バックグラウンド同期とは正規化 ID で重複排除されます。"
+      ]
+    },
+    {
+      "title": "テスト",
+      "items": [
+        "Nostr ブリッジ: 鍵ファイルの生成・永続化・再読込、モックリレーへの署名付き kind 1 配信・タグ検証。",
+        "AT Protocol ブリッジ: モック PDS でのブリッジ投稿、出所表記・facets、300 graphemes / 3000 bytes 超過時の grapheme 境界省略、絵文字 grapheme 計測、添付拒否・個人投稿上限。",
+        "ルーター: AT Protocol ブリッジの明示ターゲット・従来ファンアウト・非公開拒否・未設定時拒否。",
+        "API: /api/v1/bridges と /api/v1/nostr/bridge/post の認証・入力検証・出所表記・タグ。",
+        "Concrnt: CommittedPost マッピング、IngestCommitted の即時保存・冪等性・コミュニティ復元。"
+      ]
+    },
+    {
+      "title": "制限・注意",
+      "items": [
+        "Bluesky へアカウントなしで投稿することはできないため、AT Protocol ブリッジには管理者による共有 Bluesky アカウント（アプリパスワード）の設定が必要です。未設定の場合、AT Protocol 投稿先は無効表示になり、個人で連携する場合のみ利用できます。",
+        "Nostr ブリッジと AT Protocol ブリッジはテキストのみ対応です（メディア・投票・引用は不可、明確なエラーを返します）。",
+        "ブリッジ経由の投稿はブリッジアカウント名義になり、本文末尾に `via KNOTIA` の出所表記が付きます。",
+        "Nostr リレー側の独自制限（イベントサイズ・ポリシー）により受理されない場合があります。結果に受理／拒否リレー数を表示します。",
+        "バージョンを 0.8.22 に更新しました。"
+      ]
+    }
+  ]
+}

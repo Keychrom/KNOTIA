@@ -42,6 +42,7 @@
 		type AuditEntry,
 		type Author,
 		type BlockInfo,
+		type BridgeStatus,
 		type CapabilitySet,
 		type Delivery,
 		type DirectMessage,
@@ -365,6 +366,7 @@
 	let matrixTokenInput = $state('');
 	let matrixNotice = $state('');
 	let matrixBusy = $state(false);
+	let bridgeInfo = $state<BridgeStatus | null>(null);
 	let composerDestinations = $state<string[]>(['knotia', 'activitypub']);
 	let composerSelectAllDestinations = $state(true);
 	let destinationsLoaded = false;
@@ -559,18 +561,28 @@
 				case 'activitypub':
 					hint = 'KNOTIA アカウントの ActivityPub Actor からフォロワー・リレーへ配信します';
 					break;
-				case 'nostr':
-					enabled = nostrReady && !!linkedNostr;
-					hint = enabled
-						? '設定済みの Nostr 鍵で署名してリレーへ配信します'
-						: '設定 → 連携・Identity で Nostr 鍵を設定し Identity をリンクしてください';
+				case 'nostr': {
+					const personal = nostrReady && !!linkedNostr;
+					const bridge = !!bridgeInfo?.nostr?.configured;
+					enabled = personal || bridge;
+					hint = personal
+						? '設定済みのあなたの Nostr 鍵で署名してリレーへ配信します'
+						: bridge
+							? 'インスタンスの Nostr ブリッジ鍵で署名して配信します（設定不要・本文末尾に via KNOTIA 表記）'
+							: 'Nostr ブリッジが未設定です';
 					break;
-				case 'atproto':
-					enabled = !!linkedAtproto;
-					hint = enabled
-						? 'PDS セッション（アプリパスワード）で Bluesky に投稿します'
-						: '設定 → 連携・Identity で AT Protocol Identity をリンクし PDS セッションを作成してください';
+				}
+				case 'atproto': {
+					const personal = !!linkedAtproto;
+					const bridge = !!bridgeInfo?.atproto?.configured;
+					enabled = personal || bridge;
+					hint = personal
+						? 'あなたの Bluesky アカウント（PDS セッション）で投稿します（テキストのみ・300 graphemes 上限）'
+						: bridge
+							? `インスタンスの AT Protocol ブリッジ（${bridgeInfo?.atproto?.handle || bridgeInfo?.atproto?.identifier || 'Bluesky'}）で投稿します（設定不要・テキストのみ・300 graphemes 上限）`
+							: 'AT Protocol ブリッジが未設定です（管理者がインスタンス設定で設定できます）';
 					break;
+				}
 				case 'concrnt':
 					enabled = concrntReady && !!concrntTargetCommunity;
 					hint = enabled
@@ -675,6 +687,7 @@
 		loadConcrntIdentity();
 		loadMatrixIdentity();
 		loadComposerDestinationPrefs();
+		void loadBridgeInfo();
 		void initNostrKey();
 		void init();
 	});
@@ -2335,6 +2348,14 @@
 		localStorage.removeItem('knotia-concrnt-key');
 	}
 
+	async function loadBridgeInfo() {
+		try {
+			bridgeInfo = await api.bridges();
+		} catch {
+			bridgeInfo = null;
+		}
+	}
+
 	function loadMatrixIdentity() {
 		const session = loadMatrixSession();
 		matrixSession = session;
@@ -2485,12 +2506,8 @@
 		try {
 			const postId = await commitConcrntText(text, community.uri);
 			concrntComposerText = '';
-			concrntNotice = `「${community.name || community.shortname || community.uri}」に投稿しました（CDID: ${postId} / CCID: ${concrntIdentityCCID || '(不明)'}）。KNOTIA への取り込みまで少し時間がかかる場合があります。`;
-			window.setTimeout(() => {
-				if (view === 'concrnt' && concrntSelected?.uri === community.uri) {
-					void openConcrntCommunity(community);
-				}
-			}, 4000);
+			await openConcrntCommunity(community);
+			concrntNotice = `「${community.name || community.shortname || community.uri}」に投稿しました（CDID: ${postId} / CCID: ${concrntIdentityCCID || '(不明)'}）。`;
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -2879,6 +2896,7 @@
 		mediaLibraryNotice = '';
 		loadConcrntIdentity();
 		loadMatrixIdentity();
+		void loadBridgeInfo();
 		if (concrntReady) void loadConcrntCommunities();
 		try {
 			await Promise.all([loadTokens(), loadPasskeys(), loadSafety(), loadMediaLibrary()]);
@@ -4340,7 +4358,7 @@
 								addResult(
 									'AT Protocol',
 									'error',
-									'PDS セッションがありません。設定 → 連携・Identity でアプリパスワードから PDS セッションを作成してください。'
+									'AT Protocol ブリッジが未設定です。管理者がインスタンス設定でブリッジアカウントを設定するか、設定 → 連携・Identity で個人の PDS セッションを作成してください。'
 								);
 							} else if (failures.length > 0) {
 								addResult(
@@ -4349,7 +4367,13 @@
 									failures.map((delivery) => delivery.reason || delivery.status).join(' / ')
 								);
 							} else {
-								addResult('AT Protocol', 'success', 'Bluesky に投稿しました');
+								const note = deliveries.find((delivery) => delivery.reason)?.reason;
+								const viaBridge = !linkedAtproto;
+								addResult(
+									'AT Protocol',
+									'success',
+									`${viaBridge ? 'Bluesky（インスタンスブリッジ）' : 'Bluesky'} に投稿しました${note ? `（${note}）` : ''}`
+								);
 							}
 							continue;
 						}
@@ -4390,9 +4414,7 @@
 						'error',
 						'Nostr はテキストのみ・public 投稿のみ対応しています（メディア・投票・引用は不可）。'
 					);
-				} else if (!nostrReady || !linkedNostr) {
-					addResult('Nostr', 'error', 'Nostr 鍵が設定・リンクされていません。');
-				} else {
+				} else if (nostrReady && linkedNostr) {
 					try {
 						const msg = await mirrorToNostr(content);
 						if (msg) {
@@ -4401,6 +4423,18 @@
 						} else {
 							addResult('Nostr', 'error', '署名鍵がリンク済みの Nostr Identity と一致しません。');
 						}
+					} catch (e) {
+						addResult('Nostr', 'error', describeError(e));
+					}
+				} else {
+					try {
+						const res = await api.nostrBridgePost(content);
+						anySuccess = true;
+						addResult(
+							'Nostr',
+							'success',
+							`インスタンスの Nostr ブリッジ (${res.npub || res.pubkey}) から配信しました (${res.accepted_relays}/${res.total_relays} リレー・本文末尾に via KNOTIA 表記)`
+						);
 					} catch (e) {
 						addResult('Nostr', 'error', describeError(e));
 					}
@@ -7102,6 +7136,14 @@
 										公開（public）投稿を作成すると、リンク済みの Nostr 鍵で kind 1
 										イベントに署名してリレーへも配信します。
 									</p>
+									<p class="muted small">
+										インスタンスの Nostr ブリッジ:
+										{#if bridgeInfo?.nostr?.configured}
+											<code>{bridgeInfo.nostr.npub}</code>（Nostr 鍵未設定のユーザーはこのインスタンス鍵で自動投稿します。本文末尾に via KNOTIA 表記が付きます）
+										{:else}
+											未設定（このサーバーでは個人の Nostr 鍵が必要です）
+										{/if}
+									</p>
 								</div>
 								<div class="settings-card">
 									<h2><Icon name="globe" size={16} /> AT Protocol（Bluesky）</h2>
@@ -7134,6 +7176,14 @@
 									<p class="muted small">
 										セッション作成後は、公開（public）投稿が Bluesky にもクロスポストされ、Bluesky
 										投稿への返信・いいね・リポストも行えます。
+									</p>
+									<p class="muted small">
+										インスタンスの AT Protocol ブリッジ:
+										{#if bridgeInfo?.atproto?.configured}
+											<strong>{bridgeInfo.atproto.handle || bridgeInfo.atproto.identifier}</strong>（個人設定なしで公開テキスト投稿が Bluesky へ自動投稿されます。AT Protocol の 300 graphemes / 3000 bytes 制限を守り、超過分は省略して via KNOTIA 表記を付けます）
+										{:else}
+											未設定（管理者が管理画面のインスタンス設定でブリッジアカウントを設定すると、ユーザー側の設定なしで投稿できるようになります）
+										{/if}
 									</p>
 								</div>
 								<div class="settings-card">

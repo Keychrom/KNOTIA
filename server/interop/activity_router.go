@@ -14,6 +14,14 @@ import (
 	"github.com/knotia-project/knotia/server/store"
 )
 
+// BridgePublisher is an optional adapter capability for instance-level
+// posting bridges (for example an operator-provided Bluesky bridge account).
+// It lets users publish without configuring a personal identity.
+type BridgePublisher interface {
+	BridgeConfigured() bool
+	PublishBridge(ctx context.Context, content, attribution string) (*adapter.DeliveryResult, error)
+}
+
 // Router routes user operations to local storage or to the appropriate
 // protocol adapter, enforcing capability and privacy rules and recording
 // delivery attempts.
@@ -279,9 +287,13 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 	}
 
 	deliveries := make([]model.Delivery, 0)
+	atprotoLinked := false
 	for _, li := range r.store.ListIdentities(account.ID) {
 		if !li.Verified {
 			continue
+		}
+		if li.Protocol == model.ProtocolATProto {
+			atprotoLinked = true
 		}
 		if !legacyDelivery && !targets[string(li.Protocol)] {
 			continue
@@ -290,6 +302,52 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 		if d != nil {
 			r.store.AddDelivery(*d)
 			deliveries = append(deliveries, *d)
+		}
+	}
+	// Instance-level AT Protocol bridge: used when the author has not linked
+	// their own Bluesky identity. Legacy posts (no targets) are mirrored only
+	// when the bridge is configured; an explicit atproto target reports a
+	// failed delivery when it is not.
+	if !atprotoLinked && (legacyDelivery || targets["atproto"]) {
+		if targetAdapter, ok := r.registry.Get(model.ProtocolATProto); ok {
+			if bridge, ok := targetAdapter.(BridgePublisher); ok {
+				configured := bridge.BridgeConfigured()
+				if configured || !legacyDelivery {
+					d := &model.Delivery{
+						ID: model.NewID("delivery"), AccountID: account.ID,
+						Protocol: model.ProtocolATProto, Capability: string(adapter.CapPublish),
+						Target: "Bluesky bridge", CreatedAt: now,
+					}
+					switch {
+					case !configured:
+						d.Status = model.DeliveryRefused
+						d.Reason = "AT Protocol bridge is not configured by the instance admin"
+					case post.Visibility != model.VisibilityPublic:
+						d.Status = model.DeliveryRefused
+						d.Reason = "AT Protocol only supports public posts"
+					case post.Poll != nil || len(post.Attachments) > 0 || post.QuotedPostID != "":
+						d.Status = model.DeliveryRefused
+						d.Reason = "AT Protocol bridge supports text-only posts (media, polls and quotes are not supported yet)"
+					default:
+						attribution := strings.TrimSpace(post.Author.DisplayName)
+						handle := strings.TrimSpace(post.Author.Handle)
+						if attribution == "" {
+							attribution = handle
+						} else if handle != "" && attribution != handle {
+							attribution += " (" + handle + ")"
+						}
+						res, err := bridge.PublishBridge(ctx, post.Content, attribution)
+						if err != nil {
+							d.Status = model.DeliveryFailed
+							d.Reason = err.Error()
+						} else {
+							applyDeliveryResult(d, res)
+						}
+					}
+					r.store.AddDelivery(*d)
+					deliveries = append(deliveries, *d)
+				}
+			}
 		}
 	}
 	if r.native != nil && (legacyDelivery || targets["knotia"]) {

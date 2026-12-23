@@ -99,6 +99,35 @@ func (s *Service) Servers() []string {
 	return append([]string(nil), s.servers...)
 }
 
+// IngestCommitted maps a client-signed Concrnt commit into the local timeline
+// immediately after the Concrnt server accepts it. Duplicate commits are
+// idempotent and return the existing post.
+func (s *Service) IngestCommitted(ctx context.Context, signedDocument []byte) (*model.Post, error) {
+	rp, err := s.adapter.CommittedPost(ctx, signedDocument)
+	if err != nil {
+		return nil, err
+	}
+	post := s.mapper.PostFromRemote(rp)
+	if existing, err := s.store.GetPost(post.ID); err == nil {
+		return existing, nil
+	}
+	if err := s.store.CreatePost(&post); err != nil {
+		if existing, getErr := s.store.GetPost(post.ID); getErr == nil {
+			return existing, nil
+		}
+		return nil, err
+	}
+	if post.InReplyTo != "" {
+		if parent, err := s.store.GetPost(post.InReplyTo); err == nil && parent.Author.LocalAccountID != "" {
+			s.store.AddNotification(&model.Notification{
+				ID: model.NewID("notif"), AccountID: parent.Author.LocalAccountID, Type: model.NotificationReply,
+				PostID: post.ID, Actor: post.Author, Summary: "replied to your post", CreatedAt: s.clock(),
+			})
+		}
+	}
+	return &post, nil
+}
+
 // Run syncs immediately and then on a ticker until ctx is cancelled.
 func (s *Service) Run(ctx context.Context) {
 	s.syncWithTimeout(ctx)

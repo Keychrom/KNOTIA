@@ -10,6 +10,7 @@ import (
 
 	"github.com/knotia-project/knotia/server/adapter"
 	"github.com/knotia-project/knotia/server/interop"
+	"github.com/knotia-project/knotia/server/model"
 )
 
 // handleConcrntCommunities returns public Concrnt communities discovered on the
@@ -67,10 +68,25 @@ func (s *Server) handleConcrntCommit(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	ingestCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	var ingestedPost *model.Post
+	if s.concrntIngester != nil {
+		post, ingestErr := s.concrntIngester.IngestCommitted(ingestCtx, req.SignedDocument)
+		if ingestErr != nil {
+			s.logger.Debug("concrnt: committed post local ingest failed", "err", ingestErr)
+		} else {
+			ingestedPost = post
+		}
+	}
+	cancel()
 	s.hub.publish("refresh", map[string]any{"topic": "concrnt", "account_id": current.ID})
 	var signed any
 	if json.Unmarshal(result, &signed) != nil {
 		signed = string(result)
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"signed_document": signed})
+	resp := map[string]any{"signed_document": signed}
+	if ingestedPost != nil {
+		resp["post"] = s.postViewFor(*ingestedPost, current.ID)
+	}
+	writeJSON(w, http.StatusAccepted, resp)
 }

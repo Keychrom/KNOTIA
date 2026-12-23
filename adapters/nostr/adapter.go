@@ -29,6 +29,10 @@ type Adapter struct {
 	client  *http.Client
 	now     func() time.Time
 	pool    *gonostr.SimplePool
+
+	bridgeMu   sync.RWMutex
+	bridgePriv string
+	bridgePub  string
 }
 
 var _ adapter.Adapter = (*Adapter)(nil)

@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/knotia-project/knotia/server/adapter"
 	"github.com/knotia-project/knotia/server/model"
@@ -486,18 +485,14 @@ func (a *Adapter) Publish(ctx context.Context, req adapter.PublishRequest) (*ada
 	if err != nil {
 		return nil, err
 	}
+	if len(req.Attachments) > 0 {
+		return nil, fmt.Errorf("atproto: media attachments are not supported by this adapter (text-only post)")
+	}
 	text := req.Content
-	if utf8.RuneCountInString(text) > 300 {
-		return nil, fmt.Errorf("atproto: post text is limited to 300 characters")
+	if err := validatePostText(text); err != nil {
+		return nil, err
 	}
-	record := map[string]any{
-		"$type":     "app.bsky.feed.post",
-		"text":      text,
-		"createdAt": a.now().UTC().Format(time.RFC3339),
-	}
-	if facets := buildFacets(text); len(facets) > 0 {
-		record["facets"] = facets
-	}
+	record := newPostRecord(text, a.now().UTC().Format(time.RFC3339))
 	if req.InReplyTo != nil && req.InReplyTo.Identifier != "" {
 		parent := req.InReplyTo.Identifier
 		cid, rootURI, rootCID, err := a.resolvePostRef(ctx, parent)

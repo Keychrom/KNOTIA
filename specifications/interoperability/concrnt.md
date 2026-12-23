@@ -125,7 +125,14 @@ name. The handle is `@<alias>` when an alias exists, otherwise
   trigger ActivityPub delivery, and each destination reports its own result
   (including the Concrnt CDID) in the composer's 投稿結果 list.
 - `POST /api/v1/concrnt/commit` (authenticated) forwards a client-signed
-  document to the author's home server. The browser builds a `kind: record`
+  document to the author's home server and, after the Concrnt server accepts
+  it, immediately maps the committed document into the local KNOTIA store
+  (`protocol: concrnt`, community from `distributes`) so it appears in the
+  home timeline and Concrnt community view without waiting for the periodic
+  ingestion cycle. The response includes `post` when local ingestion succeeds;
+  ingestion is idempotent and deduplicated by canonical object ID with the
+  background sync. The Concrnt page reloads the community immediately after a
+  successful commit. The browser builds a `kind: record`
   markdown message with a time-based CDID key and `distributes` containing
   the author's home timeline and the target community URI, signs the exact
   document JSON with Keccak256 + secp256k1 ECDSA (65-byte `r,s,v` hex), and

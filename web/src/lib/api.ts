@@ -596,6 +596,19 @@ export interface MatrixRoomMessagesResponse {
 	count: number;
 }
 
+export interface BridgeStatus {
+	nostr: { configured: boolean; pubkey?: string; npub?: string };
+	atproto: { configured: boolean; identifier?: string; handle?: string };
+}
+
+export interface NostrBridgePostResult {
+	event_id: string;
+	pubkey: string;
+	npub: string;
+	accepted_relays: number;
+	total_relays: number;
+}
+
 export interface MediaInfo {
 	id: string;
 	account_id: string;
@@ -750,9 +763,15 @@ export const api = {
 	concrntCommunities: () =>
 		request<{ communities: CommunityInfo[]; count: number }>('/api/v1/concrnt/communities'),
 	concrntCommit: (signedDocument: Record<string, unknown>) =>
-		request<{ signed_document: unknown }>('/api/v1/concrnt/commit', {
+		request<{ signed_document: unknown; post?: PostView }>('/api/v1/concrnt/commit', {
 			method: 'POST',
 			body: JSON.stringify({ signed_document: signedDocument })
+		}),
+	bridges: () => request<BridgeStatus>('/api/v1/bridges'),
+	nostrBridgePost: (content: string) =>
+		request<NostrBridgePostResult>('/api/v1/nostr/bridge/post', {
+			method: 'POST',
+			body: JSON.stringify({ content })
 		}),
 	uploadMedia: uploadMediaFile,
 	listMedia: () =>

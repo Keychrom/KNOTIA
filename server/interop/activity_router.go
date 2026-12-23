@@ -98,6 +98,35 @@ type PublishInput struct {
 	Mentions       []string
 	QuotedPostID   string
 	Poll           *model.Poll
+	// Targets optionally restricts where a new post is delivered. Empty means
+	// the legacy behavior (KNOTIA native, linked identities, ActivityPub).
+	Targets []string
+}
+
+var publishTargets = map[string]bool{
+	"knotia": true, "activitypub": true, "nostr": true,
+	"atproto": true, "concrnt": true, "matrix": true,
+}
+
+func parsePublishTargets(raw []string) (map[string]bool, bool, error) {
+	if len(raw) == 0 {
+		return nil, true, nil
+	}
+	set := make(map[string]bool, len(raw))
+	for _, item := range raw {
+		target := strings.ToLower(strings.TrimSpace(item))
+		if target == "" {
+			continue
+		}
+		if !publishTargets[target] {
+			return nil, false, fmt.Errorf("%w: unknown post target %q", ErrInvalidInput, item)
+		}
+		set[target] = true
+	}
+	if len(set) == 0 {
+		return nil, true, nil
+	}
+	return set, false, nil
 }
 
 // PublishResult is returned by CreatePost, EditPost and Reply.
@@ -216,6 +245,10 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 	if err != nil {
 		return nil, err
 	}
+	targets, legacyDelivery, err := parsePublishTargets(in.Targets)
+	if err != nil {
+		return nil, err
+	}
 
 	now := r.clock()
 	id := model.NewID("post")
@@ -250,16 +283,19 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 		if !li.Verified {
 			continue
 		}
+		if !legacyDelivery && !targets[string(li.Protocol)] {
+			continue
+		}
 		d := r.deliverPost(ctx, account.ID, li.Protocol, post)
 		if d != nil {
 			r.store.AddDelivery(*d)
 			deliveries = append(deliveries, *d)
 		}
 	}
-	if r.native != nil {
+	if r.native != nil && (legacyDelivery || targets["knotia"]) {
 		deliveries = append(deliveries, r.native.DeliverPost(ctx, account, post, nil)...)
 	}
-	if r.apub != nil {
+	if r.apub != nil && (legacyDelivery || targets["activitypub"]) {
 		deliveries = append(deliveries, r.apub.DeliverPost(ctx, account, post, nil)...)
 	}
 	return &PublishResult{Post: post, Deliveries: deliveries}, nil

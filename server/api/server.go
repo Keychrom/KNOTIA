@@ -730,6 +730,7 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		Mentions       []string           `json:"mentions"`
 		QuotedPostID   string             `json:"quoted_post_id"`
 		Poll           *pollRequest       `json:"poll"`
+		Targets        []string           `json:"targets"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
@@ -760,6 +761,7 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		Mentions:       req.Mentions,
 		QuotedPostID:   req.QuotedPostID,
 		Poll:           poll,
+		Targets:        req.Targets,
 	})
 	if err != nil {
 		s.writeError(w, err)

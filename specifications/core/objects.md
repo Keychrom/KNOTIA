@@ -163,3 +163,25 @@ Rules:
 Ordering: `public < unlisted < followers < mentioned < private`.
 
 **Privacy rule:** an object may be delivered to a target protocol only if that protocol's capability set includes the object's effective visibility (or a narrower one it can express). Otherwise delivery is refused. Replies must use an effective visibility not broader than the parent post's visibility.
+
+
+## Posting targets
+
+`POST /api/v1/posts` accepts an optional `targets` array that restricts where a
+new post is delivered:
+
+- Accepted values: `knotia`, `activitypub`, `nostr`, `atproto`, `concrnt`,
+  `matrix`. Unknown values are rejected with `400 invalid_input`.
+- Omitted or empty `targets` keeps the legacy fan-out (native KNOTIA/KNP,
+  verified linked identities and ActivityPub).
+- `knotia` enables KNP delivery; `activitypub` enables ActivityPub actor /
+  follower / relay delivery; `atproto` (and other linked identities) are only
+  attempted when their protocol is selected.
+- The native post record is still stored for server-side targets. Client-side
+  destinations (`nostr`, `concrnt`, `matrix`) can be used without creating a
+  native post when they are the only selected targets.
+- The Web composer exposes a multi-select destination control (「すべて」 or
+  any combination of KNOTIA / ActivityPub / Nostr / AT Protocol / Concrnt /
+  Matrix), persists the selection in browser `localStorage`, and reports a
+  per-target success/failure result list. The timeline protocol filter is a
+  separate single-select control displayed above the timeline.

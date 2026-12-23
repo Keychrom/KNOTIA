@@ -115,25 +115,29 @@ export type ConcrntCredential =
 export function parseConcrntCredential(input: string): ConcrntCredential {
 	const raw = input.trim();
 	if (!raw) throw new Error('Concrnt のキーが入力されていません');
-	if (raw.startsWith('concrnt-subkey')) {
-		const match = raw.match(/^concrnt-subkey\s+([0-9a-fA-F]{64})\s+([^@\s]+)@([^\s]+)/);
+	if (raw.startsWith('concrnt-subkey') || raw.startsWith('concurrent-subkey')) {
+		// v2 Concrnt: "concrnt-subkey <subkey-hex> <account-ccid>@<domain> -"
+		// v1 legacy:   "concurrent-subkey <subkey-hex> <account-ccid>@<domain> <name>"
+		// The CCID in the token is the account (master) CCID; the CKID is derived
+		// from the subkey public key.
+		const match = raw.match(/^(?:concrnt-subkey|concurrent-subkey)\s+([0-9a-fA-F]{64})\s+([^@\s]+)@([^\s]+)/);
 		if (!match) throw new Error('concrnt-subkey の形式が正しくありません');
 		const privHex = cleanHex(match[1]);
-		let ccid = '';
+		const ccid = match[2].toLowerCase();
+		if (!/^con1[0-9a-z]+$/.test(ccid)) {
+			throw new Error('サブキー文字列の CCID が正しくありません');
+		}
+		let ckid = '';
 		try {
-			ccid = deriveConcrntCCID(privHex);
+			ckid = deriveConcrntCKID(privHex);
 		} catch {
 			throw new Error('サブキーが無効です');
-		}
-		const tokenCCID = match[2].toLowerCase();
-		if (tokenCCID !== ccid) {
-			throw new Error('サブキーの CCID が鍵と一致しません');
 		}
 		return {
 			kind: 'subkey',
 			ccid,
 			privHex,
-			ckid: deriveConcrntCKID(privHex),
+			ckid,
 			domain: match[3]
 		};
 	}
@@ -219,6 +223,25 @@ export interface ConcrntSignedDocument {
 // with Keccak256 + secp256k1 ECDSA and returns the SignedDocument envelope.
 // Master credentials produce concrnt-ecrecover-direct; Concrnt subkey session
 // tokens produce concrnt-ecrecover-subkey with the Enact document URI.
+export function recoverConcrntSigner(signed: ConcrntSignedDocument): {
+	publicKeyHex: string;
+	ccid: string;
+	ckid: string;
+} {
+	const sigHex = signed.proof.signature.toLowerCase();
+	if (!/^[0-9a-f]{130}$/.test(sigHex)) throw new Error('署名の形式が正しくありません');
+	const digest = keccak_256(new TextEncoder().encode(signed.document));
+	const sig = secp256k1.Signature.fromHex(sigHex.slice(0, 128));
+	const recovery = parseInt(sigHex.slice(128, 130), 16) & 1;
+	const pub = sig.addRecoveryBit(recovery).recoverPublicKey(digest).toBytes(true);
+	const hash = ripemd160(sha256(pub));
+	return {
+		publicKeyHex: bytesToHex(pub),
+		ccid: bech32Encode('con', hash),
+		ckid: bech32Encode('cck', hash)
+	};
+}
+
 export function signConcrntDocument(
 	document: unknown,
 	credential: ConcrntCredential | string

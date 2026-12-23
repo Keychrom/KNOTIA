@@ -21,7 +21,7 @@ import (
 
 // CurrentVersion is the running KNOTIA release version. It must match the
 // newest file in releases/.
-const CurrentVersion = "0.8.20"
+const CurrentVersion = "0.8.21"
 
 // ErrNotFound is returned when a requested release version does not exist.
 var ErrNotFound = errors.New("release: version not found")

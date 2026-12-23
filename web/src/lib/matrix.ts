@@ -40,7 +40,14 @@ export interface MatrixProfile {
 export const MATRIX_HOMESERVER_KEY = 'knotia-matrix-homeserver';
 export const MATRIX_TOKEN_KEY = 'knotia-matrix-token';
 export const MATRIX_USER_ID_KEY = 'knotia-matrix-user-id';
+export const MATRIX_TARGET_ROOM_KEY = 'knotia-matrix-target';
 export const DEFAULT_MATRIX_HOMESERVER = 'https://matrix.org';
+
+export interface MatrixTargetRoom {
+	room_id: string;
+	name?: string;
+	homeserver: string;
+}
 
 export class MatrixError extends Error {
 	errcode: string;
@@ -103,6 +110,43 @@ export function clearMatrixSession(): void {
 	storage.removeItem(MATRIX_HOMESERVER_KEY);
 	storage.removeItem(MATRIX_TOKEN_KEY);
 	storage.removeItem(MATRIX_USER_ID_KEY);
+	storage.removeItem(MATRIX_TARGET_ROOM_KEY);
+}
+
+export function loadMatrixTargetRoom(): MatrixTargetRoom | null {
+	const storage = browserStorage();
+	if (!storage) return null;
+	try {
+		const raw = storage.getItem(MATRIX_TARGET_ROOM_KEY);
+		if (!raw) return null;
+		const parsed = JSON.parse(raw) as Partial<MatrixTargetRoom>;
+		if (typeof parsed.room_id !== 'string' || !parsed.room_id.trim()) return null;
+		const homeserver = normalizeMatrixHomeserver(typeof parsed.homeserver === 'string' ? parsed.homeserver : '');
+		return {
+			room_id: parsed.room_id.trim(),
+			name: typeof parsed.name === 'string' ? parsed.name : undefined,
+			homeserver
+		};
+	} catch {
+		return null;
+	}
+}
+
+export function saveMatrixTargetRoom(target: MatrixTargetRoom): void {
+	const storage = browserStorage();
+	if (!storage) return;
+	storage.setItem(
+		MATRIX_TARGET_ROOM_KEY,
+		JSON.stringify({
+			room_id: target.room_id,
+			name: target.name ?? '',
+			homeserver: normalizeMatrixHomeserver(target.homeserver)
+		})
+	);
+}
+
+export function clearMatrixTargetRoom(): void {
+	browserStorage()?.removeItem(MATRIX_TARGET_ROOM_KEY);
 }
 
 export function matrixMediaDownloadURL(homeserver: string, mxc: string): string {

@@ -94,6 +94,11 @@ browser to the Matrix homeserver (CORS is required by the Matrix specification).
 - Without a saved token, the Matrix page can still preview public rooms via
   the read-only KNOTIA API when the homeserver permits guest/world-readable
   reads.
+- From a joined room, 「ホームの投稿先にする」 stores a browser-only default room
+  (`knotia-matrix-target`). It enables the Matrix destination in the home
+  composer's multi-select 投稿先 control; public text posts are sent directly
+  to that room with the client-held access token and reported in the 投稿結果
+  list (rich content and media remain available from the Matrix page).
 - Limitations: no E2EE decryption, no full `/sync` incremental sync and no
   server-side Matrix writes; the ingestion adapter remains read-only.
 

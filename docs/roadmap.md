@@ -354,7 +354,7 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Tests: mock Matrix server ingestion (text + mxc image, profile, dedupe), relay validation; existing invalid-protocol tests updated for Matrix support
 - [x] Spec (`interoperability/matrix.md`, `interoperability/relays.md` §3.5), settings catalogue, READMEs and release notes `server/release/releases/0.8.19.json`
 
-## v0.8.20 — Major update: Matrix client (rooms, join, posting, replies & media) (current)
+## v0.8.20 — Major update: Matrix client (rooms, join, posting, replies & media)
 
 - [x] Public Matrix API: `GET /api/v1/matrix/rooms` (configured-homeserver public directory with `server` validation and room `server` tags) and `GET /api/v1/matrix/rooms/{roomID}/messages` (mapped KNOTIA posts, token/guest message reads, limits, unknown-server rejection)
 - [x] Browser Matrix Client-Server API library (`web/src/lib/matrix.ts`): client-held homeserver + access token in localStorage (never sent to KNOTIA), `whoami` validation, direct CORS requests to the homeserver, public/joined room discovery, room state metadata, recent messages, join/leave, text send, replies (`m.in_reply_to`), media upload + send with image dimensions, authenticated media download as blob URLs, mini profile cache and friendly Matrix error messages
@@ -363,6 +363,17 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Web UI navigation and view routing include Matrix; capability notes clarify server-side read-only adapter vs browser-side writes
 - [x] Tests: Matrix API public rooms/messages/validation, existing ingestion/profile tests; Svelte typecheck/build
 - [x] Spec (`interoperability/matrix.md`), relays/settings docs, READMEs and release notes `server/release/releases/0.8.20.json`
+
+## v0.8.21 — Major update: multi-destination composer, per-target results & Concrnt subkey fix (current)
+
+- [x] Composer protocol chips are now a real multi-select 「投稿先」 control (すべて / KNOTIA / ActivityPub / Nostr / AT Protocol / Concrnt / Matrix); selection persists in browser localStorage; unavailable destinations are disabled with setup hints
+- [x] Timeline protocol filter separated from the composer and moved above the timeline as 「タイムライン表示」
+- [x] `POST /api/v1/posts` accepts `targets` and the router gates KNP (`knotia`), ActivityPub (`activitypub`) and linked-identity (`atproto`, …) delivery; empty targets keep legacy behavior; unknown targets return 400
+- [x] Per-target posting: KNOTIA/ActivityPub/AT Protocol through the server API, Nostr/Concrnt/Matrix client-side; Concrnt-only posts skip native post/ActivityPub; rich-content restrictions reported clearly; composer shows per-destination success/failure results with reasons (Concrnt shows CDID/CCID)
+- [x] Matrix home destination room: choose from a joined room in the Matrix page, stored in browser localStorage, used by the composer Matrix destination
+- [x] Concrnt subkey fix: accept `concrnt-subkey` v2 and legacy `concurrent-subkey`; token CCID is the account/master CCID (document author), CKID derived from the subkey public key, proof key `cckv://<account-ccid>/keys/<ckid>`; signature self-test recovers signer CKID; settings shows key kind, CCID, CKID, domain, proof type and self-test status
+- [x] Tests: router delivery target gating and API target validation; Concrnt subkey parse/sign/recover Node verification; full Go/Svelte checks
+- [x] Specs (`core/objects.md`, `interoperability/concrnt.md`, `interoperability/matrix.md`), READMEs and release notes `server/release/releases/0.8.21.json`
 
 ## Later
 

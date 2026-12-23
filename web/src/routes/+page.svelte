@@ -9,16 +9,20 @@
 	import {
 		MatrixClient,
 		clearMatrixSession,
+		clearMatrixTargetRoom,
 		loadMatrixSession,
+		loadMatrixTargetRoom,
 		matrixErrorText,
 		normalizeMatrixHomeserver,
 		saveMatrixSession,
-		type MatrixSession
+		type MatrixSession,
+		type MatrixTargetRoom
 	} from '$lib/matrix';
 	import {
 		isValidConcrntCredential,
 		newConcrntCDID,
 		parseConcrntCredential,
+		recoverConcrntSigner,
 		signConcrntDocument,
 		type ConcrntCredential
 	} from '$lib/concrnt';
@@ -98,6 +102,14 @@
 		{ value: 'matrix', label: 'Matrix' },
 		{ value: 'rss', label: 'RSS' },
 		{ value: 'atom', label: 'Atom' }
+	];
+	const DESTINATION_OPTIONS: { value: string; label: string }[] = [
+		{ value: 'knotia', label: 'KNOTIA' },
+		{ value: 'activitypub', label: 'ActivityPub' },
+		{ value: 'nostr', label: 'Nostr' },
+		{ value: 'atproto', label: 'AT Protocol' },
+		{ value: 'concrnt', label: 'Concrnt' },
+		{ value: 'matrix', label: 'Matrix' }
 	];
 	const VISIBILITIES = ['public', 'unlisted', 'followers', 'mentioned', 'private'];
 	const EMOJIS = ['👏', '🔥', '🎉', '❤️', '👍', '😊'];
@@ -338,12 +350,25 @@
 	let concrntPostBusy = $state(false);
 	let concrntNotice = $state('');
 	let concrntTargetURI = $state('');
-	let concrntCrosspostEnabled = $state(true);
+	let concrntIdentityDetails = $state<{
+		kind: 'master' | 'subkey';
+		ccid: string;
+		ckid?: string;
+		domain?: string;
+		selfTest: boolean;
+		proofType: string;
+		keyURI?: string;
+	} | null>(null);
 	let matrixSession = $state<MatrixSession | null>(null);
+	let matrixTargetRoom = $state<MatrixTargetRoom | null>(null);
 	let matrixHomeserverInput = $state('https://matrix.org');
 	let matrixTokenInput = $state('');
 	let matrixNotice = $state('');
 	let matrixBusy = $state(false);
+	let composerDestinations = $state<string[]>(['knotia', 'activitypub']);
+	let composerSelectAllDestinations = $state(true);
+	let destinationsLoaded = false;
+	let postResults = $state<{ target: string; status: 'success' | 'error'; message: string }[]>([]);
 	let concrntReady = $derived(isValidConcrntCredential(concrntIdentityKey));
 	let concrntTargetCommunity = $derived<CommunityInfo | null>(
 		concrntTargetURI
@@ -523,6 +548,72 @@
 	let linkedNostr = $derived(me?.linked_identities.find((li) => li.protocol === 'nostr') ?? null);
 	let linkedAtproto = $derived(me?.linked_identities.find((li) => li.protocol === 'atproto') ?? null);
 	let nostrReady = $derived((nip07Available || nip46Connected || nostrSecretHex !== '') && nostrPubkey !== '');
+	let destinationOptions = $derived.by(() => {
+		return DESTINATION_OPTIONS.map((option) => {
+			let enabled = true;
+			let hint = '';
+			switch (option.value) {
+				case 'knotia':
+					hint = 'KNOTIA に投稿します（KNP 連合を含む）';
+					break;
+				case 'activitypub':
+					hint = 'KNOTIA アカウントの ActivityPub Actor からフォロワー・リレーへ配信します';
+					break;
+				case 'nostr':
+					enabled = nostrReady && !!linkedNostr;
+					hint = enabled
+						? '設定済みの Nostr 鍵で署名してリレーへ配信します'
+						: '設定 → 連携・Identity で Nostr 鍵を設定し Identity をリンクしてください';
+					break;
+				case 'atproto':
+					enabled = !!linkedAtproto;
+					hint = enabled
+						? 'PDS セッション（アプリパスワード）で Bluesky に投稿します'
+						: '設定 → 連携・Identity で AT Protocol Identity をリンクし PDS セッションを作成してください';
+					break;
+				case 'concrnt':
+					enabled = concrntReady && !!concrntTargetCommunity;
+					hint = enabled
+						? '選択中の Concrnt コミュニティへ署名付きで投稿します'
+						: '設定で Concrnt キーを設定し、Concrnt ページで投稿先コミュニティを選んでください';
+					break;
+				case 'matrix':
+					enabled = !!matrixSession && !!matrixTargetRoom;
+					hint = enabled
+						? 'Matrix ページで選んだルームへブラウザーから直接投稿します'
+						: '設定で Matrix に接続し、Matrix ページでホーム投稿先ルームを選んでください';
+					break;
+			}
+			return { ...option, enabled, hint };
+		});
+	});
+	let availableDestinationValues = $derived(
+		destinationOptions.filter((option) => option.enabled).map((option) => option.value)
+	);
+	let selectedDestinationOptions = $derived(
+		destinationOptions.filter(
+			(option) => option.enabled && composerDestinations.includes(option.value)
+		)
+	);
+	let allDestinationsSelected = $derived(
+		availableDestinationValues.length > 0 &&
+			availableDestinationValues.every((value) => composerDestinations.includes(value))
+	);
+	$effect(() => {
+		const available = availableDestinationValues;
+		if (!destinationsLoaded) return;
+		if (composerSelectAllDestinations) {
+			const same =
+				composerDestinations.length === available.length &&
+				available.every((value) => composerDestinations.includes(value));
+			if (!same) composerDestinations = [...available];
+			return;
+		}
+		const pruned = composerDestinations.filter((value) => available.includes(value));
+		if (pruned.length !== composerDestinations.length) {
+			composerDestinations = pruned.length > 0 ? pruned : [...available];
+		}
+	});
 	let headerTitle = $derived(
 		view === 'home'
 			? 'ホーム'
@@ -583,6 +674,7 @@
 		window.addEventListener('popstate', handlePopState);
 		loadConcrntIdentity();
 		loadMatrixIdentity();
+		loadComposerDestinationPrefs();
 		void initNostrKey();
 		void init();
 	});
@@ -2112,6 +2204,41 @@
 		}
 	}
 
+	function refreshConcrntDetails() {
+		concrntIdentityDetails = null;
+		if (!isValidConcrntCredential(concrntIdentityKey)) return;
+		try {
+			const cred = parseConcrntCredential(concrntIdentityKey);
+			const signed = signConcrntDocument(
+				{
+					kind: 'record',
+					key: `cckv://${cred.ccid}/concrnt.world/profiles/main/posts/knotia-self-test`,
+					value: { body: 'KNOTIA key self-test' }
+				},
+				cred
+			);
+			const recovered = recoverConcrntSigner(signed);
+			const selfTest =
+				/^[0-9a-f]{130}$/.test(signed.proof.signature) &&
+				(cred.kind === 'subkey'
+					? signed.proof.type === 'concrnt-ecrecover-subkey' &&
+						signed.proof.key === `cckv://${cred.ccid}/keys/${cred.ckid}` &&
+						recovered.ckid === cred.ckid
+					: signed.proof.type === 'concrnt-ecrecover-direct' && recovered.ccid === cred.ccid);
+			concrntIdentityDetails = {
+				kind: cred.kind,
+				ccid: cred.ccid,
+				ckid: cred.kind === 'subkey' ? cred.ckid : undefined,
+				domain: cred.kind === 'subkey' ? cred.domain : undefined,
+				selfTest,
+				proofType: signed.proof.type,
+				keyURI: signed.proof.key
+			};
+		} catch {
+			concrntIdentityDetails = null;
+		}
+	}
+
 	function loadConcrntIdentity() {
 		if (typeof localStorage === 'undefined') return;
 		concrntIdentityCCID = localStorage.getItem('knotia-concrnt-ccid') ?? '';
@@ -2127,11 +2254,11 @@
 				// keep stored CCID
 			}
 		}
+		refreshConcrntDetails();
 	}
 
 	function selectConcrntCommunity(community: CommunityInfo) {
 		concrntTargetURI = community.uri;
-		concrntCrosspostEnabled = true;
 		localStorage.setItem('knotia-concrnt-community', community.uri);
 		concrntNotice = `「${community.name || community.shortname || community.uri}」を投稿先に設定しました。ホームの投稿欄からもこのコミュニティへ投稿できます。`;
 	}
@@ -2160,6 +2287,7 @@
 		};
 		const signed = signConcrntDocument(document, cred);
 		await api.concrntCommit(signed as unknown as Record<string, unknown>);
+		return postId;
 	}
 
 	function saveConcrntIdentity() {
@@ -2194,6 +2322,7 @@
 			cred.kind === 'subkey'
 				? 'Concrnt サブキーを保存しました（ブラウザ内のみ・サーバーには送信されません）'
 				: 'Concrnt マスターキーを保存しました（ブラウザ内のみ・サーバーには送信されません）';
+		refreshConcrntDetails();
 	}
 
 	function clearConcrntIdentity() {
@@ -2201,6 +2330,7 @@
 		concrntIdentityKey = '';
 		concrntIdentityKind = '';
 		concrntIdentityNotice = '';
+		concrntIdentityDetails = null;
 		localStorage.removeItem('knotia-concrnt-ccid');
 		localStorage.removeItem('knotia-concrnt-key');
 	}
@@ -2209,6 +2339,58 @@
 		const session = loadMatrixSession();
 		matrixSession = session;
 		if (session) matrixHomeserverInput = session.homeserver;
+		const target = loadMatrixTargetRoom();
+		matrixTargetRoom =
+			target && session && target.homeserver === session.homeserver ? target : null;
+	}
+
+	function loadComposerDestinationPrefs() {
+		if (typeof localStorage === 'undefined') return;
+		destinationsLoaded = true;
+		try {
+			const raw = localStorage.getItem('knotia-composer-destinations');
+			if (!raw) return;
+			const saved = JSON.parse(raw) as { all?: boolean; targets?: string[] };
+			if (saved && saved.all === false && Array.isArray(saved.targets)) {
+				composerSelectAllDestinations = false;
+				composerDestinations = saved.targets.filter((value): value is string => typeof value === 'string');
+			}
+		} catch {
+			// ignore malformed prefs
+		}
+	}
+
+	function saveComposerDestinationPrefs() {
+		if (typeof localStorage === 'undefined') return;
+		try {
+			localStorage.setItem(
+				'knotia-composer-destinations',
+				JSON.stringify({
+					all: composerSelectAllDestinations,
+					targets: composerDestinations
+				})
+			);
+		} catch {
+			// ignore storage failures
+		}
+	}
+
+	function selectAllDestinations() {
+		composerSelectAllDestinations = true;
+		composerDestinations = [...availableDestinationValues];
+		saveComposerDestinationPrefs();
+	}
+
+	function toggleDestination(value: string) {
+		const current = composerDestinations.filter((item) => availableDestinationValues.includes(item));
+		const next = current.includes(value)
+			? current.filter((item) => item !== value)
+			: [...current, value];
+		composerSelectAllDestinations =
+			availableDestinationValues.length > 0 &&
+			availableDestinationValues.every((item) => next.includes(item));
+		composerDestinations = next;
+		saveComposerDestinationPrefs();
 	}
 
 	async function saveMatrixIdentity() {
@@ -2236,7 +2418,9 @@
 
 	function clearMatrixIdentity() {
 		clearMatrixSession();
+		clearMatrixTargetRoom();
 		matrixSession = null;
+		matrixTargetRoom = null;
 		matrixTokenInput = '';
 		matrixNotice = 'Matrix 接続情報を削除しました（ブラウザー内）';
 	}
@@ -2299,9 +2483,9 @@
 		}
 		concrntPostBusy = true;
 		try {
-			await commitConcrntText(text, community.uri);
+			const postId = await commitConcrntText(text, community.uri);
 			concrntComposerText = '';
-			concrntNotice = `「${community.name || community.shortname || community.uri}」に投稿しました。KNOTIA への取り込みまで少し時間がかかる場合があります。`;
+			concrntNotice = `「${community.name || community.shortname || community.uri}」に投稿しました（CDID: ${postId} / CCID: ${concrntIdentityCCID || '(不明)'}）。KNOTIA への取り込みまで少し時間がかかる場合があります。`;
 			window.setTimeout(() => {
 				if (view === 'concrnt' && concrntSelected?.uri === community.uri) {
 					void openConcrntCommunity(community);
@@ -4098,6 +4282,12 @@
 		const quoted = quotedPost;
 		const visibility = composerVisibility;
 		const draftToDelete = editingDraftId;
+		const attachments = composerAttachments.length > 0 ? composerAttachments : [];
+		const selectedTargets = selectedDestinationOptions.map((option) => option.value);
+		if (selectedTargets.length === 0) {
+			error = '投稿先を1つ以上選択してください。';
+			return;
+		}
 		if (pollEnabled) {
 			if (pollOptions.length < 2) {
 				error = '投票の選択肢を2つ以上入力してください。';
@@ -4108,71 +4298,194 @@
 				return;
 			}
 		}
-		if (!content && composerAttachments.length === 0 && !pollEnabled && !quoted) return;
+		if (!content && attachments.length === 0 && !pollEnabled && !quoted) return;
 		busy = true;
 		error = '';
 		notice = '';
 		composerDeliveries = [];
+		postResults = [];
+		const results: { target: string; status: 'success' | 'error'; message: string }[] = [];
+		const addResult = (target: string, status: 'success' | 'error', message: string) => {
+			results.push({ target, status, message });
+		};
+		const targetLabel = (value: string) =>
+			DESTINATION_OPTIONS.find((option) => option.value === value)?.label ?? value;
+		const wants = new Set(selectedTargets);
+		const hasRichContent = attachments.length > 0 || pollEnabled || !!quoted;
+		let anySuccess = false;
 		try {
-			const res = await api.createPost({
-				content,
-				visibility,
-				attachments: composerAttachments.length > 0 ? composerAttachments : undefined,
-				quoted_post_id: quoted?.id,
-				poll: pollEnabled
-					? { options: pollOptions, multiple: composerPollMultiple, expires_in: composerPollDuration }
-					: undefined
-			});
-			resetComposer();
-			if (draftToDelete) {
+			const backendTargets = ['knotia', 'activitypub', 'atproto'].filter((value) => wants.has(value));
+			if (backendTargets.length > 0) {
 				try {
-					await api.deleteDraft(draftToDelete);
-					await loadDrafts();
-				} catch {
-					// draft cleanup is best-effort
-				}
-			}
-			composerDeliveries = res.deliveries ?? [];
-			lastDeliveries = composerDeliveries;
-			await loadTimeline();
-			await loadTrends();
-			await refreshMe();
-			if (view === 'profile') await loadProfilePosts();
-			if (content && !pollEnabled && !quoted && visibility === 'public' && nostrReady && linkedNostr) {
-				try {
-					const msg = await mirrorToNostr(content);
-					if (msg) notice = msg;
+					const res = await api.createPost({
+						content,
+						visibility,
+						attachments: attachments.length > 0 ? attachments : undefined,
+						quoted_post_id: quoted?.id,
+						poll: pollEnabled
+							? { options: pollOptions, multiple: composerPollMultiple, expires_in: composerPollDuration }
+							: undefined,
+						targets: backendTargets
+					});
+					anySuccess = true;
+					composerDeliveries = res.deliveries ?? [];
+					lastDeliveries = composerDeliveries;
+					for (const target of backendTargets) {
+						const deliveries = composerDeliveries.filter((delivery) => delivery.protocol === target);
+						const failures = deliveries.filter(
+							(delivery) => delivery.status === 'failed' || delivery.status === 'refused'
+						);
+						if (target === 'atproto') {
+							if (deliveries.length === 0) {
+								addResult(
+									'AT Protocol',
+									'error',
+									'PDS セッションがありません。設定 → 連携・Identity でアプリパスワードから PDS セッションを作成してください。'
+								);
+							} else if (failures.length > 0) {
+								addResult(
+									'AT Protocol',
+									'error',
+									failures.map((delivery) => delivery.reason || delivery.status).join(' / ')
+								);
+							} else {
+								addResult('AT Protocol', 'success', 'Bluesky に投稿しました');
+							}
+							continue;
+						}
+						if (failures.length > 0) {
+							addResult(
+								targetLabel(target),
+								'error',
+								failures.map((delivery) => delivery.reason || delivery.status).join(' / ')
+							);
+						} else if (target === 'activitypub') {
+							const delivered = deliveries.filter((delivery) => delivery.status === 'delivered').length;
+							addResult(
+								'ActivityPub',
+								'success',
+								delivered > 0
+									? `${delivered} 件へ配信しました`
+									: '投稿を作成しました（配信先フォロワーなし）'
+							);
+						} else {
+							addResult(
+								'KNOTIA',
+								'success',
+								deliveries.length > 0
+									? `${deliveries.length} 件の配送を処理しました`
+									: '投稿しました'
+							);
+						}
+					}
 				} catch (e) {
-					notice = `Nostr への配信に失敗しました: ${describeError(e)}`;
+					const detail = describeError(e);
+					for (const target of backendTargets) addResult(targetLabel(target), 'error', detail);
 				}
 			}
-			if (
-				content &&
-				visibility === 'public' &&
-				concrntReady &&
-				concrntCrosspostEnabled &&
-				concrntTargetCommunity
-			) {
-				try {
-					await commitConcrntText(content, concrntTargetCommunity.uri);
-					const label =
-						concrntTargetCommunity.name ||
-						concrntTargetCommunity.shortname ||
-						concrntTargetCommunity.uri;
-					const msg = `Concrnt「${label}」にも投稿しました。`;
-					notice = notice ? `${notice} / ${msg}` : msg;
-				} catch (e) {
-					const msg = `Concrnt への投稿に失敗しました: ${describeError(e)}`;
-					notice = notice ? `${notice} / ${msg}` : msg;
+			if (wants.has('nostr')) {
+				if (!content || visibility !== 'public' || hasRichContent) {
+					addResult(
+						'Nostr',
+						'error',
+						'Nostr はテキストのみ・public 投稿のみ対応しています（メディア・投票・引用は不可）。'
+					);
+				} else if (!nostrReady || !linkedNostr) {
+					addResult('Nostr', 'error', 'Nostr 鍵が設定・リンクされていません。');
+				} else {
+					try {
+						const msg = await mirrorToNostr(content);
+						if (msg) {
+							anySuccess = true;
+							addResult('Nostr', 'success', msg);
+						} else {
+							addResult('Nostr', 'error', '署名鍵がリンク済みの Nostr Identity と一致しません。');
+						}
+					} catch (e) {
+						addResult('Nostr', 'error', describeError(e));
+					}
 				}
 			}
+			if (wants.has('concrnt')) {
+				if (!content || visibility !== 'public' || hasRichContent) {
+					addResult(
+						'Concrnt',
+						'error',
+						'Concrnt はテキストのみ・public 投稿のみ対応しています（メディア・投票・引用は不可）。'
+					);
+				} else if (!concrntReady) {
+					addResult('Concrnt', 'error', 'Concrnt キーが設定されていません。');
+				} else if (!concrntTargetCommunity) {
+					addResult('Concrnt', 'error', '投稿先の Concrnt コミュニティが未選択です。Concrnt ページで選択してください。');
+				} else {
+					try {
+						const postId = await commitConcrntText(content, concrntTargetCommunity.uri);
+						anySuccess = true;
+						const label =
+							concrntTargetCommunity.name ||
+							concrntTargetCommunity.shortname ||
+							concrntTargetCommunity.uri;
+						addResult(
+							'Concrnt',
+							'success',
+							`「${label}」へ投稿しました（CDID: ${postId} / CCID: ${concrntIdentityCCID || '(不明)'}）`
+						);
+					} catch (e) {
+						addResult('Concrnt', 'error', describeError(e));
+					}
+				}
+			}
+			if (wants.has('matrix')) {
+				if (!content || visibility !== 'public' || hasRichContent) {
+					addResult(
+						'Matrix',
+						'error',
+						'ホーム投稿からの Matrix 送信はテキストのみ・public 投稿のみ対応しています（メディアは Matrix ページから送信できます）。'
+					);
+				} else if (!matrixSession) {
+					addResult('Matrix', 'error', 'Matrix に接続されていません。');
+				} else if (!matrixTargetRoom) {
+					addResult('Matrix', 'error', 'Matrix の投稿先ルームが未選択です。Matrix ページで選択してください。');
+				} else {
+					try {
+						const matrixClient = new MatrixClient(matrixSession);
+						await matrixClient.sendText(matrixTargetRoom.room_id, content);
+						anySuccess = true;
+						addResult(
+							'Matrix',
+							'success',
+							`「${matrixTargetRoom.name || matrixTargetRoom.room_id}」へ投稿しました`
+						);
+					} catch (e) {
+						addResult('Matrix', 'error', matrixErrorText(e));
+					}
+				}
+			}
+			postResults = results;
+			if (anySuccess) {
+				resetComposer();
+				if (draftToDelete) {
+					try {
+						await api.deleteDraft(draftToDelete);
+						await loadDrafts();
+					} catch {
+						// draft cleanup is best-effort
+					}
+				}
+				await loadTimeline();
+				await loadTrends();
+				await refreshMe();
+				if (view === 'profile') await loadProfilePosts();
+			}
+			const okCount = results.filter((result) => result.status === 'success').length;
+			const failCount = results.filter((result) => result.status === 'error').length;
+			notice = `投稿結果: 成功 ${okCount} 件 / 失敗 ${failCount} 件`;
 		} catch (e) {
 			error = describeError(e);
 		} finally {
 			busy = false;
 		}
 	}
-
 	function toggleReply(post: PostView) {
 		if (replyingTo === post.id) {
 			replyingTo = null;
@@ -5452,16 +5765,53 @@
 							{#if composerUploading}<span class="muted small">アップロード中…</span>{/if}
 						</div>
 					{/if}
-					<div class="composer-actions">
+					<div class="composer-row" style="margin-top: 8px; flex-wrap: wrap; gap: 6px; align-items: center">
+						<span class="muted small">投稿先（複数選択可）:</span>
 						<div class="chips">
-							{#each FILTERS as f}
+							<button
+								class="chip mini {allDestinationsSelected ? 'active' : ''}"
+								type="button"
+								title="利用可能なすべての投稿先を選択"
+								onclick={selectAllDestinations}>
+								すべて
+							</button>
+							{#each destinationOptions as option (option.value)}
 								<button
-									class="chip mini {filterProtocol === f.value ? 'active' : ''}"
-									onclick={() => setFilter(f.value)}>
-									{f.label}
+									class="chip mini {composerDestinations.includes(option.value) ? 'active' : ''}"
+									type="button"
+									disabled={!option.enabled}
+									title={option.hint}
+									style={!option.enabled ? 'opacity: 0.45; cursor: not-allowed' : ''}
+									onclick={() => toggleDestination(option.value)}>
+									{option.label}
 								</button>
 							{/each}
 						</div>
+						{#if concrntTargetCommunity}
+							<span class="muted small">
+								Concrnt: {concrntTargetCommunity.name || concrntTargetCommunity.shortname || concrntTargetCommunity.uri}
+							</span>
+						{/if}
+						{#if matrixTargetRoom}
+							<span class="muted small">Matrix: {matrixTargetRoom.name || matrixTargetRoom.room_id}</span>
+						{/if}
+					</div>
+					{#if destinationOptions.some((option) => !option.enabled)}
+						<div class="muted small" style="margin-top: 4px">
+							無効な投稿先は設定・連携ページから有効化できます。
+							{#if concrntReady && !concrntTargetCommunity}
+								<button class="link-btn" type="button" onclick={() => void switchView('concrnt')}>
+									Concrnt の投稿先コミュニティを選ぶ
+								</button>
+							{/if}
+							{#if matrixSession && !matrixTargetRoom}
+								<button class="link-btn" type="button" onclick={() => void switchView('matrix')}>
+									Matrix の投稿先ルームを選ぶ
+								</button>
+							{/if}
+						</div>
+					{/if}
+					<div class="composer-actions">
 						<div class="spacer"></div>
 						<button class="ghost sm" type="button" onclick={toggleComposerPoll}>
 							{composerPollEnabled ? '投票を解除' : '投票'}
@@ -5490,20 +5840,6 @@
 							投稿
 						</button>
 					</div>
-					{#if concrntReady && concrntTargetCommunity}
-						<div class="composer-row" style="margin-top: 6px; flex-wrap: wrap">
-							<label class="check-label">
-								<input type="checkbox" bind:checked={concrntCrosspostEnabled} />
-								Concrnt「{concrntTargetCommunity.name ||
-									concrntTargetCommunity.shortname ||
-									concrntTargetCommunity.uri}」にも投稿
-							</label>
-							<span class="spacer"></span>
-							<button class="link-btn" type="button" onclick={() => void switchView('concrnt')}>
-								コミュニティ変更
-							</button>
-						</div>
-					{/if}
 					<div class="composer-schedule-row">
 						{#if editingDraftId}
 							<span class="vis-tag">下書きを編集中</span>
@@ -5531,7 +5867,17 @@
 							{draftBusy ? '保存中…' : '予約投稿'}
 						</button>
 					</div>
-					{#if composerDeliveries.length > 0}
+					{#if postResults.length > 0}
+						<div class="post-results" style="margin-top: 8px; display: flex; flex-direction: column; gap: 4px">
+							<strong class="small">投稿結果</strong>
+							{#each postResults as result}
+								<div class="post-result {result.status}" style="display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap">
+									<span class="delivery {result.status === 'success' ? 'delivered' : 'failed'}">{result.target}: {result.status === 'success' ? '成功' : '失敗'}</span>
+									{#if result.message}<span class="muted small">{result.message}</span>{/if}
+								</div>
+							{/each}
+						</div>
+					{:else if composerDeliveries.length > 0}
 						<div class="deliveries">
 							{#each composerDeliveries as d (d.id)}
 								<span class="delivery {d.status}">
@@ -5545,6 +5891,18 @@
 					{/if}
 				</section>
 				<section class="timeline">
+					<div class="section-bar" style="flex-wrap: wrap; gap: 8px; margin-bottom: 10px">
+						<span class="muted small">タイムライン表示:</span>
+						<div class="chips">
+							{#each FILTERS as f}
+								<button
+									class="chip mini {filterProtocol === f.value ? 'active' : ''}"
+									onclick={() => void setFilter(f.value)}>
+									{f.label}
+								</button>
+							{/each}
+						</div>
+					</div>
 					{#if loading}<p class="empty">読み込み中…</p>{/if}
 					{#each timeline as post (post.id)}
 						{@render postCard(post)}
@@ -6159,9 +6517,14 @@
 			{:else if view === 'matrix'}
 				<MatrixView
 					session={matrixSession}
+					targetRoom={matrixTargetRoom}
 					onOpenSettings={() => void openSettings('links')}
 					onSessionChange={(session) => {
 						matrixSession = session;
+						if (!session) matrixTargetRoom = null;
+					}}
+					onTargetChange={(target) => {
+						matrixTargetRoom = target;
 					}} />
 			{:else if view === 'feeds'}
 				<section class="list-page">
@@ -6778,7 +7141,7 @@
 									<p class="muted small">
 										Concrnt クライアントのログイン情報をこのブラウザー（localStorage）にのみ保存します。
 										KNOTIA サーバーへは送信されません。対応形式:
-										<strong>concrnt-subkey で始まるサブキー文字列</strong>（通常はこちらを推奨）、
+										<strong>concrnt-subkey で始まるサブキー文字列</strong>（旧 <code>concurrent-subkey</code> も可・通常はこちらを推奨）、
 										<strong>12語のリカバリーフレーズ</strong>（英語 / 日本語）、または旧形式の 64桁 hex マスターキー。
 									</p>
 									<p class="muted small">
@@ -6793,6 +7156,14 @@
 											設定済み CCID: <code>{concrntIdentityCCID}</code>
 											<button class="link-btn" onclick={clearConcrntIdentity}>キーを削除</button>
 										</p>
+										{#if concrntIdentityDetails}
+											<p class="muted small">
+												署名形式: <code>{concrntIdentityDetails.proofType}</code>
+												{#if concrntIdentityDetails.ckid} · CKID: <code>{concrntIdentityDetails.ckid}</code>{/if}
+												{#if concrntIdentityDetails.domain} · domain: <code>{concrntIdentityDetails.domain}</code>{/if}
+												· セルフテスト: <span class="vis-tag">{concrntIdentityDetails.selfTest ? 'OK（署名生成）' : 'NG'}</span>
+											</p>
+										{/if}
 									{:else}
 										<label class="field">
 											Concrnt キー（サブキー / リカバリーフレーズ / 64 hex）
@@ -6803,7 +7174,7 @@
 												autocomplete="off" />
 										</label>
 										<label class="field">
-											CCID（空欄ならキーから自動計算）
+											CCID（空欄ならトークン / キーから取得。サブキーはトークン内のアカウント CCID を使用）
 											<input bind:value={concrntIdentityCCID} placeholder="con1..." autocomplete="off" />
 										</label>
 										<button class="primary sm" onclick={saveConcrntIdentity}>Concrnt キーを保存</button>
@@ -6846,6 +7217,14 @@
 											<code>{matrixSession.userId || '(whoami 未取得)'}</code> @ {matrixSession.homeserver}
 											<button class="link-btn" onclick={clearMatrixIdentity}>接続を削除</button>
 										</p>
+										{#if matrixTargetRoom}
+											<p class="small">
+												ホーム投稿先ルーム: <strong>{matrixTargetRoom.name || matrixTargetRoom.room_id}</strong>
+												<span class="muted small">({matrixTargetRoom.room_id})</span>
+											</p>
+										{:else}
+											<p class="muted small">ホーム投稿から Matrix にも投稿するには、Matrix ページでルームを開き「ホームの投稿先にする」を押してください。</p>
+										{/if}
 									{:else}
 										<label class="field">
 											Matrix ホームサーバー URL

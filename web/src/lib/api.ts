@@ -1154,6 +1154,7 @@ export const api = {
 		attachments?: Attachment[];
 		quoted_post_id?: string;
 		poll?: { options: string[]; multiple?: boolean; expires_in?: number };
+		targets?: string[];
 	}) =>
 		request<{ post: PostView; deliveries: Delivery[] }>('/api/v1/posts', {
 			method: 'POST',

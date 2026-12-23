@@ -1,0 +1,38 @@
+{
+  "version": "0.8.21",
+  "released_at": "2026-12-24T18:00:00+09:00",
+  "title": "大幅アップデート: 投稿先の複数選択・投稿先ごとの結果表示と Concrnt サブキー修正",
+  "summary": "ホーム投稿欄のプロトコルチップを本来の「投稿先」マルチセレクトに作り替えました。すべて／KNOTIA／ActivityPub／Nostr／AT Protocol／Concrnt／Matrix から複数投稿先を選べ、投稿先ごとの成功・失敗結果を表示します。Concrnt だけを選んだ場合はネイティブ KNOTIA 投稿や ActivityPub 配信を行いません。あわせて Concrnt サブキー文字列の解析・作者 CCID・CKID 算出を実際の Concrnt クライアント形式に合わせて修正しました。",
+  "sections": [
+    {
+      "title": "追加・変更",
+      "items": [
+        "ホーム投稿欄の「投稿先（複数選択可）」: 「すべて」ボタンまたは KNOTIA / ActivityPub / Nostr / AT Protocol / Concrnt / Matrix を個別に複数選択。選択内容はブラウザーの localStorage に保存され、未設定の投稿先はヒント付きで無効化されます。",
+        "タイムライン表示フィルター（すべて / KNOTIA / ActivityPub / …）を投稿欄から分離し、タイムライン上部の「タイムライン表示」に移動しました。",
+        "POST /api/v1/posts に targets を追加: KNP 配信（knotia）、ActivityPub 配信（activitypub）、連携 Identity 配信（atproto など）を選択した投稿先だけに制限します。targets 空欄は従来の動作を維持し、不明な値は 400 invalid_input を返します。",
+        "投稿先ごとの処理: KNOTIA / ActivityPub / AT Protocol はサーバー経由、Nostr / Concrnt / Matrix はブラウザーから直接送信。Concrnt・Nostr・Matrix のみの選択ではネイティブ投稿を作成しません。",
+        "投稿結果リスト: 投稿欄に投稿先ごとの成功・失敗と理由を表示します。Concrnt 成功時は投稿先コミュニティ名・CDID・CCID を表示します。メディア・投票・引用が未対応の投稿先には明確なエラーを返します。",
+        "Matrix のホーム投稿先ルーム: Matrix ページで参加済みルームを開き「ホームの投稿先にする」で設定。ホーム投稿欄の Matrix 投稿先からテキスト投稿できます。",
+        "Concrnt サブキー修正: v2 形式 concrnt-subkey と旧 v1 形式 concurrent-subkey の両方を受け付け、トークン内の CCID をアカウント本体の CCID（ドキュメント author）として使用し、CKID をサブキー公開鍵から算出します。proof key は cckv://<account-ccid>/keys/<ckid> です。",
+        "Concrnt 設定カードに署名形式・CKID・domain・署名セルフテスト（署名生成と公開鍵復元で CKID を照合）を表示し、鍵が実際に使える状態か確認できるようにしました。"
+      ]
+    },
+    {
+      "title": "テスト",
+      "items": [
+        "ルーターの配信対象制御テスト（Concrnt/Matrix のみ・KNOTIA のみ・ActivityPub のみ・複数・不正 target）と API の targets 検証テストを追加。",
+        "Concrnt サブキー文字列の解析・署名・公開鍵復元（CKID 一致）を Node で検証。",
+        "Go 全テスト・go vet・Svelte チェック・本番ビルドを実行。"
+      ]
+    },
+    {
+      "title": "制限",
+      "items": [
+        "Nostr / Concrnt へのホーム投稿クロスポストはテキストのみ・public 投稿のみ対応です（メディア・投票・引用は不可）。",
+        "Matrix へのホーム投稿クロスポストはテキストのみ・public 投稿のみ対応です（メディアは Matrix ページから送信できます）。",
+        "AT Protocol の投稿には設定 → 連携・Identity で作成したサーバーメモリ内の PDS セッションが必要です。",
+        "バージョンを 0.8.21 に更新しました。"
+      ]
+    }
+  ]
+}

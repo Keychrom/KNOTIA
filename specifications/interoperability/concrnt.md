@@ -99,12 +99,14 @@ name. The handle is `@<alias>` when an alias exists, otherwise
   (v0.8.16, credentials expanded in v0.8.17) and is stored only in browser
   `localStorage`. Accepted credential formats:
   - **CIP-13 subkey session token** from Concrnt clients:
-    `concrnt-subkey <subkey-hex> <ccid>@<domain> -`. The browser derives the
-    CKID (bech32 `cck` with the same RIPEMD160(SHA256(compressed pubkey))
-    derivation as CCID) and signs with proof type
-    `concrnt-ecrecover-subkey` plus
-    `key: cckv://<ccid>/keys/<ckid>` (the Enact document registered by the
-    user's Concrnt client). This is the recommended credential.
+    `concrnt-subkey <subkey-hex> <account-ccid>@<domain> -` (v1 legacy prefix
+    `concurrent-subkey` is also accepted). The CCID in the token is the
+    **account (master) CCID** and is used as the document `author`; the browser
+    derives the CKID (bech32 `cck` from the subkey public key, same
+    RIPEMD160(SHA256(compressed pubkey)) derivation as CCID) and signs with
+    proof type `concrnt-ecrecover-subkey` plus
+    `key: cckv://<account-ccid>/keys/<ckid>` (the Enact document registered by
+    the user's Concrnt client). This is the recommended credential.
   - **Master recovery phrase**: 12/24-word BIP39 mnemonic (English or
     Japanese, NFKD-normalized) derived with the Cosmos HD path
     `m/44'/118'/0'/0/0`; signs with `concrnt-ecrecover-direct`.
@@ -112,13 +114,16 @@ name. The handle is `@<alias>` when an alias exists, otherwise
     `concrnt-ecrecover-direct`.
   - ActivityPub/Bluesky bridge operator Private Keys are for dedicated bridge
     accounts and are not user login credentials.
-  - The CCID/CKID is derived automatically; the settings card shows the key
-    type, CCID and selected posting community with a button that opens the
-    Concrnt page.
-- When a Concrnt key and target community are configured, the home composer
-  shows a 「Concrnt『…』にも投稿」 checkbox; public posts with text are
-  cross-posted to that community using the same client-side signing flow
-  (in addition to the native KNOTIA post and optional Nostr mirror).
+  - The settings card shows the key type, account CCID, CKID/domain (for
+    subkeys), proof type and a local signature self-test (sign + public-key
+    recovery) so the user can confirm the key is usable; it also shows the
+    selected posting community with a button that opens the Concrnt page.
+- When a Concrnt key and target community are configured, Concrnt appears as an
+  enabled destination in the home composer's multi-select 「投稿先」 control.
+  Selecting it posts public text to the community using the client-side
+  signing flow; selecting Concrnt alone does not create a native KNOTIA post or
+  trigger ActivityPub delivery, and each destination reports its own result
+  (including the Concrnt CDID) in the composer's 投稿結果 list.
 - `POST /api/v1/concrnt/commit` (authenticated) forwards a client-signed
   document to the author's home server. The browser builds a `kind: record`
   markdown message with a time-based CDID key and `distributes` containing

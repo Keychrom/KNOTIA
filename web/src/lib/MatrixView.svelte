@@ -6,23 +6,30 @@
 	import {
 		MatrixClient,
 		clearMatrixSession,
+		clearMatrixTargetRoom,
 		matrixErrorText,
 		matrixEventMedia,
 		matrixReplyTarget,
+		saveMatrixTargetRoom,
 		type MatrixEvent,
 		type MatrixProfile,
 		type MatrixRoom,
-		type MatrixSession
+		type MatrixSession,
+		type MatrixTargetRoom
 	} from './matrix';
 
 	let {
 		session,
+		targetRoom,
 		onOpenSettings,
-		onSessionChange
+		onSessionChange,
+		onTargetChange
 	}: {
 		session: MatrixSession | null;
+		targetRoom: MatrixTargetRoom | null;
 		onOpenSettings: () => void;
 		onSessionChange?: (session: MatrixSession | null) => void;
+		onTargetChange?: (target: MatrixTargetRoom | null) => void;
 	} = $props();
 
 	interface DisplayMedia {
@@ -170,6 +177,25 @@
 	function disconnect() {
 		clearMatrixSession();
 		onSessionChange?.(null);
+		onTargetChange?.(null);
+	}
+
+	function setHomeTarget() {
+		if (!selected || !client) return;
+		const target: MatrixTargetRoom = {
+			room_id: selected.room_id,
+			name: roomName(selected),
+			homeserver: client.session.homeserver
+		};
+		saveMatrixTargetRoom(target);
+		onTargetChange?.(target);
+		actionNotice = `「${target.name || target.room_id}」をホーム投稿の Matrix 投稿先に設定しました。`;
+	}
+
+	function clearHomeTarget() {
+		clearMatrixTargetRoom();
+		onTargetChange?.(null);
+		actionNotice = 'Matrix のホーム投稿先を解除しました。';
 	}
 
 	async function loadJoined() {
@@ -576,6 +602,12 @@
 					{messagesLoading ? '読み込み中…' : '更新'}
 				</button>
 				{#if client && selectedJoined}
+					{#if targetRoom?.room_id === selected.room_id}
+						<span class="vis-tag">ホーム投稿先</span>
+						<button class="ghost sm" onclick={clearHomeTarget}>投稿先を解除</button>
+					{:else}
+						<button class="ghost sm" onclick={setHomeTarget}>ホームの投稿先にする</button>
+					{/if}
 					<button class="ghost sm" onclick={() => void leaveSelected()} disabled={joinBusy}>退出</button>
 				{:else if client}
 					<button class="primary sm" onclick={() => void joinSelected()} disabled={joinBusy}>

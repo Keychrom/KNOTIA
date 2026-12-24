@@ -123,6 +123,7 @@ type Server struct {
 	settingsStore    *settingspkg.Store
 	settingsDefaults map[string]string
 	settingsApply    func(values map[string]string) error
+	statePersister   StatePersister
 	accountMover     AccountMover
 	matrixService    *matrixsync.Service
 	integrations     *integration.Service
@@ -421,6 +422,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/anonymize", s.handleAdminAnonymizeUser)
 	mux.HandleFunc("GET /api/v1/admin/settings", s.handleAdminGetSettings)
 	mux.HandleFunc("PATCH /api/v1/admin/settings", s.handleAdminUpdateSettings)
+	mux.HandleFunc("POST /api/v1/admin/settings/reset", s.handleAdminResetSettings)
+	mux.HandleFunc("GET /api/v1/admin/settings/export", s.handleAdminExportSettings)
+	mux.HandleFunc("POST /api/v1/admin/settings/import", s.handleAdminImportSettings)
+	mux.HandleFunc("POST /api/v1/admin/maintenance", s.handleAdminSetMaintenance)
+	mux.HandleFunc("GET /api/v1/admin/backup", s.handleAdminBackupDownload)
+	mux.HandleFunc("POST /api/v1/admin/restore", s.handleAdminBackupRestore)
+	mux.HandleFunc("GET /api/v1/admin/media/stats", s.handleAdminMediaStats)
+	mux.HandleFunc("POST /api/v1/admin/media/cleanup", s.handleAdminCleanupOrphanMedia)
 	mux.HandleFunc("GET /api/v1/admin/registration", s.handleAdminRegistration)
 	mux.HandleFunc("PUT /api/v1/admin/registration", s.handleAdminUpdateRegistration)
 	mux.HandleFunc("POST /api/v1/admin/registration/pending/{id}/approve", s.handleAdminApprovePending)
@@ -476,7 +485,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		next.ServeHTTP(w, r)
+		s.handleMaintenanceCheck(w, r, next)
 	})
 }
 

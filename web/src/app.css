@@ -7394,3 +7394,151 @@ body {
 		align-items: flex-start;
 	}
 }
+
+/* ---------- v0.8.60: settings ops, maintenance, backup and media cleanup ---------- */
+
+.admin-settings-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin: 12px 0 8px;
+}
+
+.admin-settings-toolbar input[type='search'] {
+	flex: 1 1 260px;
+	min-width: 0;
+	padding: 8px 12px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--input-bg);
+	color: var(--text);
+	outline: none;
+}
+
+.admin-settings-bulk-bar {
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+
+.admin-diff-box {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 10px 0;
+	padding: 10px 12px;
+	border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+	border-radius: 12px;
+	background: var(--accent-soft);
+}
+
+.admin-diff-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.admin-diff-row {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	font-size: 12px;
+}
+
+.admin-diff-values {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	align-items: center;
+}
+
+.admin-diff-values code {
+	overflow-wrap: anywhere;
+}
+
+.admin-setting-group-head {
+	margin: 18px 0 8px;
+}
+
+.admin-setting-group-head .link-btn {
+	font-size: 14px;
+	font-weight: 700;
+	color: var(--text);
+}
+
+.admin-setting-field {
+	padding: 10px 12px;
+	border-radius: 12px;
+	border: 1px solid transparent;
+}
+
+.admin-setting-field.is-modified {
+	border-color: color-mix(in srgb, var(--warn) 35%, var(--border));
+	background: color-mix(in srgb, var(--warn) 5%, transparent);
+}
+
+.admin-setting-label-row {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+
+.admin-modified-tag {
+	color: var(--warn);
+}
+
+.admin-unsaved-tag {
+	color: var(--accent);
+}
+
+.admin-reset-item {
+	font-size: 11px;
+	margin-left: 0;
+}
+
+.admin-inline-default {
+	margin-left: 6px;
+}
+
+.admin-sticky-save {
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.maintenance-active-card {
+	border-color: color-mix(in srgb, var(--warn) 50%, var(--border));
+}
+
+.maintenance-banner {
+	border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
+	background: color-mix(in srgb, var(--warn) 14%, var(--bg-elev));
+}
+
+.admin-media-cleanup-row {
+	flex-wrap: wrap;
+}
+
+@media (max-width: 760px) {
+	.admin-settings-toolbar input[type='search'] {
+		flex: 1 1 100%;
+	}
+	.admin-settings-bulk-bar button {
+		flex: 1 1 100%;
+	}
+	.admin-sticky-save button {
+		flex: 1;
+		justify-content: center;
+	}
+	.admin-media-cleanup-row .vis {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 4px;
+		width: 100%;
+	}
+	.admin-media-cleanup-row select,
+	.admin-media-cleanup-row button {
+		width: 100%;
+	}
+}

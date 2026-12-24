@@ -82,6 +82,7 @@
 		type Account,
 		type AdminUser,
 		type AdminUserDetail,
+		type AdminMediaStats,
 		type AdminOverview,
 		type CommunityInfo,
 		type AdminSettingsResponse,
@@ -775,7 +776,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.59');
+	let currentVersion = $state('0.8.60');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1071,6 +1072,22 @@
 	let adminSettingsConfigFile = $state('');
 	let adminSettingDraft = $state<Record<string, string>>({});
 	let adminSettingOriginal = $state<Record<string, string>>({});
+	let adminSettingQuery = $state('');
+	let adminSettingChangedOnly = $state(false);
+	let adminCollapsedSettingGroups = $state<string[]>([]);
+	let adminDiffPreviewOpen = $state(false);
+	let adminSettingsBusy = $state(false);
+	let maintenanceDraftMessage = $state('');
+	let maintenanceBusy = $state(false);
+	let adminBackupRestoreInput: HTMLInputElement | undefined = $state();
+	let adminRestorePending = $state<{ name: string; data: unknown } | null>(null);
+	let adminRestoreConfirmText = $state('');
+	let adminBackupBusy = $state(false);
+	let adminMediaStats = $state<AdminMediaStats | null>(null);
+	let adminMediaStatsLoading = $state(false);
+	let adminMediaCleanupOlderHours = $state('24');
+	let adminMediaCleanupBusy = $state(false);
+	let maintenanceBannerMode = $state(false);
 	let adminRegistration = $state<AdminRegistrationResponse | null>(null);
 	let adminRegistrationPolicy = $state('open');
 	let adminRegistrationBusy = $state(false);
@@ -1090,6 +1107,46 @@
 	let announcementExpires = $state('');
 	let announcementActive = $state(true);
 	let announcementBusy = $state(false);
+	let adminSettingItemByKey = $derived.by(() => {
+		const map: Record<string, { label: string; type: string; default: string; env: string }> = {};
+		for (const g of adminSettings) {
+			for (const item of g.items) {
+				map[item.key] = { label: item.label, type: item.type, default: item.default, env: item.env };
+			}
+		}
+		return map;
+	});
+	let adminChangedSettings = $derived.by(() => {
+		const out: { key: string; label: string; type: string; from: string; to: string }[] = [];
+		for (const key of Object.keys(adminSettingDraft)) {
+			const from = adminSettingOriginal[key] ?? '';
+			const to = adminSettingDraft[key] ?? '';
+			if (from === to) continue;
+			const meta = adminSettingItemByKey[key];
+			out.push({ key, label: meta?.label ?? key, type: meta?.type ?? 'string', from, to });
+		}
+		return out.sort((a, b) => a.label.localeCompare(b.label, 'ja'));
+	});
+	let filteredAdminSettingGroups = $derived.by(() => {
+		const q = adminSettingQuery.trim().toLowerCase();
+		return adminSettings
+			.map((group) => {
+				const items = group.items.filter((item) => {
+					const isModified = (adminSettingOriginal[item.key] ?? '') !== (item.default ?? '');
+					const isEdited = (adminSettingDraft[item.key] ?? '') !== (adminSettingOriginal[item.key] ?? '');
+					if (adminSettingChangedOnly && !isModified && !isEdited) return false;
+					if (!q) return true;
+					return (
+						item.label.toLowerCase().includes(q) ||
+						item.key.toLowerCase().includes(q) ||
+						item.env.toLowerCase().includes(q) ||
+						item.description.toLowerCase().includes(q)
+					);
+				});
+				return { name: group.name, items };
+			})
+			.filter((g) => g.items.length > 0);
+	});
 	let filteredAdminFeedback = $derived(
 		adminFeedback.filter(
 			(f) =>
@@ -6676,6 +6733,7 @@
 	function selectAdminTab(tab: AdminTab) {
 		adminTab = tab;
 		mobileAdminDetail = true;
+		if (tab === 'settings' && !adminMediaStats) void loadAdminMediaStats();
 	}
 
 	function adminUpdatedLabel(): string {
@@ -6821,6 +6879,8 @@
 		const values = res.values ?? {};
 		adminSettingOriginal = { ...values };
 		adminSettingDraft = { ...values };
+		maintenanceDraftMessage = values['maintenance_message'] ?? '';
+		maintenanceBannerMode = values['maintenance_mode'] === 'true';
 	}
 
 	function applyAdminPluginsResponse(res: {
@@ -7102,12 +7162,236 @@
 			}
 			const res = await api.adminUpdateSettings(changed);
 			applyAdminSettingsResponse(res);
-			await loadAdmin();
+			adminDiffPreviewOpen = false;
 			adminNotice = '設定を保存しました（要再起動の項目は次回起動時に反映されます）';
+			void refreshAdminSettingsAndStatus();
 		} catch (e) {
 			error = describeError(e);
 		} finally {
 			adminBusy = false;
+		}
+	}
+
+	async function refreshAdminSettingsAndStatus() {
+		try {
+			const res = await api.adminSettings();
+			applyAdminSettingsResponse(res);
+			adminOverview = await api.adminOverview();
+		} catch {
+			// keep current state on background refresh failure
+		}
+	}
+
+	function resetSingleAdminSetting(key: string) {
+		const def = adminSettingItemByKey[key]?.default ?? '';
+		adminSettingDraft = { ...adminSettingDraft, [key]: def };
+	}
+
+	function resetAdminSettingsToDefaults(keys?: string[]) {
+		const next = { ...adminSettingDraft };
+		const targets = keys ?? Object.keys(next).filter((k) => k !== 'maintenance_mode');
+		for (const key of targets) {
+			const item = adminSettings.flatMap((g) => g.items).find((i) => i.key === key);
+			if (item && item.required) continue;
+			next[key] = item?.default ?? '';
+		}
+		adminSettingDraft = next;
+		adminNotice = '編集中の値を既定値に戻しました。「設定を保存」または「差分を確認」で確定します。';
+	}
+
+	function toggleAdminSettingGroupCollapsed(name: string) {
+		adminCollapsedSettingGroups = adminCollapsedSettingGroups.includes(name)
+			? adminCollapsedSettingGroups.filter((n) => n !== name)
+			: [...adminCollapsedSettingGroups, name];
+	}
+
+	async function applyAdminSettingResetsServerSide(keys: string[]) {
+		if (keys.length === 0 || adminSettingsBusy) return;
+		adminSettingsBusy = true;
+		error = '';
+		try {
+			const res = await api.adminResetSettings(keys);
+			applyAdminSettingsResponse(res);
+			adminOverview = await api.adminOverview();
+			adminNotice = '選択した項目を既定値に戻しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminSettingsBusy = false;
+		}
+	}
+
+	async function exportAdminSettingsFile() {
+		try {
+			const res = await fetch(`${API_BASE}/api/v1/admin/settings/export`, { credentials: 'include' });
+			if (!res.ok) throw new Error('export failed');
+			const blob = await res.blob();
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = 'knotia-settings-export.json';
+			document.body.appendChild(a);
+			a.click();
+			a.remove();
+			URL.revokeObjectURL(url);
+			adminNotice = '設定をエクスポートしました（パスワード類は除外されます）';
+		} catch (e) {
+			error = describeError(e);
+		}
+	}
+
+	async function importAdminSettingsFile(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		try {
+			const parsed = JSON.parse(await file.text()) as { values?: Record<string, unknown> } & Record<string, unknown>;
+			const rawValues = (parsed.values && typeof parsed.values === 'object' ? parsed.values : parsed) as Record<string, unknown>;
+			const values: Record<string, string> = {};
+			for (const [k, v] of Object.entries(rawValues)) {
+				if (k === 'format' || k === 'version' || k === 'exported_at' || k === 'excluded') continue;
+				if (adminSettingItemByKey[k]?.type === 'password') continue;
+				if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+					values[k] = String(v);
+				}
+			}
+			if (Object.keys(values).length === 0) {
+				error = 'インポートできる設定項目がありません。';
+				return;
+			}
+			adminSettingsBusy = true;
+			error = '';
+			const res = await api.adminImportSettings(values);
+			applyAdminSettingsResponse(res);
+			adminOverview = await api.adminOverview();
+			adminNotice = `設定をインポートしました（${res.imported} 件適用・${res.skipped_secret} 件の秘密項目はスキップ）`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminSettingsBusy = false;
+			input.value = '';
+		}
+	}
+
+	async function toggleMaintenanceMode(enable: boolean) {
+		if (maintenanceBusy) return;
+		if (enable && !window.confirm('メンテナンスモードを有効にしますか？\n一般ユーザーの投稿・編集・DMなどの書き込み操作が一時停止されます（閲覧とログインは可能です）。')) {
+			return;
+		}
+		maintenanceBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminSetMaintenance(enable, maintenanceDraftMessage.trim());
+			maintenanceBannerMode = res.maintenance_mode;
+			adminSettingOriginal = { ...adminSettingOriginal, maintenance_mode: res.maintenance_mode ? 'true' : 'false' };
+			adminSettingDraft = { ...adminSettingDraft, maintenance_mode: res.maintenance_mode ? 'true' : 'false' };
+			adminNotice = enable
+				? 'メンテナンスモードを有効にしました。一般ユーザーの書き込みを停止しています。'
+				: 'メンテナンスモードを解除しました。';
+			await loadAnnouncements();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			maintenanceBusy = false;
+		}
+	}
+
+	async function downloadAdminBackup() {
+		if (adminBackupBusy) return;
+		adminBackupBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await fetch(`${API_BASE}/api/v1/admin/backup`, { credentials: 'include' });
+			if (!res.ok) throw new Error('backup failed');
+			const blob = await res.blob();
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+			a.href = url;
+			a.download = `knotia-backup-${stamp}.json`;
+			document.body.appendChild(a);
+			a.click();
+			a.remove();
+			URL.revokeObjectURL(url);
+			adminNotice = 'バックアップ（スナップショット）をダウンロードしました。パスワードハッシュ等を含むため厳重に保管してください。';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBackupBusy = false;
+		}
+	}
+
+	async function onAdminRestoreFileSelected(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		try {
+			const text = await file.text();
+			const data = JSON.parse(text) as unknown;
+			adminRestorePending = { name: file.name, data };
+			adminRestoreConfirmText = '';
+		} catch {
+			error = 'JSON ファイルの読み込みに失敗しました。';
+		}
+	}
+
+	async function confirmAdminRestore() {
+		if (!adminRestorePending || adminBackupBusy) return;
+		if (adminRestoreConfirmText !== 'RESTORE') return;
+		adminBackupBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminRestoreBackup(adminRestorePending.data);
+			adminRestorePending = null;
+			adminRestoreConfirmText = '';
+			adminNotice = `スナップショットを復元しました（アカウント ${res.accounts} 件・投稿 ${res.posts} 件）。セッションが変わった場合は再ログインしてください。`;
+			await loadAdmin();
+			me = await api.me().catch(() => me);
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminBackupBusy = false;
+		}
+	}
+
+	async function loadAdminMediaStats() {
+		if (adminMediaStatsLoading) return;
+		adminMediaStatsLoading = true;
+		try {
+			adminMediaStats = await api.adminMediaStats();
+		} catch {
+			// leave previous stats visible
+		} finally {
+			adminMediaStatsLoading = false;
+		}
+	}
+
+	async function runAdminMediaCleanup() {
+		if (adminMediaCleanupBusy) return;
+		const hours = Number.parseInt(adminMediaCleanupOlderHours || '0', 10);
+		if (Number.isNaN(hours) || hours < 0) {
+			error = '対象期間（時間）は0以上の整数で指定してください。';
+			return;
+		}
+		const scope = hours === 0 ? 'すべての孤立メディア' : `最終アップロードから ${hours} 時間以上経過した孤立メディア`;
+		if (!window.confirm(`${scope}を削除しますか？\nストレージ上のファイルとメタデータを削除します。この操作は取り消せません。`)) {
+			return;
+		}
+		adminMediaCleanupBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminCleanupMedia(hours);
+			adminMediaStats = res.stats;
+			adminNotice = `孤立メディアを ${res.deleted} 件削除し、${formatMediaSize(res.bytes_freed)} を解放しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminMediaCleanupBusy = false;
 		}
 	}
 
@@ -8450,6 +8734,12 @@
 			announcements = res.announcements ?? [];
 		} catch {
 			announcements = [];
+		}
+		try {
+			const info = await api.registrationInfo();
+			maintenanceBannerMode = !!info.maintenance_mode;
+		} catch {
+			// keep last known maintenance state
 		}
 	}
 
@@ -10628,6 +10918,14 @@
 
 			{#if error}<div class="banner error" role="alert">{error}</div>{/if}
 			{#if notice}<div class="banner info">{notice}</div>{/if}
+			{#if maintenanceBannerMode}
+				<div class="announcement-banner maintenance-banner">
+					<div class="announcement-main">
+						<strong>メンテナンスモード中</strong>
+						<p>現在メンテナンスモードが有効です。投稿・編集・DMなどの書き込みは一時的に制限されています（閲覧は可能です）。</p>
+					</div>
+				</div>
+			{/if}
 			{#each visibleAnnouncements as a (a.id)}
 				<div class="announcement-banner">
 					<div class="announcement-main">
@@ -16387,83 +16685,309 @@
 						</div>
 					{:else if adminTab === 'settings'}
 						<div class="settings-card">
-							<h2><Icon name="settings" size={16} /> インスタンス設定</h2>
-							<p class="muted small">
-								環境変数で設定できる値を管理画面から変更できます。保存先:
-								<code>{adminSettingsConfigFile || '(メモリのみ)'}</code>。
-								「リアルタイム」は保存直後に反映、「要再起動」は次回起動時に反映されます。
-							</p>
+							<div class="admin-section-head">
+								<div>
+									<h2><Icon name="settings" size={16} /> インスタンス設定</h2>
+									<p class="muted small">
+										環境変数で設定できる値を管理画面から変更できます。保存先:
+										<code>{adminSettingsConfigFile || '(メモリのみ)'}</code>。
+										「リアルタイム」は保存直後に反映、「要再起動」は次回起動時に反映されます。
+									</p>
+								</div>
+								<div class="admin-federation-actions">
+									<button class="ghost sm" onclick={exportAdminSettingsFile}>設定をエクスポート</button>
+									<label class="ghost sm admin-file-button">
+										設定をインポート
+										<input type="file" accept="application/json,.json" onchange={importAdminSettingsFile} />
+									</label>
+								</div>
+							</div>
+							<div class="admin-settings-toolbar">
+								<input
+									type="search"
+									bind:value={adminSettingQuery}
+									placeholder="設定名・キー・環境変数名で検索"
+									aria-label="インスタンス設定を検索" />
+								<label class="check-label">
+									<input type="checkbox" bind:checked={adminSettingChangedOnly} /> 既定値から変更ありのみ
+								</label>
+							</div>
+							<div class="composer-row admin-settings-bulk-bar">
+								<span class="muted small">編集中の変更: {adminChangedSettings.length} 件</span>
+								<button
+									class="ghost sm"
+									onclick={() => resetAdminSettingsToDefaults()}
+									disabled={adminBusy || adminSettings.length === 0}>
+									編集中の値をすべて既定値に戻す
+								</button>
+								<button
+									class="ghost sm"
+									onclick={() => void applyAdminSettingResetsServerSide(Object.keys(adminSettingOriginal).filter((k) => k !== 'maintenance_mode'))}
+									disabled={adminSettingsBusy}>
+									保存済みの設定を既定値に戻す
+								</button>
+							</div>
+
+							{#if adminChangedSettings.length > 0}
+								<div class="admin-diff-box">
+									<div class="composer-row">
+										<strong>変更差分（{adminChangedSettings.length}件）</strong>
+										<span class="spacer"></span>
+										<button class="ghost sm" onclick={() => (adminDiffPreviewOpen = !adminDiffPreviewOpen)}>
+											{adminDiffPreviewOpen ? '差分を隠す' : '差分を確認'}
+										</button>
+									</div>
+									{#if adminDiffPreviewOpen}
+										<div class="admin-diff-list">
+											{#each adminChangedSettings as change (change.key)}
+												<div class="admin-diff-row">
+													<strong>{change.label}</strong>
+													<span class="admin-diff-values">
+														<code>{change.type === 'password' ? (change.from ? '設定済み' : '(空)') : change.from || '(空)'}</code>
+														→
+														<code>{change.type === 'password' ? (change.to ? '変更後の値あり' : '(空)') : change.to || '(空)'}</code>
+													</span>
+												</div>
+											{/each}
+										</div>
+									{/if}
+								</div>
+							{/if}
+
 							{#if adminSettings.length === 0}
 								<p class="muted small">設定を読み込み中…</p>
+							{:else if filteredAdminSettingGroups.length === 0}
+								<p class="muted small">条件に一致する設定項目はありません。</p>
 							{/if}
-							{#each adminSettings as group (group.name)}
-								<h3 style="margin: 18px 0 8px; font-size: 14px">{group.name}</h3>
-								{#each group.items as item (item.key)}
-									<div class="field" style="margin-bottom: 14px">
-										<div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
-											<strong>{item.label}</strong>
-											<span class="vis-tag">{item.runtime ? 'リアルタイム' : '要再起動'}</span>
-											<span class="muted small">{item.env}</span>
-											{#if item.source === 'config'}<span class="vis-tag">設定ファイル</span>{/if}
-										</div>
-										<div class="muted small" style="margin: 2px 0 5px">{item.description}</div>
-										{#if item.warning}<div class="cw" style="margin: 2px 0 5px">⚠ {item.warning}</div>{/if}
-										{#if item.type === 'bool'}
-											<label class="check-label">
-												<input
-													type="checkbox"
-													checked={(adminSettingDraft[item.key] ?? '') === 'true'}
+							{#each filteredAdminSettingGroups as group (group.name)}
+								<div class="admin-setting-group-head">
+									<button class="link-btn" onclick={() => toggleAdminSettingGroupCollapsed(group.name)}>
+										{adminCollapsedSettingGroups.includes(group.name) ? '▸' : '▾'} {group.name}（{group.items.length}）
+									</button>
+								</div>
+								{#if !adminCollapsedSettingGroups.includes(group.name)}
+									{#each group.items as item (item.key)}
+										<div class="field admin-setting-field {(item.value ?? '') !== (item.default ?? '') ? 'is-modified' : ''}" style="margin-bottom: 14px">
+											<div class="admin-setting-label-row">
+												<strong>{item.label}</strong>
+												<span class="vis-tag">{item.runtime ? 'リアルタイム' : '要再起動'}</span>
+												<span class="muted small">{item.env}</span>
+												{#if item.source === 'config'}<span class="vis-tag">設定ファイル</span>{/if}
+												{#if (item.value ?? '') !== (item.default ?? '')}<span class="vis-tag admin-modified-tag">既定値から変更</span>{/if}
+												{#if (adminSettingDraft[item.key] ?? '') !== (adminSettingOriginal[item.key] ?? '')}<span class="vis-tag admin-unsaved-tag">未保存の変更</span>{/if}
+												<span class="spacer"></span>
+												<button
+													class="link-btn admin-reset-item"
+													onclick={() => resetSingleAdminSetting(item.key)}
+													disabled={adminBusy || (adminSettingDraft[item.key] ?? '') === item.default}>
+													既定に戻す
+												</button>
+												{#if item.source === 'config'}
+													<button
+														class="link-btn admin-reset-item"
+														onclick={() => void applyAdminSettingResetsServerSide([item.key])}
+														disabled={adminSettingsBusy || adminBusy}>
+														保存分を削除
+													</button>
+												{/if}
+											</div>
+											<div class="muted small" style="margin: 2px 0 5px">{item.description}</div>
+											{#if item.warning}<div class="cw" style="margin: 2px 0 5px">⚠ {item.warning}</div>{/if}
+											{#if item.type === 'bool'}
+												<label class="check-label">
+													<input
+														type="checkbox"
+														checked={(adminSettingDraft[item.key] ?? '') === 'true'}
+														onchange={(e) =>
+															(adminSettingDraft = {
+																...adminSettingDraft,
+																[item.key]: (e.currentTarget as HTMLInputElement).checked ? 'true' : 'false'
+															})} />
+													有効
+												</label>
+											{:else if item.type === 'select'}
+												<select
+													value={adminSettingDraft[item.key] ?? ''}
 													onchange={(e) =>
 														(adminSettingDraft = {
 															...adminSettingDraft,
-															[item.key]: (e.currentTarget as HTMLInputElement).checked ? 'true' : 'false'
+															[item.key]: (e.currentTarget as HTMLSelectElement).value
+														})}>
+													{#each item.options ?? [] as opt (opt)}
+														<option value={opt}>{item.key === 'registration_policy' ? registrationPolicyLabel(opt) : opt}</option>
+													{/each}
+												</select>
+											{:else}
+												<input
+													type={item.type === 'password' ? 'password' : 'text'}
+													value={adminSettingDraft[item.key] ?? ''}
+													placeholder={item.default || '(空)'}
+													autocomplete="off"
+													oninput={(e) =>
+														(adminSettingDraft = {
+															...adminSettingDraft,
+															[item.key]: (e.currentTarget as HTMLInputElement).value
 														})} />
-												有効
-											</label>
-										{:else if item.type === 'select'}
-											<select
-												value={adminSettingDraft[item.key] ?? ''}
-												onchange={(e) =>
-													(adminSettingDraft = {
-														...adminSettingDraft,
-														[item.key]: (e.currentTarget as HTMLSelectElement).value
-													})}>
-												{#each item.options ?? [] as opt (opt)}
-													<option value={opt}>{item.key === 'registration_policy' ? registrationPolicyLabel(opt) : opt}</option>
-												{/each}
-											</select>
-										{:else}
-											<input
-												type={item.type === 'password' ? 'password' : 'text'}
-												value={adminSettingDraft[item.key] ?? ''}
-												placeholder={item.default || '(空)'}
-												autocomplete="off"
-												oninput={(e) =>
-													(adminSettingDraft = {
-														...adminSettingDraft,
-														[item.key]: (e.currentTarget as HTMLInputElement).value
-													})} />
-										{/if}
-										<div class="muted small" style="margin-top: 3px">
-											既定値: <code>{item.default || '(空)'}</code>
+											{/if}
+											<div class="muted small" style="margin-top: 3px">
+												既定値: <code>{item.default || '(空)'}</code>
+												{#if (item.value ?? '') !== (item.default ?? '')}<span class="admin-inline-default">・適用中: <code>{item.type === 'password' ? '******' : item.value || '(空)'}</code></span>{/if}
+											</div>
 										</div>
-									</div>
-								{/each}
+									{/each}
+								{/if}
 							{/each}
-							<div class="composer-row" style="margin-top: 10px">
+							<div class="composer-row admin-sticky-save" style="margin-top: 10px">
 								<button
 									class="ghost sm"
 									onclick={() => {
 										adminSettingDraft = { ...adminSettingOriginal };
 										adminNotice = '';
 									}}
-									disabled={adminBusy}>
+									disabled={adminBusy || adminChangedSettings.length === 0}>
 									変更を破棄
 								</button>
-								<button class="primary sm" onclick={saveAdminSettings} disabled={adminBusy}>
+								<span class="spacer"></span>
+								<button
+									class="ghost sm"
+									onclick={() => (adminDiffPreviewOpen = true)}
+									disabled={adminBusy || adminChangedSettings.length === 0}>
+									差分を確認（{adminChangedSettings.length}）
+								</button>
+								<button class="primary sm" onclick={saveAdminSettings} disabled={adminBusy || adminChangedSettings.length === 0}>
 									{adminBusy ? '保存中…' : '設定を保存'}
 								</button>
 							</div>
+						</div>
+
+						<div class="settings-card {maintenanceBannerMode ? 'maintenance-active-card' : ''}">
+							<h2>メンテナンスモード</h2>
+							<p class="muted small">
+								有効にすると一般ユーザーの書き込み操作（投稿・編集・DMなど）を 503 で一時停止します。閲覧とログイン、管理者の全操作は引き続き利用できます。
+							</p>
+							<label class="field">
+								案内文（任意・最大300文字）
+								<input
+									bind:value={maintenanceDraftMessage}
+									maxlength="300"
+									placeholder="現在メンテナンス中です。しばらくしてから再度アクセスしてください。" />
+							</label>
+							<div class="composer-row">
+								<span class="vis-tag {maintenanceBannerMode ? 'admin-tag-danger' : ''}">
+									現在: {maintenanceBannerMode ? 'メンテナンス中' : '通常運用'}
+								</span>
+								<span class="spacer"></span>
+								{#if maintenanceBannerMode}
+									<button class="primary sm" onclick={() => void toggleMaintenanceMode(false)} disabled={maintenanceBusy}>
+										メンテナンスを解除
+									</button>
+								{:else}
+									<button class="primary sm danger" onclick={() => void toggleMaintenanceMode(true)} disabled={maintenanceBusy}>
+										メンテナンスを開始
+									</button>
+								{/if}
+							</div>
+						</div>
+
+						<div class="settings-card">
+							<h2>バックアップ・復元</h2>
+							<p class="muted small">
+								アカウント・投稿・DM・設定・連携情報などのサーバー状態スナップショットを JSON として保存・復元します。アップロード済みメディアファイル本体は別途 <code>var/media</code> 等のバックアップが必要です。
+							</p>
+							<div class="cw">
+								⚠ バックアップにはパスワードハッシュ・トークンハッシュ・AT Protocol の OAuth セッション情報が含まれます。アクセス制限された安全な場所に保管してください。
+							</div>
+							<div class="composer-row">
+								<button class="ghost sm" onclick={() => void downloadAdminBackup()} disabled={adminBackupBusy}>
+									{adminBackupBusy ? '処理中…' : 'バックアップをダウンロード'}
+								</button>
+								<button
+									class="ghost sm danger"
+									onclick={() => adminBackupRestoreInput?.click()}
+									disabled={adminBackupBusy}>
+									バックアップから復元…
+								</button>
+								<input
+									type="file"
+									accept="application/json,.json"
+									bind:this={adminBackupRestoreInput}
+									style="display:none"
+									onchange={onAdminRestoreFileSelected} />
+							</div>
+							{#if adminRestorePending}
+								<div class="admin-danger-box">
+									<strong>バックアップからの復元（全データ置き換え）</strong>
+									<p class="muted small">
+										ファイル: <code>{adminRestorePending.name}</code>。現在のサーバー上のデータはこのバックアップの内容で上書きされます。実行前に最新のバックアップをダウンロードしておくことを強くおすすめします。
+									</p>
+									<label class="field">
+										確認のため <code>RESTORE</code> と入力してください
+										<input
+											bind:value={adminRestoreConfirmText}
+											placeholder="RESTORE"
+											autocomplete="off"
+											spellcheck="false" />
+									</label>
+									<div class="composer-row">
+										<span class="spacer"></span>
+										<button class="ghost sm" onclick={() => (adminRestorePending = null)}>キャンセル</button>
+										<button
+											class="primary sm danger"
+											onclick={() => void confirmAdminRestore()}
+											disabled={adminBackupBusy || adminRestoreConfirmText !== 'RESTORE'}>
+											{adminBackupBusy ? '復元中…' : '復元を実行'}
+										</button>
+									</div>
+								</div>
+							{/if}
+						</div>
+
+						<div class="settings-card">
+							<div class="admin-section-head">
+								<div>
+									<h2>メディア使用量・孤立メディア</h2>
+									<p class="muted small">投稿・DM・下書き・プロフィール・編集履歴のどこからも参照されていないアップロードを整理します。</p>
+								</div>
+								<button
+									class="ghost sm"
+									onclick={() => void loadAdminMediaStats()}
+									disabled={adminMediaStatsLoading}>
+									{adminMediaStatsLoading ? '確認中…' : '使用量を更新'}
+								</button>
+							</div>
+							{#if adminMediaStats}
+								<div class="admin-delivery-summary">
+									<div><strong>{adminMediaStats.count}</strong><span>総メディア数</span></div>
+									<div><strong>{formatMediaSize(adminMediaStats.total_bytes)}</strong><span>総容量</span></div>
+									<div><strong>{adminMediaStats.referenced_count}</strong><span>使用中</span></div>
+									<div class={adminMediaStats.orphan_count > 0 ? 'warn' : ''}>
+										<strong>{adminMediaStats.orphan_count}</strong><span>孤立</span>
+									</div>
+									<div class={adminMediaStats.orphan_count > 0 ? 'warn' : ''}>
+										<strong>{formatMediaSize(adminMediaStats.orphan_bytes)}</strong><span>解放可能</span>
+									</div>
+								</div>
+								<p class="muted small">ストレージ種別: {adminMediaStats.storage || '(未設定)'}</p>
+								<div class="composer-row admin-media-cleanup-row">
+									<label class="vis">
+										対象
+										<select bind:value={adminMediaCleanupOlderHours}>
+											<option value="0">すべての孤立メディア</option>
+											<option value="24">24時間以上前の孤立メディア</option>
+											<option value="168">7日以上前の孤立メディア</option>
+										</select>
+									</label>
+									<span class="spacer"></span>
+									<button
+										class="primary sm danger"
+										onclick={() => void runAdminMediaCleanup()}
+										disabled={adminMediaCleanupBusy || adminMediaStats.orphan_count === 0}>
+										{adminMediaCleanupBusy ? '削除中…' : '孤立メディアを削除'}
+									</button>
+								</div>
+							{:else}
+								<p class="muted small">使用量を読み込んでいます…</p>
+							{/if}
 						</div>
 					{:else if adminTab === 'deliveries'}
 						<div class="settings-card">

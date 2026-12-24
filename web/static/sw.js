@@ -1,5 +1,5 @@
 /* KNOTIA service worker: app shell cache + offline SPA fallback. */
-const CACHE_NAME = 'knotia-shell-v0.8.59';
+const CACHE_NAME = 'knotia-shell-v0.8.60';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',

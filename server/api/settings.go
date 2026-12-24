@@ -34,6 +34,8 @@ func adminSettingDefs() []settingDef {
 		{Group: "サーバー・アクセス", Key: "cors_origin", Env: "KNOTIA_CORS_ORIGIN", Label: "CORS 許可 Origin", Description: "ブラウザーからの API 呼び出しを許可する Origin（* で全許可）。空欄で CORS 無効。", Type: "string", Runtime: true},
 		{Group: "サーバー・アクセス", Key: "web_dir", Env: "KNOTIA_WEB_DIR", Label: "Web クライアント配信ディレクトリ", Description: "Go サーバーが配信するビルド済み Web UI のディレクトリ。空欄で自動検出（web/build）。", Type: "string", Runtime: false},
 		{Group: "サーバー・アクセス", Key: "knp_key_file", Env: "KNOTIA_KNP_KEY_FILE", Label: "KNP インスタンス鍵ファイル", Description: "Ed25519 インスタンス鍵の保存先。", Type: "string", Runtime: false, Required: true},
+		{Group: "サーバー・アクセス", Key: "maintenance_mode", Env: "KNOTIA_MAINTENANCE_MODE", Label: "メンテナンスモード", Description: "有効にすると一般ユーザーの書き込み操作（投稿・編集・DM等）を一時停止します。管理者は引き続き操作でき、閲覧とログインも可能です。", Type: "bool", Runtime: true},
+		{Group: "サーバー・アクセス", Key: "maintenance_message", Env: "KNOTIA_MAINTENANCE_MESSAGE", Label: "メンテナンス時の案内文", Description: "メンテナンスモード中にユーザーへ表示するメッセージ（最大300文字）。空欄で既定の案内文を使用します。", Type: "string", Runtime: true},
 		// 永続化
 		{Group: "永続化", Key: "state_file", Env: "KNOTIA_STATE_FILE", Label: "状態スナップショットファイル", Description: "JSON 状態スナップショットのパス。空欄でファイル永続化を無効化（PostgreSQL 使用時を除く）。", Type: "string", Runtime: false, Warning: "変更すると次回起動時に別の状態ファイルを読み込みます。既存データは移動されません。"},
 		{Group: "永続化", Key: "database_url", Env: "KNOTIA_DATABASE_URL", Label: "PostgreSQL URL", Description: "設定すると JSON ファイルではなく knotia_state テーブルへスナップショットを保存します。", Type: "password", Runtime: false, Warning: "再起動後に反映されます。"},

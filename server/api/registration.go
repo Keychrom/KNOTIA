@@ -48,6 +48,7 @@ func (s *Server) registrationPolicyInfo() map[string]any {
 		"approval_required": effective == model.RegistrationPolicyApproval,
 		"invite_required":   effective == model.RegistrationPolicyInvite,
 		"closed":            effective == model.RegistrationPolicyClosed,
+		"maintenance_mode":  s.maintenanceEnabled(),
 	}
 }
 

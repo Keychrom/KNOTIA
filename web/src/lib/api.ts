@@ -581,6 +581,7 @@ export interface RegistrationPolicyInfo {
 	approval_required: boolean;
 	invite_required: boolean;
 	closed: boolean;
+	maintenance_mode?: boolean;
 }
 
 export interface InviteInfo {
@@ -828,6 +829,17 @@ export interface AdminSettingsResponse {
 	groups: AdminSettingGroup[];
 	values: Record<string, string>;
 	count: number;
+}
+
+export interface AdminMediaStats {
+	storage: string;
+	count: number;
+	total_bytes: number;
+	referenced_count: number;
+	referenced_bytes: number;
+	orphan_count: number;
+	orphan_bytes: number;
+	oldest_orphan_at?: string;
 }
 
 export interface FederationEntry {
@@ -1315,6 +1327,33 @@ export const api = {
 			method: 'PATCH',
 			body: JSON.stringify({ values })
 		}),
+	adminResetSettings: (keys?: string[]) =>
+		request<AdminSettingsResponse>('/api/v1/admin/settings/reset', {
+			method: 'POST',
+			body: JSON.stringify(keys ? { keys } : {})
+		}),
+	adminImportSettings: (values: Record<string, string>) =>
+		request<AdminSettingsResponse & { imported: number; skipped_secret: number }>(
+			'/api/v1/admin/settings/import',
+			{ method: 'POST', body: JSON.stringify({ format: 'knotia-settings', values }) }
+		),
+	adminSetMaintenance: (enabled: boolean, message = '') =>
+		request<{ maintenance_mode: boolean; maintenance_message: string }>('/api/v1/admin/maintenance', {
+			method: 'POST',
+			body: JSON.stringify({ enabled, message })
+		}),
+	adminRestoreBackup: (snapshot: unknown) =>
+		request<{ status: string; accounts: number; posts: number; note: string }>('/api/v1/admin/restore', {
+			method: 'POST',
+			body: JSON.stringify({ confirm: 'RESTORE', snapshot })
+		}),
+	adminMediaStats: () =>
+		request<AdminMediaStats>('/api/v1/admin/media/stats'),
+	adminCleanupMedia: (olderThanHours = 0) =>
+		request<{ deleted: number; bytes_freed: number; stats: AdminMediaStats }>(
+			'/api/v1/admin/media/cleanup',
+			{ method: 'POST', body: JSON.stringify({ confirm: true, older_than_hours: olderThanHours }) }
+		),
 	adminFederation: () => request<FederationPolicy>('/api/v1/admin/federation'),
 	adminFederationUpdate: (policy: {
 		mode: string;

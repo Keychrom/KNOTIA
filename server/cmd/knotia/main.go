@@ -105,6 +105,8 @@ func main() {
 		"feeds_allow_private":      boolString(envOr("KNOTIA_FEEDS_ALLOW_PRIVATE", "") == "1"),
 		"adapter_plugins":          envOr("KNOTIA_ADAPTER_PLUGINS", ""),
 		"demo":                     boolString(*demoFlag),
+		"maintenance_mode":         boolString(envOr("KNOTIA_MAINTENANCE_MODE", "0") == "1" || envOr("KNOTIA_MAINTENANCE_MODE", "") == "true"),
+		"maintenance_message":      envOr("KNOTIA_MAINTENANCE_MESSAGE", ""),
 		"registration_policy":      model.NormalizeRegistrationPolicy(envOr("KNOTIA_REGISTRATION_POLICY", model.RegistrationPolicyOpen)),
 		"rpid":                     envOr("KNOTIA_RPID", defaultDomain),
 		"rp_origins":               envOr("KNOTIA_RP_ORIGINS", defaultInstanceURL),
@@ -553,6 +555,17 @@ func main() {
 			}
 		}
 	}
+	apiServer.SetStatePersister(func(saveCtx context.Context) error {
+		if pgPool != nil {
+			pgCtx, cancel := context.WithTimeout(saveCtx, 30*time.Second)
+			defer cancel()
+			return st.SaveToPostgres(pgCtx, pgPool)
+		}
+		if statePath != "" {
+			return st.SaveToFile(statePath)
+		}
+		return nil
+	})
 	stateLabel := statePath
 	if pgPool != nil {
 		stateLabel = "postgres"

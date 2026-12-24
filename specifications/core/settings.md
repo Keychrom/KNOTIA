@@ -154,3 +154,24 @@ browser Notification permission is granted), new messages in tracked channels
 while the page is hidden show a desktop notification and an in-app notice.
 Unread state, tracked channels and this preference are stored per browser in
 localStorage `knotia-chat-unread-v1`.
+
+### Instance settings operations (v0.8.60)
+
+- Admin → インスタンス設定 supports search (label/key/env/description),
+  collapsible groups, 「既定値から変更」 badges (effective value vs default),
+  「未保存の変更」 badges, per-item reset in the draft and removal of saved
+  overrides via `POST /api/v1/admin/settings/reset` (`{keys}`; empty keys resets
+  all non-required non-maintenance overrides). Pre-save diff preview masks
+  password values.
+- Export/import: `GET /api/v1/admin/settings/export` returns
+  `{format: "knotia-settings", version: 1, exported_at, values, excluded}` with
+  `password`-type settings excluded. `POST /api/v1/admin/settings/import`
+  accepts that document or `{values}` and applies validated non-secret values
+  only (secrets are skipped).
+- Maintenance mode: `maintenance_mode` (bool) and `maintenance_message` (string,
+  max 300 chars) settings (`KNOTIA_MAINTENANCE_MODE`, `KNOTIA_MAINTENANCE_MESSAGE`)
+  or `POST /api/v1/admin/maintenance` (`{enabled, message}`). While enabled,
+  non-admin `/api/` requests other than GET/HEAD/OPTIONS and allow-listed auth
+  endpoints (login, logout, password-reset, passkey login, ATProto OAuth
+  callback) receive `503 maintenance_mode` with `Retry-After: 600`. Admins are
+  unaffected; `/api/v1/auth/registration` exposes `maintenance_mode`.

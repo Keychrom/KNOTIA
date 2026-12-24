@@ -332,12 +332,18 @@ func (m *Memory) LoadFromFile(path string) error {
 	if err != nil {
 		return fmt.Errorf("store: read state %s: %w", path, err)
 	}
+	return m.LoadFromJSON(data)
+}
+
+// LoadFromJSON replaces the store contents with an in-memory JSON snapshot.
+// Invalid JSON or an unsupported version leaves current state unchanged.
+func (m *Memory) LoadFromJSON(data []byte) error {
 	var snap snapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
-		return fmt.Errorf("store: decode state %s: %w", path, err)
+		return fmt.Errorf("store: decode state: %w", err)
 	}
 	if snap.Version != snapshotVersion {
-		return fmt.Errorf("store: unsupported state version %d in %s", snap.Version, path)
+		return fmt.Errorf("store: unsupported state version %d", snap.Version)
 	}
 
 	m.mu.Lock()

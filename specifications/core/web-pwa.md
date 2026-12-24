@@ -410,3 +410,19 @@ For viewports `<= 760px`:
   legacy `blocked` / `allowed` string arrays remain in the API.
   `POST /api/v1/admin/federation/block` adds a domain with reason atomically
   for quick actions (delivery detail uses it and records an audit entry).
+
+## 19. Maintenance, backup & media cleanup UI (v0.8.60)
+
+- Below the instance settings card in Admin → インスタンス設定 sit three
+  operations cards: メンテナンスモード (custom message, start/release with
+  confirmation and status badge), バックアップ・復元 (snapshot JSON download
+  from `GET /api/v1/admin/backup` and upload + `RESTORE` confirmation to
+  `POST /api/v1/admin/restore`), and メディア使用量・孤立メディア (totals,
+  referenced/orphan counts and bytes from `GET /api/v1/admin/media/stats`, plus
+  `POST /api/v1/admin/media/cleanup` with `confirm: true` and
+  `older_than_hours` 0/24/168).
+- Restores validate the snapshot on a temporary store before swapping live
+  memory state and persisting via `SetStatePersister`; sessions or admin
+  accounts not present in the backup are gone afterwards (the UI warns the user
+  to sign in again). Backup files contain password hashes and OAuth tokens and
+  must be stored securely.

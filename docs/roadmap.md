@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.59 — Delivery & federation operations upgrade (current)
+## v0.8.60 — Instance settings, maintenance, backup & media cleanup (current)
+
+- [x] Settings UI: search, collapsible groups, modified-from-default badges + filter, per-item draft reset and server override reset, pre-save diff preview (password values masked), secret-free JSON export/import
+- [x] Maintenance mode (`maintenance_mode` / `maintenance_message` settings + env): non-admin non-GET `/api/` requests return 503 `maintenance_mode` + Retry-After; reads, login/logout, passkey login and password reset allowed; admins unaffected; banner and `maintenance_mode` in `/api/v1/auth/registration`
+- [x] Snapshot backup download and confirmed restore (`RESTORE`), validated against a probe store before applying, persisted via configured backend (`StatePersister`)
+- [x] Media usage stats + orphan detection across profiles, posts (quotes/revisions), drafts and DMs; age-filtered cleanup (`older_than_hours`) deleting storage blobs and metadata
+- [x] `store.LoadFromJSON` and `ListAllMedia`/`DeleteMediaAsAdmin`/`ReferencedMediaIDs`; tests in `server/api/admin_ops_test.go`; specs, `.env.example`, READMEs, roadmap, release `0.8.60.json`
+
+## v0.8.59 — Delivery & federation operations upgrade
 
 - [x] Keep dead-letter retry payloads (`dead_letter` flag on persisted retry jobs; skipped by auto-retry); KNP `RetryDelivery` / `DeliveryRetryable` with immediate manual attempt and fresh retry cycle
 - [x] Admin delivery APIs: summary + per-domain aggregates + domain filter on `GET /admin/deliveries`, `GET /admin/deliveries/{id}` detail/retryable, `POST /admin/deliveries/{id}/retry`, bulk `POST /admin/deliveries/retry` (max 100)

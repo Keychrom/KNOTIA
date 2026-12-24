@@ -304,3 +304,19 @@ For viewports `<= 760px`:
 - The PWA install action stays pinned below the section list while
   `beforeinstallprompt` is available. Desktop layouts keep the sidebar +
   content split.
+
+## 15. Mobile admin console list → detail navigation (v0.8.56)
+
+- The admin console uses the same master–detail flow at mobile widths
+  (max-width: 760px). Opening it from the navigation shows a grouped list
+  (インスタンス / モデレーション) with an admin header card (shield icon,
+  管理コンソール, instance domain) that opens 概要.
+- Rows (概要, ユーザー, 登録・招待, 連合ポリシー, リレー, プラグイン,
+  インスタンス設定, お知らせ, 配信ログ, 通報, フィードバック, 監査ログ) show an
+  icon, label (including pending/open counts), and right chevron; selecting one
+  transitions to that tab. `selectAdminTab()` updates `adminTab` and enters the
+  detail pane.
+- The detail header shows a back button and the selected tab title; Back or
+  Escape returns to the list, the close button always closes the console, and
+  the 更新 refresh button remains available in both panes. Closing resets the
+  pane state. Desktop keeps the sidebar + content split.

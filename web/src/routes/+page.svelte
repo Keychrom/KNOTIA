@@ -768,7 +768,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.55');
+	let currentVersion = $state('0.8.56');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -978,7 +978,7 @@
 	let atprotoStatus = $state('');
 
 	// Admin console
-	let adminTab = $state<
+	type AdminTab =
 		| 'overview'
 		| 'users'
 		| 'registration'
@@ -990,8 +990,9 @@
 		| 'reports'
 		| 'feedback'
 		| 'announcements'
-		| 'audit'
-	>('overview');
+		| 'audit';
+	let adminTab = $state<AdminTab>('overview');
+	let mobileAdminDetail = $state(false);
 	let adminOverview = $state<AdminOverview | null>(null);
 	let adminUsers = $state<Account[]>([]);
 	let adminDeliveriesList = $state<Delivery[]>([]);
@@ -6468,8 +6469,44 @@
 		}
 	}
 
-	async function openAdmin() {
+	function adminTabLabel(tab: AdminTab): string {
+		switch (tab) {
+			case 'overview':
+				return '概要';
+			case 'users':
+				return 'ユーザー';
+			case 'registration':
+				return '登録・招待';
+			case 'federation':
+				return '連合ポリシー';
+			case 'relays':
+				return 'リレー';
+			case 'plugins':
+				return 'プラグイン';
+			case 'settings':
+				return 'インスタンス設定';
+			case 'announcements':
+				return 'お知らせ';
+			case 'deliveries':
+				return '配信ログ';
+			case 'reports':
+				return '通報';
+			case 'feedback':
+				return 'フィードバック';
+			case 'audit':
+				return '監査ログ';
+		}
+	}
+
+	function selectAdminTab(tab: AdminTab) {
+		adminTab = tab;
+		mobileAdminDetail = true;
+	}
+
+	async function openAdmin(tab?: AdminTab) {
 		if (!me || me.role !== 'admin') return;
+		if (tab) selectAdminTab(tab);
+		else mobileAdminDetail = false;
 		adminOpen = true;
 		settingsOpen = false;
 		error = '';
@@ -6491,8 +6528,13 @@
 		mobileSettingsDetail = false;
 	}
 
+	function mobileAdminBackToList() {
+		mobileAdminDetail = false;
+	}
+
 	function closeAdmin() {
 		adminOpen = false;
+		mobileAdminDetail = false;
 	}
 
 	function handleWindowKeydown(e: KeyboardEvent) {
@@ -6526,7 +6568,11 @@
 		} else if (viewManagerOpen) {
 			closeViewManager();
 		} else if (adminOpen) {
-			closeAdmin();
+			if (mobileAdminDetail && window.matchMedia('(max-width: 760px)').matches) {
+				mobileAdminBackToList();
+			} else {
+				closeAdmin();
+			}
 		} else if (settingsOpen) {
 			if (mobileSettingsDetail && window.matchMedia('(max-width: 760px)').matches) {
 				mobileSettingsBackToList();
@@ -14372,11 +14418,24 @@
 			onclick={(e) => {
 				if (e.target === e.currentTarget) closeAdmin();
 			}}>
-		<div class="app-window" role="dialog" aria-modal="true" aria-label="管理コンソール">
+		<div
+			class="app-window admin-window {mobileAdminDetail ? 'admin-detail' : 'admin-list'}"
+			role="dialog"
+			aria-modal="true"
+			aria-label="管理コンソール">
 			<header class="window-head">
+				<button
+					class="icon-btn window-back-btn"
+					onclick={mobileAdminBackToList}
+					aria-label="管理メニュー一覧に戻る"
+					title="管理メニュー一覧に戻る">
+					<Icon name="arrowLeft" size={18} />
+				</button>
 				<div class="window-head-title">
-					<span class="window-kicker">KNOTIA</span>
-					<h2>管理コンソール</h2>
+					<span class="window-kicker window-kicker-default">KNOTIA</span>
+					<span class="window-kicker window-kicker-section">管理コンソール</span>
+					<h2 class="window-title-default">管理コンソール</h2>
+					<h2 class="window-title-section">{adminTabLabel(adminTab)}</h2>
 				</div>
 				<div class="window-head-actions">
 					{#if adminOverview}<span class="window-instance muted small">{adminOverview.instance}</span>{/if}
@@ -14388,43 +14447,54 @@
 			</header>
 			<div class="window-body">
 				<nav class="window-side" aria-label="管理メニュー">
+					<button
+						class="settings-mobile-profile admin-mobile-profile"
+						onclick={() => selectAdminTab('overview')}
+						aria-label="管理コンソール概要を開く">
+						<span class="admin-mobile-profile-icon"><Icon name="shield" size={18} /></span>
+						<span class="settings-mobile-profile-text">
+							<strong>管理コンソール</strong>
+							<small>{adminOverview?.instance ?? 'インスタンス管理'}</small>
+						</span>
+						<Icon name="chevronRight" size={16} />
+					</button>
 					<div class="window-side-label">インスタンス</div>
-					<button class="window-tab {adminTab === 'overview' ? 'active' : ''}" aria-current={adminTab === 'overview' ? 'page' : undefined} onclick={() => (adminTab = 'overview')}>
-						<Icon name="shield" size={16} /><span>概要</span>
+					<button class="window-tab {adminTab === 'overview' ? 'active' : ''}" aria-current={adminTab === 'overview' ? 'page' : undefined} onclick={() => selectAdminTab('overview')}>
+						<Icon name="shield" size={16} /><span>概要</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'users' ? 'active' : ''}" aria-current={adminTab === 'users' ? 'page' : undefined} onclick={() => (adminTab = 'users')}>
-						<Icon name="users" size={16} /><span>ユーザー</span>
+					<button class="window-tab {adminTab === 'users' ? 'active' : ''}" aria-current={adminTab === 'users' ? 'page' : undefined} onclick={() => selectAdminTab('users')}>
+						<Icon name="users" size={16} /><span>ユーザー</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'registration' ? 'active' : ''}" aria-current={adminTab === 'registration' ? 'page' : undefined} onclick={() => (adminTab = 'registration')}>
-						<Icon name="userPlus" size={16} /><span>登録・招待{adminRegistration && adminRegistration.pending_count > 0 ? ` (${adminRegistration.pending_count})` : ''}</span>
+					<button class="window-tab {adminTab === 'registration' ? 'active' : ''}" aria-current={adminTab === 'registration' ? 'page' : undefined} onclick={() => selectAdminTab('registration')}>
+						<Icon name="userPlus" size={16} /><span>登録・招待{adminRegistration && adminRegistration.pending_count > 0 ? ` (${adminRegistration.pending_count})` : ''}</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'federation' ? 'active' : ''}" aria-current={adminTab === 'federation' ? 'page' : undefined} onclick={() => (adminTab = 'federation')}>
-						<Icon name="globe" size={16} /><span>連合ポリシー</span>
+					<button class="window-tab {adminTab === 'federation' ? 'active' : ''}" aria-current={adminTab === 'federation' ? 'page' : undefined} onclick={() => selectAdminTab('federation')}>
+						<Icon name="globe" size={16} /><span>連合ポリシー</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'relays' ? 'active' : ''}" aria-current={adminTab === 'relays' ? 'page' : undefined} onclick={() => (adminTab = 'relays')}>
-						<Icon name="refresh" size={16} /><span>リレー</span>
+					<button class="window-tab {adminTab === 'relays' ? 'active' : ''}" aria-current={adminTab === 'relays' ? 'page' : undefined} onclick={() => selectAdminTab('relays')}>
+						<Icon name="refresh" size={16} /><span>リレー</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'plugins' ? 'active' : ''}" aria-current={adminTab === 'plugins' ? 'page' : undefined} onclick={() => (adminTab = 'plugins')}>
-						<Icon name="link" size={16} /><span>プラグイン</span>
+					<button class="window-tab {adminTab === 'plugins' ? 'active' : ''}" aria-current={adminTab === 'plugins' ? 'page' : undefined} onclick={() => selectAdminTab('plugins')}>
+						<Icon name="link" size={16} /><span>プラグイン</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'settings' ? 'active' : ''}" aria-current={adminTab === 'settings' ? 'page' : undefined} onclick={() => (adminTab = 'settings')}>
-						<Icon name="settings" size={16} /><span>インスタンス設定</span>
+					<button class="window-tab {adminTab === 'settings' ? 'active' : ''}" aria-current={adminTab === 'settings' ? 'page' : undefined} onclick={() => selectAdminTab('settings')}>
+						<Icon name="settings" size={16} /><span>インスタンス設定</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'announcements' ? 'active' : ''}" aria-current={adminTab === 'announcements' ? 'page' : undefined} onclick={() => (adminTab = 'announcements')}>
-						<Icon name="bell" size={16} /><span>お知らせ</span>
+					<button class="window-tab {adminTab === 'announcements' ? 'active' : ''}" aria-current={adminTab === 'announcements' ? 'page' : undefined} onclick={() => selectAdminTab('announcements')}>
+						<Icon name="bell" size={16} /><span>お知らせ</span><Icon name="chevronRight" size={16} />
 					</button>
 					<div class="window-side-label">モデレーション</div>
-					<button class="window-tab {adminTab === 'deliveries' ? 'active' : ''}" aria-current={adminTab === 'deliveries' ? 'page' : undefined} onclick={() => (adminTab = 'deliveries')}>
-						<Icon name="reply" size={16} /><span>配信ログ</span>
+					<button class="window-tab {adminTab === 'deliveries' ? 'active' : ''}" aria-current={adminTab === 'deliveries' ? 'page' : undefined} onclick={() => selectAdminTab('deliveries')}>
+						<Icon name="reply" size={16} /><span>配信ログ</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'reports' ? 'active' : ''}" aria-current={adminTab === 'reports' ? 'page' : undefined} onclick={() => (adminTab = 'reports')}>
-						<Icon name="flag" size={16} /><span>通報</span>
+					<button class="window-tab {adminTab === 'reports' ? 'active' : ''}" aria-current={adminTab === 'reports' ? 'page' : undefined} onclick={() => selectAdminTab('reports')}>
+						<Icon name="flag" size={16} /><span>通報</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'feedback' ? 'active' : ''}" aria-current={adminTab === 'feedback' ? 'page' : undefined} onclick={() => (adminTab = 'feedback')}>
-						<Icon name="feedback" size={16} /><span>フィードバック{adminFeedbackOpenCount > 0 ? ` (${adminFeedbackOpenCount})` : ''}</span>
+					<button class="window-tab {adminTab === 'feedback' ? 'active' : ''}" aria-current={adminTab === 'feedback' ? 'page' : undefined} onclick={() => selectAdminTab('feedback')}>
+						<Icon name="feedback" size={16} /><span>フィードバック{adminFeedbackOpenCount > 0 ? ` (${adminFeedbackOpenCount})` : ''}</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'audit' ? 'active' : ''}" aria-current={adminTab === 'audit' ? 'page' : undefined} onclick={() => (adminTab = 'audit')}>
-						<Icon name="lock" size={16} /><span>監査ログ</span>
+					<button class="window-tab {adminTab === 'audit' ? 'active' : ''}" aria-current={adminTab === 'audit' ? 'page' : undefined} onclick={() => selectAdminTab('audit')}>
+						<Icon name="lock" size={16} /><span>監査ログ</span><Icon name="chevronRight" size={16} />
 					</button>
 				</nav>
 				<div class="window-content admin-main">

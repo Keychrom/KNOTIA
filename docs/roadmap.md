@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.55 — Mobile settings list → detail navigation (current)
+## v0.8.56 — Mobile admin console list → detail navigation (current)
+
+- [x] Admin console at mobile widths (max-width: 760px) becomes a master–detail flow: grouped list (インスタンス / モデレーション) with admin header card, section selection transitions to detail
+- [x] `selectAdminTab()` + `mobileAdminDetail` state; detail header shows back button + tab title; Back/Escape returns to list, close resets; 更新 button kept in both panes
+- [x] All 12 admin tabs keep counts in labels and chevron rows; shared mobile window CSS generalized for settings and admin windows
+- [x] Spec `core/web-pwa.md` §15, READMEs, roadmap, release notes `0.8.56.json`; Svelte check/build + Go tests
+
+## v0.8.55 — Mobile settings list → detail navigation
 
 - [x] Mobile (max-width: 760px) settings window becomes a master–detail flow: grouped section list with profile header first, section selection transitions to detail
 - [x] Detail header shows back button + section title; Back/Escape returns to list, close button always closes Settings; deep links with a section open detail directly

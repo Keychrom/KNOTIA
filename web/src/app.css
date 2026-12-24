@@ -6422,7 +6422,7 @@ body {
 	border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 
-/* ---------- v0.8.55: mobile settings master-detail navigation ---------- */
+/* ---------- v0.8.55: mobile settings & admin master-detail navigation ---------- */
 
 .window-back-btn,
 .settings-mobile-profile,
@@ -6431,7 +6431,7 @@ body {
 	display: none;
 }
 
-.settings-window .window-tab:not(.window-install-btn) > svg:last-child {
+.app-window:is(.settings-window, .admin-window) .window-tab:not(.window-install-btn) > svg:last-child {
 	display: none;
 }
 
@@ -6439,30 +6439,31 @@ body {
 	.window-back-btn {
 		margin-left: -4px;
 	}
-	.app-window.settings-window .window-head {
+	.app-window:is(.settings-window, .admin-window) .window-head {
 		padding-left: 10px;
+		padding-right: 10px;
 	}
-	.app-window.settings-window .window-head-title h2 {
+	.app-window:is(.settings-window, .admin-window) .window-head-title h2 {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.app-window.settings-window.settings-detail .window-back-btn {
+	.app-window:is(.settings-window.settings-detail, .admin-window.admin-detail) .window-back-btn {
 		display: inline-flex;
 	}
-	.app-window.settings-window.settings-detail .window-kicker-default,
-	.app-window.settings-window.settings-detail .window-title-default {
+	.app-window:is(.settings-window.settings-detail, .admin-window.admin-detail) .window-kicker-default,
+	.app-window:is(.settings-window.settings-detail, .admin-window.admin-detail) .window-title-default {
 		display: none;
 	}
-	.app-window.settings-window.settings-detail .window-kicker-section,
-	.app-window.settings-window.settings-detail .window-title-section {
+	.app-window:is(.settings-window.settings-detail, .admin-window.admin-detail) .window-kicker-section,
+	.app-window:is(.settings-window.settings-detail, .admin-window.admin-detail) .window-title-section {
 		display: block;
 	}
-	.app-window.settings-window .window-body {
+	.app-window:is(.settings-window, .admin-window) .window-body {
 		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: minmax(0, 1fr);
 	}
-	.app-window.settings-window .window-side {
+	.app-window:is(.settings-window, .admin-window) .window-side {
 		flex-direction: column;
 		align-items: stretch;
 		gap: 2px;
@@ -6473,21 +6474,21 @@ body {
 		border-right: none;
 		border-bottom: none;
 	}
-	.app-window.settings-window.settings-list .window-content {
+	.app-window:is(.settings-window.settings-list, .admin-window.admin-list) .window-content {
 		display: none;
 	}
-	.app-window.settings-window.settings-detail .window-side {
+	.app-window:is(.settings-window.settings-detail, .admin-window.admin-detail) .window-side {
 		display: none;
 	}
-	.app-window.settings-window .window-side-label {
+	.app-window:is(.settings-window, .admin-window) .window-side-label {
 		display: block;
 		padding: 14px 10px 6px;
 		font-size: 11px;
 	}
-	.app-window.settings-window .window-side-label:first-of-type {
+	.app-window:is(.settings-window, .admin-window) .window-side-label:first-of-type {
 		padding-top: 10px;
 	}
-	.app-window.settings-window .window-tab {
+	.app-window:is(.settings-window, .admin-window) .window-tab {
 		flex: 0 0 auto;
 		flex-direction: row;
 		align-items: center;
@@ -6501,16 +6502,16 @@ body {
 		white-space: normal;
 		color: var(--text);
 	}
-	.app-window.settings-window .window-tab svg {
+	.app-window:is(.settings-window, .admin-window) .window-tab svg {
 		display: block;
 		flex: none;
 	}
-	.app-window.settings-window .window-tab:not(.window-install-btn) > svg:last-child {
+	.app-window:is(.settings-window, .admin-window) .window-tab:not(.window-install-btn) > svg:last-child {
 		display: block;
 		margin-left: auto;
 		color: var(--muted);
 	}
-	.app-window.settings-window .window-tab.active {
+	.app-window:is(.settings-window, .admin-window) .window-tab.active {
 		background: var(--bg-elev-2);
 		border-color: var(--border);
 		color: var(--text);
@@ -6560,7 +6561,22 @@ body {
 		flex: none;
 		color: var(--muted);
 	}
-	.app-window.settings-window .window-side-spacer {
+	.admin-mobile-profile-icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 36px;
+		height: 36px;
+		border-radius: 50%;
+		background: var(--accent-soft);
+		color: var(--accent);
+		flex: none;
+	}
+	.app-window.admin-window .window-head-actions .ghost.sm {
+		padding: 6px 9px;
+		font-size: 11px;
+	}
+	.app-window:is(.settings-window, .admin-window) .window-side-spacer {
 		min-height: 8px;
 	}
 }

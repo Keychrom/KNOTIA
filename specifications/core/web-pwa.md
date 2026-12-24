@@ -285,3 +285,22 @@ For viewports `<= 760px`:
 - Failed sends keep the unsent content (and Zulip topic) and show a 「再送」
   button in the error banner; switching channels clears the pending retry.
   409 reconnect errors refresh connection state and point to chat settings.
+
+## 14. Mobile settings list → detail navigation (v0.8.55)
+
+- At mobile widths (max-width: 760px) the settings window is a two-step
+  master–detail flow instead of horizontal top tabs. Opening Settings from the
+  navigation shows a grouped list of sections (アカウント / 表示 / セキュリティ /
+  安全 / 連合 / データ / サポート) with a profile header at the top (avatar,
+  display name, handle, edit icon) that opens the profile section.
+- Section rows show an icon, label and right chevron and transition to that
+  section's detail view. The detail header shows a back button and the section
+  title (e.g. 「表示設定」); the back button or Escape returns to the list, and
+  the close button always closes Settings. Existing section sub-items remain
+  available as horizontal scrollable sub-tabs in the detail view.
+- `openSettings()` without a section opens the list. Deep links that pass a
+  section (`openSettings('links', 'chats')`, profile edit, etc.) open that
+  detail view directly on mobile. Closing Settings resets the pane state.
+- The PWA install action stays pinned below the section list while
+  `beforeinstallprompt` is available. Desktop layouts keep the sidebar +
+  content split.

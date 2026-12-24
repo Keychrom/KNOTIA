@@ -6421,3 +6421,146 @@ body {
 	background: color-mix(in srgb, var(--accent) 14%, transparent);
 	border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
+
+/* ---------- v0.8.55: mobile settings master-detail navigation ---------- */
+
+.window-back-btn,
+.settings-mobile-profile,
+.window-kicker-section,
+.window-title-section {
+	display: none;
+}
+
+.settings-window .window-tab:not(.window-install-btn) > svg:last-child {
+	display: none;
+}
+
+@media (max-width: 760px) {
+	.window-back-btn {
+		margin-left: -4px;
+	}
+	.app-window.settings-window .window-head {
+		padding-left: 10px;
+	}
+	.app-window.settings-window .window-head-title h2 {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.app-window.settings-window.settings-detail .window-back-btn {
+		display: inline-flex;
+	}
+	.app-window.settings-window.settings-detail .window-kicker-default,
+	.app-window.settings-window.settings-detail .window-title-default {
+		display: none;
+	}
+	.app-window.settings-window.settings-detail .window-kicker-section,
+	.app-window.settings-window.settings-detail .window-title-section {
+		display: block;
+	}
+	.app-window.settings-window .window-body {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: minmax(0, 1fr);
+	}
+	.app-window.settings-window .window-side {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 2px;
+		padding: 10px 12px calc(24px + env(safe-area-inset-bottom));
+		overflow-x: hidden;
+		overflow-y: auto;
+		background: var(--bg);
+		border-right: none;
+		border-bottom: none;
+	}
+	.app-window.settings-window.settings-list .window-content {
+		display: none;
+	}
+	.app-window.settings-window.settings-detail .window-side {
+		display: none;
+	}
+	.app-window.settings-window .window-side-label {
+		display: block;
+		padding: 14px 10px 6px;
+		font-size: 11px;
+	}
+	.app-window.settings-window .window-side-label:first-of-type {
+		padding-top: 10px;
+	}
+	.app-window.settings-window .window-tab {
+		flex: 0 0 auto;
+		flex-direction: row;
+		align-items: center;
+		justify-content: flex-start;
+		gap: 12px;
+		width: 100%;
+		padding: 12px 10px;
+		border-radius: 10px;
+		font-size: 14px;
+		text-align: left;
+		white-space: normal;
+		color: var(--text);
+	}
+	.app-window.settings-window .window-tab svg {
+		display: block;
+		flex: none;
+	}
+	.app-window.settings-window .window-tab:not(.window-install-btn) > svg:last-child {
+		display: block;
+		margin-left: auto;
+		color: var(--muted);
+	}
+	.app-window.settings-window .window-tab.active {
+		background: var(--bg-elev-2);
+		border-color: var(--border);
+		color: var(--text);
+		font-weight: 600;
+	}
+	.app-window.settings-window .window-tab-profile {
+		display: none;
+	}
+	.app-window.settings-window .window-tab.window-install-btn {
+		justify-content: center;
+		margin-top: 8px;
+	}
+	.settings-mobile-profile {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		width: 100%;
+		margin-bottom: 4px;
+		padding: 12px 10px;
+		border: 1px solid var(--border);
+		border-radius: 14px;
+		background: var(--bg-elev);
+		color: var(--text);
+		text-align: left;
+	}
+	.settings-mobile-profile-text {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		min-width: 0;
+		flex: 1;
+	}
+	.settings-mobile-profile-text strong {
+		font-size: 15px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.settings-mobile-profile-text small {
+		font-size: 12px;
+		color: var(--muted);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.settings-mobile-profile > svg {
+		flex: none;
+		color: var(--muted);
+	}
+	.app-window.settings-window .window-side-spacer {
+		min-height: 8px;
+	}
+}

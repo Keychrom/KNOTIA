@@ -768,7 +768,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.54');
+	let currentVersion = $state('0.8.55');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -798,6 +798,7 @@
 	let adminOpen = $state(false);
 	let settingsSection = $state<SettingsSection>('profile');
 	let settingsSub = $state('');
+	let mobileSettingsDetail = $state(false);
 	let navConfig = $state<NavConfig>(cloneNavConfig());
 	let chatUnreadTotal = $derived.by(() => {
 		let total = 0;
@@ -6352,8 +6353,32 @@
 		return SETTINGS_SUBS[section] ?? [];
 	}
 
+	function settingsSectionLabel(section: SettingsSection): string {
+		switch (section) {
+			case 'profile':
+				return 'プロフィール';
+			case 'links':
+				return '連携・Identity';
+			case 'appearance':
+				return '表示設定';
+			case 'security':
+				return '認証・API';
+			case 'safety':
+				return 'ミュート・ブロック';
+			case 'protocols':
+				return 'プロトコル・配信';
+			case 'media':
+				return 'メディアライブラリ';
+			case 'data':
+				return 'データ・移行';
+			case 'feedback':
+				return 'フィードバック';
+		}
+	}
+
 	function selectSettingsSection(section: SettingsSection, sub?: string) {
 		settingsSection = section;
+		mobileSettingsDetail = true;
 		const items = settingsSubItems(section);
 		if (items.length === 0) {
 			settingsSub = '';
@@ -6366,9 +6391,14 @@
 	}
 
 	async function openSettings(section?: SettingsSection, sub?: string) {
-		if (section) selectSettingsSection(section, sub);
-		else if (settingsSubItems(settingsSection).length > 0 && !settingsSub) {
-			selectSettingsSection(settingsSection);
+		if (section) {
+			selectSettingsSection(section, sub);
+		} else {
+			mobileSettingsDetail = false;
+			if (settingsSubItems(settingsSection).length > 0 && !settingsSub) {
+				selectSettingsSection(settingsSection);
+				mobileSettingsDetail = false;
+			}
 		}
 		settingsOpen = true;
 		adminOpen = false;
@@ -6454,6 +6484,11 @@
 
 	function closeSettings() {
 		settingsOpen = false;
+		mobileSettingsDetail = false;
+	}
+
+	function mobileSettingsBackToList() {
+		mobileSettingsDetail = false;
 	}
 
 	function closeAdmin() {
@@ -6493,7 +6528,11 @@
 		} else if (adminOpen) {
 			closeAdmin();
 		} else if (settingsOpen) {
-			closeSettings();
+			if (mobileSettingsDetail && window.matchMedia('(max-width: 760px)').matches) {
+				mobileSettingsBackToList();
+			} else {
+				closeSettings();
+			}
 		}
 	}
 
@@ -12757,11 +12796,24 @@
 			onclick={(e) => {
 				if (e.target === e.currentTarget) closeSettings();
 			}}>
-		<div class="app-window" role="dialog" aria-modal="true" aria-label="設定">
+		<div
+			class="app-window settings-window {mobileSettingsDetail ? 'settings-detail' : 'settings-list'}"
+			role="dialog"
+			aria-modal="true"
+			aria-label="設定">
 			<header class="window-head">
+				<button
+					class="icon-btn window-back-btn"
+					onclick={mobileSettingsBackToList}
+					aria-label="設定一覧に戻る"
+					title="設定一覧に戻る">
+					<Icon name="arrowLeft" size={18} />
+				</button>
 				<div class="window-head-title">
-					<span class="window-kicker">KNOTIA</span>
-					<h2>設定</h2>
+					<span class="window-kicker window-kicker-default">KNOTIA</span>
+					<span class="window-kicker window-kicker-section">設定</span>
+					<h2 class="window-title-default">設定</h2>
+					<h2 class="window-title-section">{settingsSectionLabel(settingsSection)}</h2>
 				</div>
 				<div class="window-head-actions">
 					<button class="icon-btn" onclick={closeSettings} aria-label="閉じる" title="閉じる">
@@ -12771,12 +12823,25 @@
 			</header>
 			<div class="window-body">
 				<nav class="window-side" aria-label="設定メニュー">
+					{#if me}
+						<button
+							class="settings-mobile-profile"
+							onclick={() => selectSettingsSection('profile')}
+							aria-label="プロフィールを編集">
+							{@render avatar(me, 'sm')}
+							<span class="settings-mobile-profile-text">
+								<strong>{me.display_name || me.handle}</strong>
+								<small>{me.handle}</small>
+							</span>
+							<Icon name="pen" size={16} />
+						</button>
+					{/if}
 					<div class="window-side-label">アカウント</div>
-					<button class="window-tab {settingsSection === 'profile' ? 'active' : ''}" onclick={() => selectSettingsSection('profile')}>
-						<Icon name="user" size={16} /><span>プロフィール</span>
+					<button class="window-tab window-tab-profile {settingsSection === 'profile' ? 'active' : ''}" onclick={() => selectSettingsSection('profile')}>
+						<Icon name="user" size={16} /><span>プロフィール</span><Icon name="chevronRight" size={16} />
 					</button>
 					<button class="window-tab {settingsSection === 'links' ? 'active' : ''}" onclick={() => selectSettingsSection('links')}>
-						<Icon name="key" size={16} /><span>連携・Identity</span>
+						<Icon name="key" size={16} /><span>連携・Identity</span><Icon name="chevronRight" size={16} />
 					</button>
 					{#if settingsSection === 'links'}
 						<div class="window-sublist">
@@ -12789,7 +12854,7 @@
 					{/if}
 					<div class="window-side-label">表示</div>
 					<button class="window-tab {settingsSection === 'appearance' ? 'active' : ''}" onclick={() => selectSettingsSection('appearance')}>
-						<Icon name="sliders" size={16} /><span>表示設定</span>
+						<Icon name="sliders" size={16} /><span>表示設定</span><Icon name="chevronRight" size={16} />
 					</button>
 					{#if settingsSection === 'appearance'}
 						<div class="window-sublist">
@@ -12802,7 +12867,7 @@
 					{/if}
 					<div class="window-side-label">セキュリティ</div>
 					<button class="window-tab {settingsSection === 'security' ? 'active' : ''}" onclick={() => selectSettingsSection('security')}>
-						<Icon name="lock" size={16} /><span>認証・API</span>
+						<Icon name="lock" size={16} /><span>認証・API</span><Icon name="chevronRight" size={16} />
 					</button>
 					{#if settingsSection === 'security'}
 						<div class="window-sublist">
@@ -12815,7 +12880,7 @@
 					{/if}
 					<div class="window-side-label">安全</div>
 					<button class="window-tab {settingsSection === 'safety' ? 'active' : ''}" onclick={() => selectSettingsSection('safety')}>
-						<Icon name="shield" size={16} /><span>ミュート・ブロック</span>
+						<Icon name="shield" size={16} /><span>ミュート・ブロック</span><Icon name="chevronRight" size={16} />
 					</button>
 					{#if settingsSection === 'safety'}
 						<div class="window-sublist">
@@ -12828,7 +12893,7 @@
 					{/if}
 					<div class="window-side-label">連合</div>
 					<button class="window-tab {settingsSection === 'protocols' ? 'active' : ''}" onclick={() => selectSettingsSection('protocols')}>
-						<Icon name="globe" size={16} /><span>プロトコル・配信</span>
+						<Icon name="globe" size={16} /><span>プロトコル・配信</span><Icon name="chevronRight" size={16} />
 					</button>
 					{#if settingsSection === 'protocols'}
 						<div class="window-sublist">
@@ -12841,10 +12906,10 @@
 					{/if}
 					<div class="window-side-label">データ</div>
 					<button class="window-tab {settingsSection === 'media' ? 'active' : ''}" onclick={() => selectSettingsSection('media')}>
-						<Icon name="image" size={16} /><span>メディアライブラリ</span>
+						<Icon name="image" size={16} /><span>メディアライブラリ</span><Icon name="chevronRight" size={16} />
 					</button>
 					<button class="window-tab {settingsSection === 'data' ? 'active' : ''}" onclick={() => selectSettingsSection('data')}>
-						<Icon name="download" size={16} /><span>データ・移行</span>
+						<Icon name="download" size={16} /><span>データ・移行</span><Icon name="chevronRight" size={16} />
 					</button>
 					{#if settingsSection === 'data'}
 						<div class="window-sublist">
@@ -12857,7 +12922,7 @@
 					{/if}
 					<div class="window-side-label">サポート</div>
 					<button class="window-tab {settingsSection === 'feedback' ? 'active' : ''}" onclick={() => selectSettingsSection('feedback')}>
-						<Icon name="feedback" size={16} /><span>フィードバック</span>
+						<Icon name="feedback" size={16} /><span>フィードバック</span><Icon name="chevronRight" size={16} />
 					</button>
 					<div class="window-side-spacer"></div>
 					{#if installPrompt}

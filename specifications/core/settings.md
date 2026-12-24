@@ -97,6 +97,12 @@ Only the selected sub-page's card is rendered; deep links from other screens
 (for example Concrnt key setup or Matrix settings) open the matching sub-item
 directly.
 
+On mobile widths (max-width: 760px, v0.8.55), the settings window shows a
+grouped section list first (with a profile header that opens the profile
+section). Selecting a section transitions to its detail page; the header shows
+a back button and the section title, and Back/Escape returns to the list.
+Deep links with an explicit section still open that section directly.
+
 Settings → 連携・Identity → チャット連携 (v0.8.46; Fluxer and Zulip added in
 v0.8.48) connects external chat services. Linoa shows the server URL, OAuth
 client ID, the redirect URI to register in Linoa, the connected account,

@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.54 — Install button in Settings & 更新履歴 out of default sidebar (current)
+## v0.8.55 — Mobile settings list → detail navigation (current)
+
+- [x] Mobile (max-width: 760px) settings window becomes a master–detail flow: grouped section list with profile header first, section selection transitions to detail
+- [x] Detail header shows back button + section title; Back/Escape returns to list, close button always closes Settings; deep links with a section open detail directly
+- [x] List rows use icon + label + chevron, sub-tabs remain in detail view, PWA install stays at the bottom of the list
+- [x] Specs (`core/web-pwa.md` §14, `core/settings.md`), READMEs, roadmap, release notes `0.8.55.json`; Svelte check/build + Go tests
+
+## v0.8.54 — Install button in Settings & 更新履歴 out of default sidebar
 
 - [x] Remove transient 「アプリを追加」 PWA install button between 投稿 and the account row in the desktop sidebar; show it at the bottom of the Settings sidebar (after フィードバック) while `beforeinstallprompt` is available; mobile drawer install action unchanged
 - [x] Remove `updates` from `DEFAULT_NAV_CONFIG.sidebar` (initial/reset default excludes 更新履歴); `更新履歴` remains addable from Settings → 表示設定 → ナビゲーション → サイドバー → 項目を追加

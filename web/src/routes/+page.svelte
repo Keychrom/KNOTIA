@@ -777,7 +777,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.61');
+	let currentVersion = $state('0.8.62');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1005,7 +1005,101 @@
 	let adminOverview = $state<AdminOverview | null>(null);
 	let adminUsers = $state<AdminUser[]>([]);
 	let adminUserQuery = $state('');
-	let adminUserRoleFilter = $state<'all' | 'admin' | 'user'>('all');
+	let adminUserRoleFilter = $state<string>('all');
+	const ADMIN_ROLE_SCOPES: Record<string, string[]> = {
+		admin: ['*'],
+		moderator: ['overview', 'users.read', 'users.write', 'users.revoke', 'reports', 'feedback', 'audit'],
+		operator: [
+			'overview',
+			'users.read',
+			'registration',
+			'federation',
+			'deliveries',
+			'settings.read',
+			'settings.write',
+			'announcements',
+			'audit'
+		]
+	};
+	const ADMIN_SCOPE_LABELS: Record<string, string> = {
+		overview: '概要',
+		'users.read': 'ユーザー閲覧',
+		'users.write': 'ユーザー停止・メモ',
+		'users.role': 'ロール変更',
+		'users.revoke': 'セッション・トークン失効',
+		'users.reset': 'パスワード再設定',
+		'users.anonymize': 'アカウント匿名化',
+		reports: '通報対応・投稿削除',
+		feedback: 'フィードバック対応',
+		registration: '登録・招待',
+		federation: '連合ポリシー・リレー',
+		deliveries: '配信ログ',
+		'settings.read': '設定閲覧・プラグイン閲覧',
+		'settings.write': '設定変更・プラグイン管理',
+		'settings.danger': 'バックアップ・復元・鍵ローテーション',
+		announcements: 'お知らせ管理',
+		audit: '監査ログ'
+	};
+	const ADMIN_TAB_SCOPES: Record<AdminTab, string> = {
+		overview: 'overview',
+		users: 'users.read',
+		registration: 'registration',
+		federation: 'federation',
+		relays: 'federation',
+		plugins: 'settings.read',
+		settings: 'settings.read',
+		announcements: 'announcements',
+		deliveries: 'deliveries',
+		reports: 'reports',
+		feedback: 'feedback',
+		audit: 'audit'
+	};
+
+	function isAdminRole(role?: string | null): boolean {
+		return role === 'admin' || role === 'moderator' || role === 'operator';
+	}
+
+	function roleLabel(role?: string | null): string {
+		switch (role) {
+			case 'admin':
+				return '管理者';
+			case 'moderator':
+				return 'モデレーター';
+			case 'operator':
+				return 'オペレーター';
+			default:
+				return 'ユーザー';
+		}
+	}
+
+	function adminScopes(): string[] {
+		if (!me) return [];
+		const role = me.role ?? '';
+		if (role === 'admin') return Object.keys(ADMIN_SCOPE_LABELS);
+		return me.admin_scopes ?? ADMIN_ROLE_SCOPES[role] ?? [];
+	}
+
+	function hasAdminScope(scope: string): boolean {
+		if (!me) return false;
+		if (me.role === 'admin') return true;
+		return adminScopes().includes(scope);
+	}
+
+	function adminTabAllowed(tab: AdminTab): boolean {
+		return hasAdminScope(ADMIN_TAB_SCOPES[tab] ?? 'admin');
+	}
+
+	function adminScopeSummary(): string {
+		return adminScopes()
+			.map((scope) => ADMIN_SCOPE_LABELS[scope] ?? scope)
+			.join(' / ');
+	}
+
+	function canManageAdminTarget(target?: { id?: string; role?: string } | null): boolean {
+		if (!me) return false;
+		if (target?.role === 'admin' && me.role !== 'admin' && target.id !== me.id) return false;
+		return true;
+	}
 	let adminUserStatusFilter = $state<'all' | 'active' | 'disabled'>('all');
 	let adminUserSort = $state<'created_desc' | 'created_asc' | 'name' | 'last_login'>('created_desc');
 	let adminUserDetail = $state<AdminUserDetail | null>(null);
@@ -1189,7 +1283,11 @@
 		const ov = adminOverview;
 		const alerts: AdminAlert[] = [];
 		if (!ov) return alerts;
-		if (ov.dead_letters > 0) {
+		const canDeliveries = hasAdminScope('deliveries');
+		const canRegistration = hasAdminScope('registration');
+		const canReports = hasAdminScope('reports');
+		const canFeedback = hasAdminScope('feedback');
+		if (canDeliveries && ov.dead_letters > 0) {
 			alerts.push({
 				key: 'dead-letters',
 				level: 'danger',
@@ -1200,7 +1298,7 @@
 				action: () => openAdminDeliveriesView('', true)
 			});
 		}
-		if (ov.failed_deliveries > 0) {
+		if (canDeliveries && ov.failed_deliveries > 0) {
 			alerts.push({
 				key: 'failed-deliveries',
 				level: 'warn',
@@ -1211,7 +1309,7 @@
 				action: () => openAdminDeliveriesView('failed', false)
 			});
 		}
-		if (ov.pending_retries > 0) {
+		if (canDeliveries && ov.pending_retries > 0) {
 			alerts.push({
 				key: 'pending-retries',
 				level: 'warn',
@@ -1222,7 +1320,7 @@
 				action: () => openAdminDeliveriesView('', false)
 			});
 		}
-		if ((ov.pending_registrations ?? 0) > 0) {
+		if (canRegistration && (ov.pending_registrations ?? 0) > 0) {
 			alerts.push({
 				key: 'pending-registrations',
 				level: 'warn',
@@ -1233,7 +1331,7 @@
 				action: () => selectAdminTab('registration')
 			});
 		}
-		if ((ov.reports_open ?? 0) > 0) {
+		if (canReports && (ov.reports_open ?? 0) > 0) {
 			alerts.push({
 				key: 'reports-open',
 				level: 'warn',
@@ -1244,7 +1342,7 @@
 				action: () => openAdminReportsView()
 			});
 		}
-		if ((ov.feedback_open ?? 0) > 0) {
+		if (canFeedback && (ov.feedback_open ?? 0) > 0) {
 			alerts.push({
 				key: 'feedback-open',
 				level: 'info',
@@ -1260,7 +1358,7 @@
 	let filteredAdminUsers = $derived.by(() => {
 		const q = adminUserQuery.trim().toLowerCase();
 		const list = adminUsers.filter((u) => {
-			if (adminUserRoleFilter !== 'all' && (u.role === 'admin' ? 'admin' : 'user') !== adminUserRoleFilter) {
+			if (adminUserRoleFilter !== 'all' && (u.role || 'user') !== adminUserRoleFilter) {
 				return false;
 			}
 			if (adminUserStatusFilter === 'active' && u.disabled) return false;
@@ -6749,6 +6847,10 @@
 	}
 
 	function selectAdminTab(tab: AdminTab) {
+		if (!adminTabAllowed(tab)) {
+			error = 'この管理ページを表示する権限がありません。';
+			return;
+		}
 		adminTab = tab;
 		mobileAdminDetail = true;
 		if (tab === 'settings' && !adminMediaStats) void loadAdminMediaStats();
@@ -6795,6 +6897,7 @@
 	}
 
 	function openAdminDeliveriesView(status: string, deadOnly: boolean) {
+		if (!hasAdminScope('deliveries')) return;
 		adminFilterStatus = status;
 		adminFilterDead = deadOnly;
 		adminDeliveryDomainFilter = '';
@@ -6804,15 +6907,20 @@
 	}
 
 	function openAdminReportsView() {
+		if (!hasAdminScope('reports')) return;
 		adminReportFilter = 'open';
 		selectAdminTab('reports');
 		void loadAdminReports();
 	}
 
 	async function openAdmin(tab?: AdminTab) {
-		if (!me || me.role !== 'admin') return;
-		if (tab) selectAdminTab(tab);
-		else mobileAdminDetail = false;
+		if (!me || !isAdminRole(me.role)) return;
+		if (tab && adminTabAllowed(tab)) selectAdminTab(tab);
+		else if (!tab) mobileAdminDetail = false;
+		if (!adminTabAllowed(adminTab)) {
+			adminTab = 'overview';
+			mobileAdminDetail = false;
+		}
 		adminOpen = true;
 		settingsOpen = false;
 		error = '';
@@ -7046,7 +7154,7 @@
 	}
 
 	async function loadAdminAudit() {
-		if (adminAuditBusy) return;
+		if (adminAuditBusy || !hasAdminScope('audit')) return;
 		adminAuditBusy = true;
 		error = '';
 		try {
@@ -7131,40 +7239,47 @@
 	}
 
 	async function loadAdmin() {
+		const empty = Promise.resolve(null);
 		const [ov, users, fed, reports, audit, relaysRes, feedbackRes, announcementsRes, settingsRes, pluginsRes, registrationRes] =
 			await Promise.all([
 				api.adminOverview(),
-				api.adminUsers(),
-				api.adminFederation(),
-				api.adminReports(adminReportFilter),
-				api.adminAudit(adminAuditParams()),
-				api.adminRelays(),
-				api.adminFeedback(),
-				api.adminAnnouncements(),
-				api.adminSettings(),
-				api.adminPlugins(),
-				api.adminRegistration()
+				hasAdminScope('users.read') ? api.adminUsers() : empty,
+				hasAdminScope('federation') ? api.adminFederation() : empty,
+				hasAdminScope('reports') ? api.adminReports(adminReportFilter) : empty,
+				hasAdminScope('audit') ? api.adminAudit(adminAuditParams()) : empty,
+				hasAdminScope('federation') ? api.adminRelays() : empty,
+				hasAdminScope('feedback') ? api.adminFeedback() : empty,
+				hasAdminScope('announcements') ? api.adminAnnouncements() : empty,
+				hasAdminScope('settings.read') ? api.adminSettings() : empty,
+				hasAdminScope('settings.read') ? api.adminPlugins() : empty,
+				hasAdminScope('registration') ? api.adminRegistration() : empty
 			]);
 		adminOverview = ov;
 		adminOverviewUpdatedAt = Date.now();
-		applyAdminSettingsResponse(settingsRes);
-		adminRegistration = registrationRes;
-		adminRegistrationPolicy = registrationRes.policy;
-		adminUsers = users.users ?? [];
-		applyFederationPolicy(fed);
-		adminReports = reports.reports ?? [];
-		adminAudit = audit.entries ?? [];
-		adminAuditActions = audit.actions ?? adminAuditActions;
-		adminRelays = relaysRes.relays ?? [];
-		applyAdminPluginsResponse(pluginsRes);
-		adminFeedback = feedbackRes.feedback ?? [];
-		adminFeedbackOpenCount = feedbackRes.open_count ?? 0;
-		const drafts = { ...adminFeedbackReplyDraft };
-		for (const f of adminFeedback) {
-			if (!(f.id in drafts)) drafts[f.id] = f.admin_reply ?? '';
+		if (settingsRes) applyAdminSettingsResponse(settingsRes);
+		if (registrationRes) {
+			adminRegistration = registrationRes;
+			adminRegistrationPolicy = registrationRes.policy;
 		}
-		adminFeedbackReplyDraft = drafts;
-		adminAnnouncements = announcementsRes.announcements ?? [];
+		if (users) adminUsers = users.users ?? [];
+		if (fed) applyFederationPolicy(fed);
+		if (reports) adminReports = reports.reports ?? [];
+		if (audit) {
+			adminAudit = audit.entries ?? [];
+			adminAuditActions = audit.actions ?? adminAuditActions;
+		}
+		if (relaysRes) adminRelays = relaysRes.relays ?? [];
+		if (pluginsRes) applyAdminPluginsResponse(pluginsRes);
+		if (feedbackRes) {
+			adminFeedback = feedbackRes.feedback ?? [];
+			adminFeedbackOpenCount = feedbackRes.open_count ?? 0;
+			const drafts = { ...adminFeedbackReplyDraft };
+			for (const f of adminFeedback) {
+				if (!(f.id in drafts)) drafts[f.id] = f.admin_reply ?? '';
+			}
+			adminFeedbackReplyDraft = drafts;
+		}
+		if (announcementsRes) adminAnnouncements = announcementsRes.announcements ?? [];
 		await loadAdminDeliveries();
 	}
 
@@ -7565,7 +7680,7 @@
 	}
 
 	async function loadAdminMediaStats() {
-		if (adminMediaStatsLoading) return;
+		if (adminMediaStatsLoading || !hasAdminScope('settings.read')) return;
 		adminMediaStatsLoading = true;
 		try {
 			adminMediaStats = await api.adminMediaStats();
@@ -7660,6 +7775,7 @@
 	}
 
 	async function loadAdminReports() {
+		if (!hasAdminScope('reports')) return;
 		const res = await api.adminReports(adminReportFilter);
 		adminReports = res.reports ?? [];
 	}
@@ -7711,6 +7827,7 @@
 	}
 
 	async function loadAdminDeliveries() {
+		if (!hasAdminScope('deliveries')) return;
 		const res = await api.adminDeliveries({
 			status: adminFilterStatus || undefined,
 			dead_letter: adminFilterDead,
@@ -8077,6 +8194,7 @@
 	}
 
 	async function loadAdminUsers() {
+		if (!hasAdminScope('users.read')) return;
 		const res = await api.adminUsers();
 		adminUsers = res.users ?? [];
 	}
@@ -8133,16 +8251,19 @@
 		if (adminUserDetailId === userId) await reloadAdminUserDetail();
 	}
 
-	async function toggleUserRole(user: { id: string; handle: string; role?: string }) {
+	async function setUserRole(user: { id: string; handle: string; role?: string }, role: string) {
 		if (adminBusy || adminUserActionBusy || !me) return;
+		if (!hasAdminScope('users.role')) {
+			error = 'ロールの変更にはフル管理者権限が必要です。';
+			return;
+		}
 		adminBusy = true;
 		error = '';
 		adminNotice = '';
 		try {
-			const role = user.role === 'admin' ? 'user' : 'admin';
 			await api.adminUpdateUser(user.id, { role });
 			await refreshAdminUserAfterAction(user.id);
-			adminNotice = `${user.handle} のロールを ${role} に変更しました`;
+			adminNotice = `${user.handle} のロールを「${roleLabel(role)}」に変更しました`;
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -11063,7 +11184,7 @@
 				<button class="nav-item {settingsOpen ? 'active' : ''}" onclick={() => openSettings()} title="設定" aria-label="設定">
 					<Icon name="settings" /><span>設定</span>
 				</button>
-				{#if me.role === 'admin'}
+				{#if isAdminRole(me.role)}
 					<button class="nav-item {adminOpen ? 'active' : ''}" onclick={() => openAdmin()} title="管理" aria-label="管理">
 						<Icon name="shield" /><span>管理</span>
 					</button>
@@ -13367,7 +13488,7 @@
 						</div>
 						<div class="profile-badges">
 							<span class="badge proto-knotia">KNOTIA</span>
-							<span class="vis-tag">{me.role === 'admin' ? 'Admin' : 'Native'}</span>
+							<span class="vis-tag">{isAdminRole(me.role) ? roleLabel(me.role) : 'Native'}</span>
 						</div>
 					</div>
 				</section>
@@ -13619,7 +13740,7 @@
 						}}>
 						<Icon name="settings" size={18} /><span>設定</span>
 					</button>
-					{#if me.role === 'admin'}
+					{#if isAdminRole(me.role)}
 						<button
 							class="mobile-drawer-item"
 							onclick={() => {
@@ -14464,7 +14585,7 @@
 										<textarea bind:value={profileBio} rows="3" maxlength="500" placeholder="自己紹介（500文字まで）"></textarea>
 									</label>
 									<div class="composer-row">
-										<span class="muted small">{me.handle} · {me.role === 'admin' ? '管理者' : 'ユーザー'}</span>
+										<span class="muted small">{me.handle} · {roleLabel(me.role)}</span>
 										<div class="spacer"></div>
 										<button class="primary sm" onclick={saveProfile} disabled={profileSaving || profileUploading}>
 											{profileSaving ? '保存中…' : 'プロフィールを保存'}
@@ -15834,7 +15955,7 @@
 		</div>
 		{/if}
 
-		{#if adminOpen && me.role === 'admin'}
+		{#if adminOpen && isAdminRole(me.role)}
 		<div
 			class="window-backdrop"
 			role="presentation"
@@ -15882,43 +16003,67 @@
 						<Icon name="chevronRight" size={16} />
 					</button>
 					<div class="window-side-label">インスタンス</div>
-					<button class="window-tab {adminTab === 'overview' ? 'active' : ''}" aria-current={adminTab === 'overview' ? 'page' : undefined} onclick={() => selectAdminTab('overview')}>
+					{#if hasAdminScope('overview')}
+<button class="window-tab {adminTab === 'overview' ? 'active' : ''}" aria-current={adminTab === 'overview' ? 'page' : undefined} onclick={() => selectAdminTab('overview')}>
 						<Icon name="shield" size={16} /><span>概要</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'users' ? 'active' : ''}" aria-current={adminTab === 'users' ? 'page' : undefined} onclick={() => selectAdminTab('users')}>
+					{/if}
+					{#if hasAdminScope('users.read')}
+<button class="window-tab {adminTab === 'users' ? 'active' : ''}" aria-current={adminTab === 'users' ? 'page' : undefined} onclick={() => selectAdminTab('users')}>
 						<Icon name="users" size={16} /><span>ユーザー</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'registration' ? 'active' : ''}" aria-current={adminTab === 'registration' ? 'page' : undefined} onclick={() => selectAdminTab('registration')}>
+					{/if}
+					{#if hasAdminScope('registration')}
+<button class="window-tab {adminTab === 'registration' ? 'active' : ''}" aria-current={adminTab === 'registration' ? 'page' : undefined} onclick={() => selectAdminTab('registration')}>
 						<Icon name="userPlus" size={16} /><span>登録・招待{adminRegistration && adminRegistration.pending_count > 0 ? ` (${adminRegistration.pending_count})` : ''}</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'federation' ? 'active' : ''}" aria-current={adminTab === 'federation' ? 'page' : undefined} onclick={() => selectAdminTab('federation')}>
+					{/if}
+					{#if hasAdminScope('federation')}
+<button class="window-tab {adminTab === 'federation' ? 'active' : ''}" aria-current={adminTab === 'federation' ? 'page' : undefined} onclick={() => selectAdminTab('federation')}>
 						<Icon name="globe" size={16} /><span>連合ポリシー</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'relays' ? 'active' : ''}" aria-current={adminTab === 'relays' ? 'page' : undefined} onclick={() => selectAdminTab('relays')}>
+					{/if}
+					{#if hasAdminScope('federation')}
+<button class="window-tab {adminTab === 'relays' ? 'active' : ''}" aria-current={adminTab === 'relays' ? 'page' : undefined} onclick={() => selectAdminTab('relays')}>
 						<Icon name="refresh" size={16} /><span>リレー</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'plugins' ? 'active' : ''}" aria-current={adminTab === 'plugins' ? 'page' : undefined} onclick={() => selectAdminTab('plugins')}>
+					{/if}
+					{#if hasAdminScope('settings.read')}
+<button class="window-tab {adminTab === 'plugins' ? 'active' : ''}" aria-current={adminTab === 'plugins' ? 'page' : undefined} onclick={() => selectAdminTab('plugins')}>
 						<Icon name="link" size={16} /><span>プラグイン</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'settings' ? 'active' : ''}" aria-current={adminTab === 'settings' ? 'page' : undefined} onclick={() => selectAdminTab('settings')}>
+					{/if}
+					{#if hasAdminScope('settings.read')}
+<button class="window-tab {adminTab === 'settings' ? 'active' : ''}" aria-current={adminTab === 'settings' ? 'page' : undefined} onclick={() => selectAdminTab('settings')}>
 						<Icon name="settings" size={16} /><span>インスタンス設定</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'announcements' ? 'active' : ''}" aria-current={adminTab === 'announcements' ? 'page' : undefined} onclick={() => selectAdminTab('announcements')}>
+					{/if}
+					{#if hasAdminScope('announcements')}
+<button class="window-tab {adminTab === 'announcements' ? 'active' : ''}" aria-current={adminTab === 'announcements' ? 'page' : undefined} onclick={() => selectAdminTab('announcements')}>
 						<Icon name="bell" size={16} /><span>お知らせ</span><Icon name="chevronRight" size={16} />
 					</button>
+					{/if}
 					<div class="window-side-label">モデレーション</div>
-					<button class="window-tab {adminTab === 'deliveries' ? 'active' : ''}" aria-current={adminTab === 'deliveries' ? 'page' : undefined} onclick={() => selectAdminTab('deliveries')}>
+					{#if hasAdminScope('deliveries')}
+<button class="window-tab {adminTab === 'deliveries' ? 'active' : ''}" aria-current={adminTab === 'deliveries' ? 'page' : undefined} onclick={() => selectAdminTab('deliveries')}>
 						<Icon name="reply" size={16} /><span>配信ログ</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'reports' ? 'active' : ''}" aria-current={adminTab === 'reports' ? 'page' : undefined} onclick={() => selectAdminTab('reports')}>
+					{/if}
+					{#if hasAdminScope('reports')}
+<button class="window-tab {adminTab === 'reports' ? 'active' : ''}" aria-current={adminTab === 'reports' ? 'page' : undefined} onclick={() => selectAdminTab('reports')}>
 						<Icon name="flag" size={16} /><span>通報</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'feedback' ? 'active' : ''}" aria-current={adminTab === 'feedback' ? 'page' : undefined} onclick={() => selectAdminTab('feedback')}>
+					{/if}
+					{#if hasAdminScope('feedback')}
+<button class="window-tab {adminTab === 'feedback' ? 'active' : ''}" aria-current={adminTab === 'feedback' ? 'page' : undefined} onclick={() => selectAdminTab('feedback')}>
 						<Icon name="feedback" size={16} /><span>フィードバック{adminFeedbackOpenCount > 0 ? ` (${adminFeedbackOpenCount})` : ''}</span><Icon name="chevronRight" size={16} />
 					</button>
-					<button class="window-tab {adminTab === 'audit' ? 'active' : ''}" aria-current={adminTab === 'audit' ? 'page' : undefined} onclick={() => selectAdminTab('audit')}>
+					{/if}
+					{#if hasAdminScope('audit')}
+<button class="window-tab {adminTab === 'audit' ? 'active' : ''}" aria-current={adminTab === 'audit' ? 'page' : undefined} onclick={() => selectAdminTab('audit')}>
 						<Icon name="lock" size={16} /><span>監査ログ</span><Icon name="chevronRight" size={16} />
 					</button>
+					{/if}
 				</nav>
 				<div class="window-content admin-main">
 					{#if error}<div class="banner error" role="alert">{error}</div>{/if}
@@ -15931,6 +16076,11 @@
 									<p class="muted small">
 										{#if adminOverviewUpdatedAt}最終更新: {adminUpdatedLabel()} ・ {/if}30秒ごとに自動更新
 									</p>
+									{#if me}
+										<p class="muted small">
+											権限: <span class="vis-tag">{roleLabel(me.role)}</span> {adminScopeSummary()}
+										</p>
+									{/if}
 								</div>
 								<button
 									class="ghost sm"
@@ -15971,63 +16121,73 @@
 							{/if}
 
 							<div class="stat-grid">
-								<button
-									type="button"
-									class="stat-card stat-card-link"
-									onclick={() => selectAdminTab('users')}
-									title="ユーザー管理を開く">
-									<strong>{adminOverview.accounts}</strong><span>アカウント</span>
-								</button>
+								{#if hasAdminScope('users.read')}
+									<button
+										type="button"
+										class="stat-card stat-card-link"
+										onclick={() => selectAdminTab('users')}
+										title="ユーザー管理を開く">
+										<strong>{adminOverview.accounts}</strong><span>アカウント</span>
+									</button>
+								{/if}
 								<div class="stat-card"><strong>{adminOverview.posts}</strong><span>投稿</span></div>
-								<button
-									type="button"
-									class="stat-card stat-card-link"
-									onclick={() => openAdminDeliveriesView('', false)}
-									title="配信ログを開く">
-									<strong>{adminOverview.deliveries}</strong><span>配信</span>
-								</button>
-								<button
-									type="button"
-									class="stat-card stat-card-link {adminOverview.failed_deliveries > 0 ? 'warn' : ''}"
-									onclick={() => openAdminDeliveriesView('failed', false)}
-									title="失敗した配信を開く">
-									<strong>{adminOverview.failed_deliveries}</strong><span>失敗</span>
-								</button>
-								<button
-									type="button"
-									class="stat-card stat-card-link {adminOverview.pending_retries > 0 ? 'warn' : ''}"
-									onclick={() => openAdminDeliveriesView('', false)}
-									title="配信ログを開く">
-									<strong>{adminOverview.pending_retries}</strong><span>再試行待ち</span>
-								</button>
-								<button
-									type="button"
-									class="stat-card stat-card-link {adminOverview.dead_letters > 0 ? 'danger' : ''}"
-									onclick={() => openAdminDeliveriesView('', true)}
-									title="デッドレターを開く">
-									<strong>{adminOverview.dead_letters}</strong><span>デッドレター</span>
-								</button>
-								<button
-									type="button"
-									class="stat-card stat-card-link {(adminOverview.feedback_open ?? 0) > 0 ? 'warn' : ''}"
-									onclick={() => selectAdminTab('feedback')}
-									title="フィードバックを開く">
-									<strong>{adminOverview.feedback_open ?? 0}</strong><span>未対応フィードバック</span>
-								</button>
-								<button
-									type="button"
-									class="stat-card stat-card-link {(adminOverview.pending_registrations ?? 0) > 0 ? 'warn' : ''}"
-									onclick={() => selectAdminTab('registration')}
-									title="登録・招待を開く">
-									<strong>{adminOverview.pending_registrations ?? 0}</strong><span>承認待ち登録</span>
-								</button>
-								<button
-									type="button"
-									class="stat-card stat-card-link {(adminOverview.reports_open ?? 0) > 0 ? 'warn' : ''}"
-									onclick={() => openAdminReportsView()}
-									title="未対応の通報を開く">
-									<strong>{adminOverview.reports_open ?? 0}</strong><span>未対応通報</span>
-								</button>
+								{#if hasAdminScope('deliveries')}
+									<button
+										type="button"
+										class="stat-card stat-card-link"
+										onclick={() => openAdminDeliveriesView('', false)}
+										title="配信ログを開く">
+										<strong>{adminOverview.deliveries}</strong><span>配信</span>
+									</button>
+									<button
+										type="button"
+										class="stat-card stat-card-link {adminOverview.failed_deliveries > 0 ? 'warn' : ''}"
+										onclick={() => openAdminDeliveriesView('failed', false)}
+										title="失敗した配信を開く">
+										<strong>{adminOverview.failed_deliveries}</strong><span>失敗</span>
+									</button>
+									<button
+										type="button"
+										class="stat-card stat-card-link {adminOverview.pending_retries > 0 ? 'warn' : ''}"
+										onclick={() => openAdminDeliveriesView('', false)}
+										title="配信ログを開く">
+										<strong>{adminOverview.pending_retries}</strong><span>再試行待ち</span>
+									</button>
+									<button
+										type="button"
+										class="stat-card stat-card-link {adminOverview.dead_letters > 0 ? 'danger' : ''}"
+										onclick={() => openAdminDeliveriesView('', true)}
+										title="デッドレターを開く">
+										<strong>{adminOverview.dead_letters}</strong><span>デッドレター</span>
+									</button>
+								{/if}
+								{#if hasAdminScope('feedback')}
+									<button
+										type="button"
+										class="stat-card stat-card-link {(adminOverview.feedback_open ?? 0) > 0 ? 'warn' : ''}"
+										onclick={() => selectAdminTab('feedback')}
+										title="フィードバックを開く">
+										<strong>{adminOverview.feedback_open ?? 0}</strong><span>未対応フィードバック</span>
+									</button>
+								{/if}
+								{#if hasAdminScope('registration')}
+									<button
+										type="button"
+										class="stat-card stat-card-link {(adminOverview.pending_registrations ?? 0) > 0 ? 'warn' : ''}"
+										onclick={() => selectAdminTab('registration')}
+										title="登録・招待を開く">
+										<strong>{adminOverview.pending_registrations ?? 0}</strong><span>承認待ち登録</span>
+									</button>
+								{/if}
+								{#if hasAdminScope('reports')}
+									<button
+										type="button"
+										class="stat-card stat-card-link {(adminOverview.reports_open ?? 0) > 0 ? 'warn' : ''}"
+										onclick={() => openAdminReportsView()}
+										title="未対応の通報を開く">
+										<strong>{adminOverview.reports_open ?? 0}</strong><span>未対応通報</span>
+									</button>
+								{/if}
 							</div>
 							<div class="settings-card">
 								<h2>インスタンス</h2>
@@ -16064,7 +16224,7 @@
 										<div class="admin-user-profile-main">
 											<div class="admin-user-name-row">
 												<h2>{adminUserDetail.display_name}</h2>
-												<span class="vis-tag">{adminUserDetail.role === 'admin' ? 'admin' : 'user'}</span>
+												<span class="vis-tag">{roleLabel(adminUserDetail.role)}</span>
 												{#if adminUserDetail.disabled}
 													<span class="vis-tag admin-tag-danger">
 														{adminUserDetail.disabled_reason === '匿名化（管理者操作）'
@@ -16102,13 +16262,28 @@
 											<span>メディア（{formatMediaSize(adminUserDetail.media_bytes)}）</span>
 										</div>
 									</div>
-									<div class="composer-row">
-										<button
-											class="ghost sm"
-											onclick={() => void toggleUserRole(adminUserDetail!)}
-											disabled={adminUserActionBusy || adminUserDetail.id === me?.id}>
-											{adminUserDetail.role === 'admin' ? 'user に降格' : 'admin に昇格'}
-										</button>
+									{#if adminUserDetail.role === 'admin' && me?.role !== 'admin' && adminUserDetail.id !== me?.id}
+										<div class="banner info" style="margin: 0">
+											フル管理者アカウントは閲覧のみ可能です。
+										</div>
+									{/if}
+									<div class="composer-row" style="flex-wrap: wrap; gap: 8px">
+										{#if hasAdminScope('users.role') && adminUserDetail.id !== me?.id}
+											<label class="vis">
+												ロール
+												<select
+													value={adminUserDetail.role ?? 'user'}
+													aria-label="ロールを変更"
+													disabled={adminUserActionBusy}
+													onchange={(e) => void setUserRole(adminUserDetail!, e.currentTarget.value)}>
+													<option value="user">ユーザー</option>
+													<option value="moderator">モデレーター</option>
+													<option value="operator">オペレーター</option>
+													<option value="admin">管理者</option>
+												</select>
+											</label>
+										{/if}
+										{#if hasAdminScope('users.write') && canManageAdminTarget(adminUserDetail)}
 										{#if adminUserDetail.disabled}
 											<button
 												class="primary sm"
@@ -16124,8 +16299,9 @@
 												{adminSuspendFormOpen ? '停止フォームを閉じる' : 'アカウントを停止…'}
 											</button>
 										{/if}
+										{/if}
 									</div>
-									{#if adminSuspendFormOpen && !adminUserDetail.disabled}
+									{#if hasAdminScope('users.write') && canManageAdminTarget(adminUserDetail) && adminSuspendFormOpen && !adminUserDetail.disabled}
 										<div class="admin-danger-box">
 											<strong>アカウント停止</strong>
 											<label class="field">
@@ -16183,20 +16359,24 @@
 											rows="3"
 											maxlength="2000"
 											bind:value={adminNoteDraft}
+											disabled={!hasAdminScope('users.write') || !canManageAdminTarget(adminUserDetail)}
 											placeholder="対応メモ・注意事項（管理者のみ閲覧）"></textarea>
 									</label>
 									<div class="composer-row">
 										<span class="muted small">管理者のみ閲覧できます。公開プロフィールには表示されません。</span>
 										<span class="spacer"></span>
-										<button
-											class="primary sm"
-											onclick={() => void saveAdminUserNote()}
-											disabled={adminUserActionBusy}>
-											メモを保存
-										</button>
+										{#if hasAdminScope('users.write') && canManageAdminTarget(adminUserDetail)}
+											<button
+												class="primary sm"
+												onclick={() => void saveAdminUserNote()}
+												disabled={adminUserActionBusy}>
+												メモを保存
+											</button>
+										{/if}
 									</div>
 								</div>
 
+								{#if hasAdminScope('users.reset') && canManageAdminTarget(adminUserDetail)}
 								<div class="settings-card">
 									<h2>パスワード再設定</h2>
 									<p class="muted small">
@@ -16226,18 +16406,21 @@
 										</div>
 									{/if}
 								</div>
+								{/if}
 
 								<div class="settings-card">
 									<h2>ログインセッション（{adminUserDetail.sessions.length}）</h2>
 									<div class="composer-row">
 										<span class="muted small">全デバイスからログアウトさせます。</span>
 										<span class="spacer"></span>
-										<button
-											class="ghost sm danger"
-											onclick={() => void revokeAdminUserSessions()}
-											disabled={adminUserActionBusy || adminUserDetail.sessions.length === 0}>
-											全セッションを失効
-										</button>
+										{#if hasAdminScope('users.revoke') && canManageAdminTarget(adminUserDetail)}
+											<button
+												class="ghost sm danger"
+												onclick={() => void revokeAdminUserSessions()}
+												disabled={adminUserActionBusy || adminUserDetail.sessions.length === 0}>
+												全セッションを失効
+											</button>
+										{/if}
 									</div>
 									{#each adminUserDetail.sessions as sess (sess.id)}
 										<div class="log-item">
@@ -16256,12 +16439,14 @@
 									<div class="composer-row">
 										<span class="muted small">長期間有効なトークンを失効させます。</span>
 										<span class="spacer"></span>
-										<button
-											class="ghost sm danger"
-											onclick={() => void revokeAdminUserTokens()}
-											disabled={adminUserActionBusy || adminUserDetail.tokens.length === 0}>
-											全トークンを失効
-										</button>
+										{#if hasAdminScope('users.revoke') && canManageAdminTarget(adminUserDetail)}
+											<button
+												class="ghost sm danger"
+												onclick={() => void revokeAdminUserTokens()}
+												disabled={adminUserActionBusy || adminUserDetail.tokens.length === 0}>
+												全トークンを失効
+											</button>
+										{/if}
 									</div>
 									{#each adminUserDetail.tokens as token (token.id)}
 										<div class="admin-row">
@@ -16272,12 +16457,14 @@
 													{token.last_used_at ? ` ・ 最終使用: ${new Date(token.last_used_at).toLocaleString('ja-JP')}` : ' ・ 未使用'}
 												</div>
 											</div>
-											<button
-												class="ghost sm danger"
-												onclick={() => void revokeAdminUserToken(token)}
-												disabled={adminUserActionBusy}>
-												失効
-											</button>
+											{#if hasAdminScope('users.revoke') && canManageAdminTarget(adminUserDetail)}
+												<button
+													class="ghost sm danger"
+													onclick={() => void revokeAdminUserToken(token)}
+													disabled={adminUserActionBusy}>
+													失効
+												</button>
+											{/if}
 										</div>
 									{:else}
 										<p class="muted small">API トークンはありません。</p>
@@ -16295,12 +16482,14 @@
 													{passkey.last_used_at ? ` ・ 最終使用: ${new Date(passkey.last_used_at).toLocaleString('ja-JP')}` : ' ・ 未使用'}
 												</div>
 											</div>
-											<button
-												class="ghost sm danger"
-												onclick={() => void revokeAdminUserPasskey(passkey)}
-												disabled={adminUserActionBusy}>
-												削除
-											</button>
+											{#if hasAdminScope('users.revoke') && canManageAdminTarget(adminUserDetail)}
+												<button
+													class="ghost sm danger"
+													onclick={() => void revokeAdminUserPasskey(passkey)}
+													disabled={adminUserActionBusy}>
+													削除
+												</button>
+											{/if}
 										</div>
 									{:else}
 										<p class="muted small">パスキーは登録されていません。</p>
@@ -16338,6 +16527,7 @@
 									{/each}
 								</div>
 
+								{#if hasAdminScope('users.anonymize') && canManageAdminTarget(adminUserDetail)}
 								<div class="settings-card admin-danger-zone">
 									<h2>危険な操作</h2>
 									<p class="muted small">
@@ -16382,6 +16572,7 @@
 										</div>
 									{/if}
 								</div>
+								{/if}
 							{/if}
 						{:else}
 							<div class="settings-card">
@@ -16405,8 +16596,10 @@
 										ロール
 										<select bind:value={adminUserRoleFilter}>
 											<option value="all">すべて</option>
-											<option value="admin">admin</option>
-											<option value="user">user</option>
+											<option value="admin">管理者</option>
+											<option value="moderator">モデレーター</option>
+											<option value="operator">オペレーター</option>
+											<option value="user">ユーザー</option>
 										</select>
 									</label>
 									<label class="vis">
@@ -16447,7 +16640,7 @@
 											</div>
 										</button>
 										<div class="admin-user-row-tags">
-											<span class="vis-tag">{u.role === 'admin' ? 'admin' : 'user'}</span>
+											<span class="vis-tag">{roleLabel(u.role)}</span>
 											{#if u.disabled}
 												<span class="vis-tag admin-tag-danger">
 													{u.disabled_reason === '匿名化（管理者操作）'
@@ -16796,13 +16989,15 @@
 								{/each}
 							</div>
 						</div>
-						<div class="settings-card">
-							<h2>KNP インスタンス鍵</h2>
-							<p class="muted small">
-								インスタンス署名鍵（Ed25519）をローテーションします。旧公開鍵は猶予期間（既定 7 日）中も検証に使われ、期限後に無効になります。
-							</p>
-							<button class="ghost sm" onclick={rotateKNPKey} disabled={adminBusy}>鍵をローテーション</button>
-						</div>
+						{#if hasAdminScope('settings.danger')}
+							<div class="settings-card">
+								<h2>KNP インスタンス鍵</h2>
+								<p class="muted small">
+									インスタンス署名鍵（Ed25519）をローテーションします。旧公開鍵は猶予期間（既定 7 日）中も検証に使われ、期限後に無効になります。
+								</p>
+								<button class="ghost sm" onclick={rotateKNPKey} disabled={adminBusy}>鍵をローテーション</button>
+							</div>
+						{/if}
 					{:else if adminTab === 'relays'}
 						<div class="settings-card">
 							<h2>リレー / 外部サービス</h2>
@@ -17211,6 +17406,7 @@
 							</div>
 						</div>
 
+						{#if hasAdminScope('settings.danger')}
 						<div class="settings-card">
 							<h2>バックアップ・復元</h2>
 							<p class="muted small">
@@ -17263,6 +17459,7 @@
 								</div>
 							{/if}
 						</div>
+						{/if}
 
 						<div class="settings-card">
 							<div class="admin-section-head">

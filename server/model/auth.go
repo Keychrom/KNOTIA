@@ -2,10 +2,14 @@ package model
 
 import "time"
 
-// Account roles.
+// Account roles. RoleAdmin is the full administrator; RoleModerator and
+// RoleOperator are scoped admin roles (see admin_role.go); RoleUser is a
+// normal account.
 const (
-	RoleAdmin = "admin"
-	RoleUser  = "user"
+	RoleAdmin     = "admin"
+	RoleModerator = "moderator"
+	RoleOperator  = "operator"
+	RoleUser      = "user"
 )
 
 // Session is a login session. Tokens are stored hashed by the store; the

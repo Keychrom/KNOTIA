@@ -519,6 +519,7 @@ type accountView struct {
 	IsFollowing      bool                   `json:"is_following,omitempty"`
 	FollowID         string                 `json:"follow_id,omitempty"`
 	ActorURL         string                 `json:"actor_url,omitempty"`
+	AdminScopes      []string               `json:"admin_scopes,omitempty"`
 }
 
 type pollView struct {
@@ -1348,7 +1349,7 @@ func (s *Server) accountView(a *model.Account) accountView {
 	if base := strings.TrimRight(strings.TrimSpace(s.instanceURL), "/"); base != "" && a != nil && a.Username != "" {
 		actorURL = base + "/users/" + a.Username
 	}
-	return accountView{
+	view := accountView{
 		Account:          a,
 		LinkedIdentities: identities,
 		Stats: accountStats{
@@ -1358,6 +1359,10 @@ func (s *Server) accountView(a *model.Account) accountView {
 		},
 		ActorURL: actorURL,
 	}
+	if a != nil && model.IsAdminRole(a.Role) {
+		view.AdminScopes = model.AdminScopes(a.Role)
+	}
+	return view
 }
 
 func (s *Server) findAccount(idOrHandle string) (*model.Account, error) {

@@ -11,21 +11,122 @@ import (
 	"github.com/knotia-project/knotia/server/store"
 )
 
-// requireAdmin requires an authenticated admin account.
+// requiredAdminScope maps an admin API request to the scope needed to run it.
+// An empty scope means any admin role (admin/moderator/operator) is allowed.
+// Unknown paths fail closed to the full-admin-only "admin" scope.
+func requiredAdminScope(method, path string) string {
+	p := strings.TrimSuffix(path, "/")
+	switch p {
+	case "/api/v1/admin/overview":
+		return model.ScopeOverview
+	case "/api/v1/admin/reauth":
+		return ""
+	case "/api/v1/admin/users":
+		if method == http.MethodGet {
+			return model.ScopeUsersRead
+		}
+		return model.ScopeUsersWrite
+	case "/api/v1/admin/settings":
+		if method == http.MethodGet {
+			return model.ScopeSettingsRead
+		}
+		return model.ScopeSettingsWrite
+	case "/api/v1/admin/settings/export":
+		return model.ScopeSettingsRead
+	case "/api/v1/admin/settings/reset", "/api/v1/admin/settings/import", "/api/v1/admin/maintenance":
+		return model.ScopeSettingsWrite
+	case "/api/v1/admin/backup", "/api/v1/admin/restore", "/api/v1/admin/knp/rotate-key":
+		return model.ScopeSettingsDanger
+	case "/api/v1/admin/media/stats":
+		return model.ScopeSettingsRead
+	case "/api/v1/admin/media/cleanup":
+		return model.ScopeSettingsWrite
+	case "/api/v1/admin/audit":
+		return model.ScopeAudit
+	case "/api/v1/admin/plugins":
+		if method == http.MethodGet {
+			return model.ScopeSettingsRead
+		}
+		return model.ScopeSettingsWrite
+	}
+	switch {
+	case strings.HasPrefix(p, "/api/v1/admin/users/"):
+		rest := strings.TrimPrefix(p, "/api/v1/admin/users/")
+		parts := strings.Split(rest, "/")
+		if len(parts) == 1 {
+			if method == http.MethodGet {
+				return model.ScopeUsersRead
+			}
+			return model.ScopeUsersWrite
+		}
+		switch parts[1] {
+		case "anonymize":
+			return model.ScopeUsersAnonymize
+		case "password-reset":
+			return model.ScopeUsersReset
+		case "revoke-sessions", "revoke-tokens", "tokens", "passkeys":
+			return model.ScopeUsersRevoke
+		default:
+			return "admin"
+		}
+	case strings.HasPrefix(p, "/api/v1/admin/settings/"):
+		return model.ScopeSettingsWrite
+	case strings.HasPrefix(p, "/api/v1/admin/plugins/"):
+		return model.ScopeSettingsWrite
+	case strings.HasPrefix(p, "/api/v1/admin/registration/"), strings.HasPrefix(p, "/api/v1/admin/invites"):
+		return model.ScopeRegistration
+	case strings.HasPrefix(p, "/api/v1/admin/registration"):
+		return model.ScopeRegistration
+	case strings.HasPrefix(p, "/api/v1/admin/federation"), strings.HasPrefix(p, "/api/v1/admin/relays"):
+		return model.ScopeFederation
+	case strings.HasPrefix(p, "/api/v1/admin/deliveries"):
+		return model.ScopeDeliveries
+	case strings.HasPrefix(p, "/api/v1/admin/reports"), strings.HasPrefix(p, "/api/v1/admin/posts/"):
+		return model.ScopeReports
+	case strings.HasPrefix(p, "/api/v1/admin/feedback"):
+		return model.ScopeFeedback
+	case strings.HasPrefix(p, "/api/v1/admin/announcements"):
+		return model.ScopeAnnouncements
+	}
+	return "admin"
+}
+
+// requireAdmin requires an authenticated account with an admin role
+// (admin, moderator or operator) and the scope required by the request.
 func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) (*model.Account, bool) {
 	acct, ok := s.requireAccount(w, r)
 	if !ok {
 		return nil, false
 	}
-	if acct.Role != model.RoleAdmin {
+	if !model.IsAdminRole(acct.Role) {
 		s.writeError(w, interop.ErrForbidden)
+		return nil, false
+	}
+	if scope := requiredAdminScope(r.Method, r.URL.Path); scope != "" && !model.RoleHasScope(acct.Role, scope) {
+		s.writeError(w, newAPIError(http.StatusForbidden, "insufficient_scope",
+			"この操作には管理者権限が不足しています（必要: "+scope+"）"))
 		return nil, false
 	}
 	return acct, true
 }
 
+// forbidScopedAdminTarget prevents scoped admins from modifying full admin
+// accounts (or their credentials) while still allowing self-service.
+func (s *Server) forbidScopedAdminTarget(w http.ResponseWriter, current, target *model.Account) bool {
+	if current == nil || target == nil {
+		return false
+	}
+	if target.Role == model.RoleAdmin && current.Role != model.RoleAdmin && target.ID != current.ID {
+		s.writeError(w, newAPIError(http.StatusForbidden, "insufficient_scope",
+			"フル管理者アカウントは変更できません"))
+		return true
+	}
+	return false
+}
+
 func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	current, ok := s.requireAdmin(w, r)
+	if !ok {
 		return
 	}
 	deliveries := s.store.ListDeliveries("")
@@ -61,6 +162,8 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"pending_registrations": len(s.store.ListPendingRegistrations()),
 		"registration_policy":   s.configuredRegistrationPolicy(),
 		"federation":            policy,
+		"role":                  current.Role,
+		"scopes":                model.AdminScopes(current.Role),
 	})
 }
 
@@ -98,17 +201,28 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targetID := r.PathValue("id")
-	if _, err := s.store.GetAccount(targetID); err != nil {
+	target, err := s.store.GetAccount(targetID)
+	if err != nil {
 		s.writeError(w, err)
+		return
+	}
+	if s.forbidScopedAdminTarget(w, current, target) {
 		return
 	}
 	now := s.clock().UTC()
 	changes := make([]string, 0, 3)
 	if role := strings.ToLower(strings.TrimSpace(req.Role)); role != "" {
-		if role != model.RoleAdmin && role != model.RoleUser {
-			s.writeError(w, fmt.Errorf("%w: role must be admin or user", interop.ErrInvalidInput))
+		if !model.RoleHasScope(current.Role, model.ScopeUsersRole) {
+			s.writeError(w, newAPIError(http.StatusForbidden, "insufficient_scope",
+				"ロールの変更にはフル管理者権限が必要です"))
 			return
 		}
+		normalized, valid := model.NormalizeRole(role)
+		if !valid {
+			s.writeError(w, fmt.Errorf("%w: role must be admin, moderator, operator or user", interop.ErrInvalidInput))
+			return
+		}
+		role = normalized
 		if err := s.store.UpdateAccountRole(targetID, role); err != nil {
 			if err == store.ErrConflict {
 				s.writeError(w, newAPIError(http.StatusConflict, "conflict", "cannot demote the last remaining admin"))

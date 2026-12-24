@@ -62,7 +62,7 @@
 
 ## 4.1 Authentication (v0.2)
 
-- **Registration:** `POST /api/v1/auth/register` (also `POST /api/v1/accounts`) with `username`, `password`, optional `display_name`. Passwords must be 8–256 characters and are stored as salted PBKDF2-HMAC-SHA256 hashes (`pbkdf2-sha256$210000$<salt>$<hash>`). The first registered account receives role `admin`; later accounts receive `user`.
+- **Registration:** `POST /api/v1/auth/register` (also `POST /api/v1/accounts`) with `username`, `password`, optional `display_name`. Passwords must be 8–256 characters and are stored as salted PBKDF2-HMAC-SHA256 hashes (`pbkdf2-sha256$210000$<salt>$<hash>`). The first registered account receives role `admin`; later accounts receive `user`. Admins may change roles to `admin`, `moderator`, `operator` or `user` (v0.8.62; see `core/admin-roles.md`).
 - **Registration policy (v0.8.45):** admins choose one of four modes via Admin → 登録・招待 (`PUT /api/v1/admin/registration`) or the `registration_policy` setting / `KNOTIA_REGISTRATION_POLICY`:
   - `open` — anyone can register and receives a session immediately.
   - `approval` — `POST /api/v1/auth/register` stores a pending registration (hashed password, profile) and returns `202 {pending: true, pending_registration, message}` without a session. Pending users are invisible to public account lookups, search and federation, and login returns `403 approval_pending` after a correct password. Admins approve/reject via `GET /api/v1/admin/registration` and `POST /api/v1/admin/registration/pending/{id}/approve|reject`.

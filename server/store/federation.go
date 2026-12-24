@@ -186,9 +186,11 @@ func (m *Memory) UpdateAccountRole(accountID, role string) error {
 	if !ok {
 		return ErrNotFound
 	}
-	if role != model.RoleAdmin && role != model.RoleUser {
+	normalized, ok := model.NormalizeRole(role)
+	if !ok {
 		return ErrForbidden
 	}
+	role = normalized
 	if account.Role == model.RoleAdmin && role != model.RoleAdmin {
 		admins := 0
 		for _, a := range m.accounts {

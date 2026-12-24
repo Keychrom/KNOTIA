@@ -144,6 +144,9 @@ func (s *Server) handleAdminRevokeUserSessions(w http.ResponseWriter, r *http.Re
 		s.writeError(w, err)
 		return
 	}
+	if s.forbidScopedAdminTarget(w, current, account) {
+		return
+	}
 	revoked := s.store.RevokeAccountSessions(targetID)
 	s.audit(current, "user.revoke_sessions", "account", targetID, fmt.Sprintf("revoked=%d", revoked))
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
@@ -161,6 +164,9 @@ func (s *Server) handleAdminRevokeUserTokens(w http.ResponseWriter, r *http.Requ
 		s.writeError(w, err)
 		return
 	}
+	if s.forbidScopedAdminTarget(w, current, account) {
+		return
+	}
 	revoked := s.store.RevokeAllAPITokens(targetID)
 	s.audit(current, "user.revoke_tokens", "account", targetID, fmt.Sprintf("revoked=%d", revoked))
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
@@ -173,8 +179,12 @@ func (s *Server) handleAdminRevokeUserToken(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	targetID := r.PathValue("id")
-	if _, err := s.store.GetAccount(targetID); err != nil {
+	account, err := s.store.GetAccount(targetID)
+	if err != nil {
 		s.writeError(w, err)
+		return
+	}
+	if s.forbidScopedAdminTarget(w, current, account) {
 		return
 	}
 	tokenID := r.PathValue("tokenId")
@@ -197,8 +207,12 @@ func (s *Server) handleAdminRevokeUserPasskey(w http.ResponseWriter, r *http.Req
 		return
 	}
 	targetID := r.PathValue("id")
-	if _, err := s.store.GetAccount(targetID); err != nil {
+	account, err := s.store.GetAccount(targetID)
+	if err != nil {
 		s.writeError(w, err)
+		return
+	}
+	if s.forbidScopedAdminTarget(w, current, account) {
 		return
 	}
 	passkeyID := r.PathValue("passkeyId")
@@ -220,6 +234,9 @@ func (s *Server) handleAdminUserPasswordReset(w http.ResponseWriter, r *http.Req
 	account, err := s.store.GetAccount(targetID)
 	if err != nil {
 		s.writeError(w, err)
+		return
+	}
+	if s.forbidScopedAdminTarget(w, current, account) {
 		return
 	}
 	now := s.clock().UTC()

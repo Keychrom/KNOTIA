@@ -483,6 +483,7 @@ export interface Account {
 	header_url?: string;
 	pinned_post_id?: string;
 	role?: string;
+	admin_scopes?: string[];
 	disabled?: boolean;
 	created_at: string;
 	moved_to_handle?: string;
@@ -923,6 +924,8 @@ export interface AdminReauthResponse {
 }
 
 export interface AdminOverview {
+	role?: string;
+	scopes?: string[];
 	instance: string;
 	accounts: number;
 	posts: number;

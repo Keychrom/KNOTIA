@@ -67,7 +67,7 @@ func isMaintenanceAllowedPath(path string, method string) bool {
 
 func (s *Server) isAdminAuthenticated(r *http.Request) bool {
 	acct, err := s.authenticate(r)
-	return err == nil && acct.Role == model.RoleAdmin
+	return err == nil && model.IsAdminRole(acct.Role)
 }
 
 func (s *Server) handleMaintenanceCheck(w http.ResponseWriter, r *http.Request, next http.Handler) {

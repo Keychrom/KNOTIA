@@ -344,7 +344,7 @@ For viewports `<= 760px`:
 ## 17. Admin user management (v0.8.58)
 
 - The ユーザー tab lists accounts with search (display name, handle, username),
-  role filter (all/admin/user), status filter (all/active/suspended) and sort
+  role filter (all/admin/moderator/operator/user), status filter (all/active/suspended) and sort
   options (newest/oldest registration, name, last login). Each row shows post,
   follower, session and media counters, registration date, last login and
   moderation tags (role, suspended/timed/anonymized, has admin note). Selecting
@@ -442,3 +442,20 @@ For viewports `<= 760px`:
   `POST /api/v1/admin/reauth`; the password dialog stays open until verification
   succeeds and the token is reused for up to 15 minutes. When
   `admin_reauth_required` is false the dialog is skipped.
+
+## 21. Admin roles and scoped admin console (v0.8.62)
+
+- The 管理 navigation entry and admin window are available to `admin`,
+  `moderator` and `operator` accounts (see `core/admin-roles.md`).
+- Sidebar tabs, overview stat cards and dashboard alerts are rendered only
+  when the signed-in role holds the matching scope; `selectAdminTab` refuses
+  disallowed tabs and `loadAdmin` only fetches permitted sections.
+- The overview header shows the current role and a Japanese summary of its
+  scopes.
+- User list role filter/options and badges show 管理者 / モデレーター /
+  オペレーター / ユーザー. User detail shows a role `<select>` only with
+  `users.role`, and gates password reset (`users.reset`), note/suspend
+  (`users.write`), credential revocation (`users.revoke`) and anonymization
+  (`users.anonymize`). Full-admin targets are read-only for scoped admins.
+- Settings tab hides the backup/restore card and federation tab hides the KNP
+  key rotation card without `settings.danger`.

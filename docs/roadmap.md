@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.61 — Admin security, audit search & announcement scheduling (current)
+## v0.8.62 — Admin roles & scoped permissions (current)
+
+- [x] Roles: `admin` (full), `moderator` (overview, users.read/write/revoke, reports, feedback, audit), `operator` (overview, users.read, registration, federation, deliveries, settings.read/write, announcements, audit), `user`; `model/admin_role.go` defines 17 scopes, `NormalizeRole`, `AdminScopes`, `RoleHasScope`
+- [x] Server enforcement: `requiredAdminScope(method, path)` mapping in `requireAdmin` (fail-closed for unknown paths, `403 insufficient_scope`), `forbidScopedAdminTarget` for full-admin targets, role updates via `PATCH /admin/users/{id}` with `users.role`, last-admin protection kept; scoped admins bypass maintenance; `accountView` exposes `admin_scopes`; overview includes `role`/`scopes`
+- [x] Admin console: nav/console available to all admin roles; sidebar tabs, overview cards/alerts and action buttons filtered by scope; role badges and filter (admin/moderator/operator/user); full admin role `<select>` in user detail; backup/restore and KNP rotation hidden without `settings.danger`; conditional `loadAdmin` fetches
+- [x] Tests in `server/api/admin_roles_test.go`; spec `core/admin-roles.md`; release `0.8.62.json`; READMEs, roadmap, meta, version bumps
+
+## v0.8.61 — Admin security, audit search & announcement scheduling
 
 - [x] Announcements: `publish_at` scheduling + draft/active/expired/scheduled states; `ActiveAt` respects publish time; due announcements detected by periodic sweep and list requests with SSE refresh; `expires_at` must follow `publish_at`; admin UI state badges and scheduling input
 - [x] Audit log: `store.AuditFilter` / `ListAuditFilter` / `ListAuditActions`; `GET /api/v1/admin/audit` supports `q`, `action` (prefix), `actor`, `target_type`, `target_id`, `from`/`to` (RFC 3339 or YYYY-MM-DD), `limit`, `format=json|csv`; CSV export with UTF-8 BOM, formula-injection neutralisation and `audit.export` audit entry; admin UI search/filter/export toolbar

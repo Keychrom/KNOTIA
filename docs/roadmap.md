@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.56 — Mobile admin console list → detail navigation (current)
+## v0.8.57 — Admin dashboard alerts, quick actions & auto-refresh (current)
+
+- [x] Overview dashboard header with last-updated time, 「30秒ごとに自動更新」 and 「最新情報に更新」; 30s overview-only refresh paused while page hidden, stopped on close/destroy
+- [x] 「対応が必要な項目」 alert list for dead letters, failed deliveries, pending retries, pending registrations, open reports and open feedback with severity styling, counts, descriptions and one-tap filtered navigation
+- [x] Clickable stat cards navigate to users, filtered deliveries (failed / dead letters), feedback, registration and open reports; 9th card for open reports
+- [x] `GET /api/v1/admin/overview` adds `reports_open` (server + client type + test); spec `core/web-pwa.md` §16, READMEs, roadmap, release `0.8.57.json`
+
+## v0.8.56 — Mobile admin console list → detail navigation
 
 - [x] Admin console at mobile widths (max-width: 760px) becomes a master–detail flow: grouped list (インスタンス / モデレーション) with admin header card, section selection transitions to detail
 - [x] `selectAdminTab()` + `mobileAdminDetail` state; detail header shows back button + tab title; Back/Escape returns to list, close resets; 更新 button kept in both panes

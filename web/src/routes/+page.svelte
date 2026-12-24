@@ -768,7 +768,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.56');
+	let currentVersion = $state('0.8.57');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -996,6 +996,9 @@
 	let adminOverview = $state<AdminOverview | null>(null);
 	let adminUsers = $state<Account[]>([]);
 	let adminDeliveriesList = $state<Delivery[]>([]);
+	let adminOverviewUpdatedAt = $state<number | null>(null);
+	let adminOverviewRefreshing = $state(false);
+	let adminAutoRefreshTimer: ReturnType<typeof setInterval> | undefined;
 	let adminMode = $state('open');
 	let adminBlockedText = $state('');
 	let adminAllowedText = $state('');
@@ -1057,6 +1060,88 @@
 	let relayProtocol = $state('nostr');
 	let relayUrl = $state('');
 	let relayLabel = $state('');
+	type AdminAlertLevel = 'danger' | 'warn' | 'info';
+	type AdminAlert = {
+		key: string;
+		level: AdminAlertLevel;
+		title: string;
+		count: number;
+		description: string;
+		actionLabel: string;
+		action: () => void;
+	};
+	let adminAlerts = $derived.by(() => {
+		const ov = adminOverview;
+		const alerts: AdminAlert[] = [];
+		if (!ov) return alerts;
+		if (ov.dead_letters > 0) {
+			alerts.push({
+				key: 'dead-letters',
+				level: 'danger',
+				title: 'デッドレター',
+				count: ov.dead_letters,
+				description: '再試行が打ち切られた配信があります。内容を確認してください。',
+				actionLabel: 'デッドレターを確認',
+				action: () => openAdminDeliveriesView('', true)
+			});
+		}
+		if (ov.failed_deliveries > 0) {
+			alerts.push({
+				key: 'failed-deliveries',
+				level: 'warn',
+				title: '失敗した配信',
+				count: ov.failed_deliveries,
+				description: '配送に失敗した配信があります。',
+				actionLabel: '失敗した配信を確認',
+				action: () => openAdminDeliveriesView('failed', false)
+			});
+		}
+		if (ov.pending_retries > 0) {
+			alerts.push({
+				key: 'pending-retries',
+				level: 'warn',
+				title: '再試行待ちの配信',
+				count: ov.pending_retries,
+				description: '再試行が予定されている配信があります。',
+				actionLabel: '配信ログを確認',
+				action: () => openAdminDeliveriesView('', false)
+			});
+		}
+		if ((ov.pending_registrations ?? 0) > 0) {
+			alerts.push({
+				key: 'pending-registrations',
+				level: 'warn',
+				title: '承認待ちの登録',
+				count: ov.pending_registrations ?? 0,
+				description: '承認待ちの登録申請があります。',
+				actionLabel: '登録・招待を開く',
+				action: () => selectAdminTab('registration')
+			});
+		}
+		if ((ov.reports_open ?? 0) > 0) {
+			alerts.push({
+				key: 'reports-open',
+				level: 'warn',
+				title: '未対応の通報',
+				count: ov.reports_open ?? 0,
+				description: '確認が必要な通報があります。',
+				actionLabel: '通報を確認',
+				action: () => openAdminReportsView()
+			});
+		}
+		if ((ov.feedback_open ?? 0) > 0) {
+			alerts.push({
+				key: 'feedback-open',
+				level: 'info',
+				title: '未対応フィードバック',
+				count: ov.feedback_open ?? 0,
+				description: '未対応のフィードバックがあります。',
+				actionLabel: 'フィードバックを確認',
+				action: () => selectAdminTab('feedback')
+			});
+		}
+		return alerts;
+	});
 
 	let composerOpen = $state(false);
 	let likeBreakdownFor = $state<string | null>(null);
@@ -1390,6 +1475,7 @@
 		window.removeEventListener('scroll', handleTimelineScroll);
 		if (timelineScrollTimer) clearTimeout(timelineScrollTimer);
 		if (clockTimer) clearInterval(clockTimer);
+		stopAdminAutoRefresh();
 		stopLinoaPolling();
 		stopZulipPolling();
 		stopChatWatch();
@@ -6503,6 +6589,58 @@
 		mobileAdminDetail = true;
 	}
 
+	function adminUpdatedLabel(): string {
+		if (!adminOverviewUpdatedAt) return '';
+		return new Date(adminOverviewUpdatedAt).toLocaleTimeString('ja-JP', {
+			hour: '2-digit',
+			minute: '2-digit',
+			second: '2-digit'
+		});
+	}
+
+	function stopAdminAutoRefresh() {
+		if (adminAutoRefreshTimer) {
+			clearInterval(adminAutoRefreshTimer);
+			adminAutoRefreshTimer = undefined;
+		}
+	}
+
+	function startAdminAutoRefresh() {
+		stopAdminAutoRefresh();
+		adminAutoRefreshTimer = setInterval(() => {
+			if (!adminOpen || adminTab !== 'overview') return;
+			if (typeof document !== 'undefined' && document.hidden) return;
+			void refreshAdminOverview();
+		}, 30000);
+	}
+
+	async function refreshAdminOverview() {
+		if (!adminOpen || adminOverviewRefreshing) return;
+		if (typeof document !== 'undefined' && document.hidden) return;
+		adminOverviewRefreshing = true;
+		try {
+			adminOverview = await api.adminOverview();
+			adminOverviewUpdatedAt = Date.now();
+		} catch {
+			// Keep the last successful snapshot; background refresh failures stay silent.
+		} finally {
+			adminOverviewRefreshing = false;
+		}
+	}
+
+	function openAdminDeliveriesView(status: string, deadOnly: boolean) {
+		adminFilterStatus = status;
+		adminFilterDead = deadOnly;
+		selectAdminTab('deliveries');
+		void loadAdminDeliveries();
+	}
+
+	function openAdminReportsView() {
+		adminReportFilter = 'open';
+		selectAdminTab('reports');
+		void loadAdminReports();
+	}
+
 	async function openAdmin(tab?: AdminTab) {
 		if (!me || me.role !== 'admin') return;
 		if (tab) selectAdminTab(tab);
@@ -6512,6 +6650,7 @@
 		error = '';
 		notice = '';
 		adminNotice = '';
+		startAdminAutoRefresh();
 		try {
 			await loadAdmin();
 		} catch (e) {
@@ -6535,6 +6674,7 @@
 	function closeAdmin() {
 		adminOpen = false;
 		mobileAdminDetail = false;
+		stopAdminAutoRefresh();
 	}
 
 	function handleWindowKeydown(e: KeyboardEvent) {
@@ -6714,6 +6854,7 @@
 				api.adminRegistration()
 			]);
 		adminOverview = ov;
+		adminOverviewUpdatedAt = Date.now();
 		applyAdminSettingsResponse(settingsRes);
 		adminRegistration = registrationRes;
 		adminRegistrationPolicy = registrationRes.policy;
@@ -14502,15 +14643,109 @@
 					{#if adminNotice}<div class="banner info" style="margin: 0">{adminNotice}</div>{/if}
 					{#if adminTab === 'overview'}
 						{#if adminOverview}
+							<div class="admin-dashboard-head">
+								<div>
+									<h2>運用状況</h2>
+									<p class="muted small">
+										{#if adminOverviewUpdatedAt}最終更新: {adminUpdatedLabel()} ・ {/if}30秒ごとに自動更新
+									</p>
+								</div>
+								<button
+									class="ghost sm"
+									onclick={() => void refreshAdminOverview()}
+									disabled={adminOverviewRefreshing}>
+									{adminOverviewRefreshing ? '更新中…' : '最新情報に更新'}
+								</button>
+							</div>
+
+							{#if adminAlerts.length > 0}
+								<div class="settings-card admin-alerts-card">
+									<h2>
+										対応が必要な項目
+										<span class="admin-alert-count">{adminAlerts.length}</span>
+									</h2>
+									<div class="admin-alert-list">
+										{#each adminAlerts as alert (alert.key)}
+											<div class="admin-alert {alert.level}">
+												<div class="admin-alert-main">
+													<strong>
+														{alert.title}
+														<span class="admin-alert-badge">{alert.count}</span>
+													</strong>
+													<span class="muted small">{alert.description}</span>
+												</div>
+												<button class="ghost sm" onclick={alert.action}>
+													{alert.actionLabel} →
+												</button>
+											</div>
+										{/each}
+									</div>
+								</div>
+							{:else}
+								<div class="admin-alert-ok">
+									<Icon name="shield" size={16} />
+									<span>対応が必要な項目はありません</span>
+								</div>
+							{/if}
+
 							<div class="stat-grid">
-								<div class="stat-card"><strong>{adminOverview.accounts}</strong><span>アカウント</span></div>
+								<button
+									type="button"
+									class="stat-card stat-card-link"
+									onclick={() => selectAdminTab('users')}
+									title="ユーザー管理を開く">
+									<strong>{adminOverview.accounts}</strong><span>アカウント</span>
+								</button>
 								<div class="stat-card"><strong>{adminOverview.posts}</strong><span>投稿</span></div>
-								<div class="stat-card"><strong>{adminOverview.deliveries}</strong><span>配信</span></div>
-								<div class="stat-card"><strong>{adminOverview.failed_deliveries}</strong><span>失敗</span></div>
-								<div class="stat-card warn"><strong>{adminOverview.pending_retries}</strong><span>再試行待ち</span></div>
-								<div class="stat-card danger"><strong>{adminOverview.dead_letters}</strong><span>デッドレター</span></div>
-								<div class="stat-card warn"><strong>{adminOverview.feedback_open ?? 0}</strong><span>未対応フィードバック</span></div>
-								<div class="stat-card warn"><strong>{adminOverview.pending_registrations ?? 0}</strong><span>承認待ち登録</span></div>
+								<button
+									type="button"
+									class="stat-card stat-card-link"
+									onclick={() => openAdminDeliveriesView('', false)}
+									title="配信ログを開く">
+									<strong>{adminOverview.deliveries}</strong><span>配信</span>
+								</button>
+								<button
+									type="button"
+									class="stat-card stat-card-link {adminOverview.failed_deliveries > 0 ? 'warn' : ''}"
+									onclick={() => openAdminDeliveriesView('failed', false)}
+									title="失敗した配信を開く">
+									<strong>{adminOverview.failed_deliveries}</strong><span>失敗</span>
+								</button>
+								<button
+									type="button"
+									class="stat-card stat-card-link {adminOverview.pending_retries > 0 ? 'warn' : ''}"
+									onclick={() => openAdminDeliveriesView('', false)}
+									title="配信ログを開く">
+									<strong>{adminOverview.pending_retries}</strong><span>再試行待ち</span>
+								</button>
+								<button
+									type="button"
+									class="stat-card stat-card-link {adminOverview.dead_letters > 0 ? 'danger' : ''}"
+									onclick={() => openAdminDeliveriesView('', true)}
+									title="デッドレターを開く">
+									<strong>{adminOverview.dead_letters}</strong><span>デッドレター</span>
+								</button>
+								<button
+									type="button"
+									class="stat-card stat-card-link {(adminOverview.feedback_open ?? 0) > 0 ? 'warn' : ''}"
+									onclick={() => selectAdminTab('feedback')}
+									title="フィードバックを開く">
+									<strong>{adminOverview.feedback_open ?? 0}</strong><span>未対応フィードバック</span>
+								</button>
+								<button
+									type="button"
+									class="stat-card stat-card-link {(adminOverview.pending_registrations ?? 0) > 0 ? 'warn' : ''}"
+									onclick={() => selectAdminTab('registration')}
+									title="登録・招待を開く">
+									<strong>{adminOverview.pending_registrations ?? 0}</strong><span>承認待ち登録</span>
+								</button>
+								<button
+									type="button"
+									class="stat-card stat-card-link {(adminOverview.reports_open ?? 0) > 0 ? 'warn' : ''}"
+									onclick={() => openAdminReportsView()}
+									title="未対応の通報を開く">
+									<strong>{adminOverview.reports_open ?? 0}</strong><span>未対応通報</span>
+								</button>
 							</div>
 							<div class="settings-card">
 								<h2>インスタンス</h2>
@@ -14522,6 +14757,8 @@
 									<dt>許可</dt><dd>{adminOverview.federation.allowed.length} 件</dd>
 								</dl>
 							</div>
+						{:else}
+							<p class="muted small">運用状況を読み込んでいます…</p>
 						{/if}
 					{:else if adminTab === 'users'}
 						<div class="settings-card">

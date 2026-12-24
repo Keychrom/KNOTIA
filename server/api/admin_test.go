@@ -32,6 +32,9 @@ func TestAdminConsoleAPIs(t *testing.T) {
 	if out["accounts"].(float64) != 2 || out["federation"].(map[string]any)["mode"] != "open" {
 		t.Errorf("overview = %v", out)
 	}
+	if _, ok := out["reports_open"]; !ok {
+		t.Errorf("overview missing reports_open: %v", out)
+	}
 
 	// Users list includes stats and roles.
 	rec, out = doJSON(t, h, http.MethodGet, "/api/v1/admin/users", nil, adminToken)

@@ -787,6 +787,7 @@ export interface AdminOverview {
 	dead_letters: number;
 	pending_retries: number;
 	feedback_open?: number;
+	reports_open?: number;
 	pending_registrations?: number;
 	registration_policy?: string;
 	federation: FederationPolicy;

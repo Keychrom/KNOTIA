@@ -320,3 +320,23 @@ For viewports `<= 760px`:
   Escape returns to the list, the close button always closes the console, and
   the 更新 refresh button remains available in both panes. Closing resets the
   pane state. Desktop keeps the sidebar + content split.
+
+## 16. Admin dashboard alerts, quick actions & auto-refresh (v0.8.57)
+
+- The admin 概要 tab is an operations dashboard. Its 「対応が必要な項目」 card
+  lists actionable alerts derived from `/api/v1/admin/overview`: dead letters
+  (danger), failed deliveries, pending retries, pending registrations, open
+  reports and open feedback (warn/info), each with a count, description and a
+  button that opens the matching admin tab with the relevant filter applied
+  (dead-letter only / failed deliveries / open reports). When nothing needs
+  attention, a green 「対応が必要な項目はありません」 card is shown instead.
+- Stat cards are clickable: accounts → users, deliveries → deliveries,
+  failed → failed deliveries filter, dead letters → dead-letter filter,
+  feedback → feedback, pending registrations → registration, open reports →
+  reports filtered to open. The posts card stays display-only.
+- While the admin console is open on the 概要 tab, the overview refreshes every
+  30 seconds; the interval skips hidden pages and stops when the console closes
+  or the component is destroyed. Only the overview data is refreshed, so forms
+  in other tabs are never overwritten. The dashboard shows 「最終更新:
+  HH:MM:SS ・ 30秒ごとに自動更新」 and a 「最新情報に更新」 button.
+- `GET /api/v1/admin/overview` includes `reports_open` (count of open reports).

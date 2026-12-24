@@ -57,6 +57,7 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		"dead_letters":          dead,
 		"pending_retries":       pending,
 		"feedback_open":         openFeedback,
+		"reports_open":          len(s.store.ListReports(model.ReportStatusOpen)),
 		"pending_registrations": len(s.store.ListPendingRegistrations()),
 		"registration_policy":   s.configuredRegistrationPolicy(),
 		"federation":            policy,

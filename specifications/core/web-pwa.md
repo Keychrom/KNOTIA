@@ -340,3 +340,44 @@ For viewports `<= 760px`:
   in other tabs are never overwritten. The dashboard shows 「最終更新:
   HH:MM:SS ・ 30秒ごとに自動更新」 and a 「最新情報に更新」 button.
 - `GET /api/v1/admin/overview` includes `reports_open` (count of open reports).
+
+## 17. Admin user management (v0.8.58)
+
+- The ユーザー tab lists accounts with search (display name, handle, username),
+  role filter (all/admin/user), status filter (all/active/suspended) and sort
+  options (newest/oldest registration, name, last login). Each row shows post,
+  follower, session and media counters, registration date, last login and
+  moderation tags (role, suspended/timed/anonymized, has admin note). Selecting
+  a row opens the user detail panel with a 「ユーザー一覧に戻る」 action.
+- Detail shows the profile, statistics (posts, followers, following, sessions,
+  API tokens, passkeys, media count/bytes), linked identities, active login
+  sessions (metadata only, never token hashes), API tokens (name, prefix,
+  created/last used), passkeys (name, created/last used), recent admin audit
+  entries, and an editable admin note (max 2000 chars, never exposed publicly).
+- Suspension accepts an optional reason (max 500 chars) and optional expiry.
+  Suspending revokes all sessions and API tokens immediately; login returns
+  `403 account_disabled`. Timed suspensions lift automatically once expired
+  (login, API authentication and admin views call the store's expiry check).
+  Admins cannot suspend themselves or the last enabled admin, and can lift a
+  suspension from the detail panel.
+- Admins can revoke all sessions, revoke all or individual API tokens, delete
+  individual passkeys, and change roles. Every action is written to the audit
+  log.
+- Password reset: an admin issues a one-time `kpr_…` code valid for 30 minutes
+  (shown once). The login screen's 「パスワードを再設定（管理者発行コード）」
+  flow submits username, code and new password to
+  `POST /api/v1/auth/password-reset`; success changes the password and revokes
+  sessions, API tokens and remaining reset codes. Issuing a new code invalidates
+  older codes.
+- Anonymization requires typing the account username and a confirmation. It
+  renames the display name to 「削除済みユーザー」, clears bio/avatar/header/
+  pinned post, disables the account, revokes sessions, tokens, passkeys and
+  reset codes, and keeps posts/account rows for referential integrity.
+- Persistence: admin notes, suspension metadata (`disabled_reason`,
+  `disabled_until`, `disabled_at`, `disabled_by`) and `last_login_at` live in
+  snapshot `admin_user_meta`; hashed reset codes live in `password_resets`.
+  Admin list/detail views add `admin_note`, `disabled_reason`,
+  `disabled_until`, `disabled_at`, `last_login_at`, `last_post_at`,
+  `session_count`, `token_count`, `passkey_count`, `media_count`,
+  `media_bytes`; detail also includes `sessions`, `tokens`, `passkeys` and
+  `recent_audit`.

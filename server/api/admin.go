@@ -69,9 +69,14 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	accounts := s.store.ListAccounts()
-	views := make([]accountView, 0, len(accounts))
+	now := s.clock().UTC()
+	views := make([]AdminUserSummaryView, 0, len(accounts))
 	for i := range accounts {
-		views = append(views, s.accountView(&accounts[i]))
+		account := &accounts[i]
+		if lifted, changed := s.store.LiftExpiredSuspension(account.ID, now); changed && lifted != nil {
+			account = lifted
+		}
+		views = append(views, s.adminUserSummary(account))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": views, "count": len(views)})
 }
@@ -82,8 +87,11 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Role     string `json:"role"`
-		Disabled *bool  `json:"disabled"`
+		Role           string  `json:"role"`
+		Disabled       *bool   `json:"disabled"`
+		DisabledReason string  `json:"disabled_reason"`
+		DisabledUntil  string  `json:"disabled_until"`
+		AdminNote      *string `json:"admin_note"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
@@ -94,7 +102,8 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
-	changes := make([]string, 0, 2)
+	now := s.clock().UTC()
+	changes := make([]string, 0, 3)
 	if role := strings.ToLower(strings.TrimSpace(req.Role)); role != "" {
 		if role != model.RoleAdmin && role != model.RoleUser {
 			s.writeError(w, fmt.Errorf("%w: role must be admin or user", interop.ErrInvalidInput))
@@ -110,20 +119,58 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		changes = append(changes, "role="+role)
 	}
+	if req.AdminNote != nil {
+		note := strings.TrimSpace(*req.AdminNote)
+		if err := validAdminNote(note); err != nil {
+			s.writeError(w, err)
+			return
+		}
+		if _, err := s.store.SetAdminUserNote(targetID, note, now); err != nil {
+			s.writeError(w, err)
+			return
+		}
+		changes = append(changes, "admin_note=updated")
+	}
 	if req.Disabled != nil {
-		if *req.Disabled && targetID == current.ID {
-			s.writeError(w, fmt.Errorf("%w: you cannot disable your own account", interop.ErrInvalidInput))
-			return
-		}
-		if err := s.store.UpdateAccountDisabled(targetID, *req.Disabled); err != nil {
-			if err == store.ErrConflict {
-				s.writeError(w, newAPIError(http.StatusConflict, "conflict", "cannot disable the last remaining admin"))
-			} else {
-				s.writeError(w, err)
+		if *req.Disabled {
+			if targetID == current.ID {
+				s.writeError(w, fmt.Errorf("%w: you cannot disable your own account", interop.ErrInvalidInput))
+				return
 			}
-			return
+			reason := strings.TrimSpace(req.DisabledReason)
+			if err := validDisabledReason(reason); err != nil {
+				s.writeError(w, err)
+				return
+			}
+			until, err := validateDisabledUntil(req.DisabledUntil, now)
+			if err != nil {
+				s.writeError(w, err)
+				return
+			}
+			sessions, tokens, err := s.store.SuspendAccount(targetID, reason, until, current.ID, now)
+			if err != nil {
+				if err == store.ErrConflict {
+					s.writeError(w, newAPIError(http.StatusConflict, "conflict", "cannot disable the last remaining admin"))
+				} else {
+					s.writeError(w, err)
+				}
+				return
+			}
+			detail := fmt.Sprintf("disabled=true sessions_revoked=%d tokens_revoked=%d", sessions, tokens)
+			if reason != "" {
+				detail += " reason=" + reason
+			}
+			if until != nil {
+				detail += " until=" + until.Format(time.RFC3339)
+			}
+			changes = append(changes, detail)
+		} else {
+			if err := s.store.UnsuspendAccount(targetID, now); err != nil {
+				s.writeError(w, err)
+				return
+			}
+			changes = append(changes, "disabled=false")
 		}
-		changes = append(changes, fmt.Sprintf("disabled=%v", *req.Disabled))
 	}
 	updated, err := s.store.GetAccount(targetID)
 	if err != nil {
@@ -134,7 +181,7 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		s.audit(current, "user.update", "account", targetID, strings.Join(changes, " "))
 	}
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
-	writeJSON(w, http.StatusOK, s.accountView(updated))
+	writeJSON(w, http.StatusOK, s.adminUserSummary(updated))
 }
 
 func (s *Server) handleAdminFederation(w http.ResponseWriter, r *http.Request) {

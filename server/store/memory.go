@@ -81,6 +81,8 @@ type Memory struct {
 	externalIntegrationOrder []string
 	integrationByProvider    map[string]string                // accountID|provider -> integration ID
 	atprotoSessions          map[string]*model.ATProtoSession // accountID -> persisted OAuth session
+	adminUserMeta            map[string]*model.AdminUserMeta  // accountID -> admin metadata
+	passwordResets           map[string]*model.PasswordReset  // key: hash of reset code
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -133,6 +135,8 @@ func NewMemory() *Memory {
 		externalIntegrations:  make(map[string]*model.ExternalIntegration),
 		integrationByProvider: make(map[string]string),
 		atprotoSessions:       make(map[string]*model.ATProtoSession),
+		adminUserMeta:         make(map[string]*model.AdminUserMeta),
+		passwordResets:        make(map[string]*model.PasswordReset),
 		federationMode:        FederationModeOpen,
 		blockedInstances:      make(map[string]bool),
 		allowedInstances:      make(map[string]bool),

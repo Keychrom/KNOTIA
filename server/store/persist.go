@@ -13,47 +13,49 @@ import (
 const snapshotVersion = 1
 
 type snapshot struct {
-	Version              int                         `json:"version"`
-	Accounts             []model.Account             `json:"accounts"`
-	Identities           []model.LinkedIdentity      `json:"identities,omitempty"`
-	Posts                []model.Post                `json:"posts,omitempty"`
-	PostRevisions        []model.PostRevision        `json:"post_revisions,omitempty"`
-	Reactions            []model.Reaction            `json:"reactions,omitempty"`
-	Follows              []model.Follow              `json:"follows,omitempty"`
-	Notifications        []model.Notification        `json:"notifications,omitempty"`
-	Deliveries           []model.Delivery            `json:"deliveries,omitempty"`
-	Reports              []model.Report              `json:"reports,omitempty"`
-	Audit                []model.AuditEntry          `json:"audit,omitempty"`
-	Passkeys             []model.Passkey             `json:"passkeys,omitempty"`
-	Media                []model.Media               `json:"media,omitempty"`
-	Feeds                []model.Feed                `json:"feeds,omitempty"`
-	PollBallots          []model.PollBallot          `json:"poll_ballots,omitempty"`
-	RetryJobs            []model.DeliveryRetry       `json:"retry_jobs,omitempty"`
-	FollowChanges        []model.FollowChange        `json:"follow_changes,omitempty"`
-	Relays               []model.Relay               `json:"relays,omitempty"`
-	TimelineViews        []model.TimelineView        `json:"timeline_views,omitempty"`
-	Mutes                []model.Mute                `json:"mutes,omitempty"`
-	Blocks               []model.Block               `json:"blocks,omitempty"`
-	Bookmarks            []model.Bookmark            `json:"bookmarks,omitempty"`
-	Conversations        []model.Conversation        `json:"conversations,omitempty"`
-	DirectMessages       []model.DirectMessage       `json:"direct_messages,omitempty"`
-	DMReads              []model.DMReadState         `json:"dm_reads,omitempty"`
-	Drafts               []model.Draft               `json:"drafts,omitempty"`
-	WebSubSubs           []model.WebSubSubscription  `json:"websub_subscriptions,omitempty"`
-	Lists                []model.UserList            `json:"lists,omitempty"`
-	ListMembers          []model.ListMember          `json:"list_members,omitempty"`
-	SavedSearches        []model.SavedSearch         `json:"saved_searches,omitempty"`
-	Feedback             []model.Feedback            `json:"feedback,omitempty"`
-	Announcements        []model.Announcement        `json:"announcements,omitempty"`
-	PendingRegistrations []model.PendingRegistration `json:"pending_registrations,omitempty"`
-	InviteCodes          []model.InviteCode          `json:"invite_codes,omitempty"`
-	ExternalIntegrations []model.ExternalIntegration `json:"external_integrations,omitempty"`
-	ATProtoSessions      []model.ATProtoSession      `json:"atproto_sessions,omitempty"`
-	Passwords            map[string]string           `json:"passwords,omitempty"`
-	Sessions             map[string]model.Session    `json:"sessions,omitempty"`
-	Tokens               map[string]model.APIToken   `json:"tokens,omitempty"`
-	TokenOrder           []string                    `json:"token_order,omitempty"`
-	ActorKeys            map[string]model.ActorKey   `json:"actor_keys,omitempty"`
+	Version              int                            `json:"version"`
+	Accounts             []model.Account                `json:"accounts"`
+	Identities           []model.LinkedIdentity         `json:"identities,omitempty"`
+	Posts                []model.Post                   `json:"posts,omitempty"`
+	PostRevisions        []model.PostRevision           `json:"post_revisions,omitempty"`
+	Reactions            []model.Reaction               `json:"reactions,omitempty"`
+	Follows              []model.Follow                 `json:"follows,omitempty"`
+	Notifications        []model.Notification           `json:"notifications,omitempty"`
+	Deliveries           []model.Delivery               `json:"deliveries,omitempty"`
+	Reports              []model.Report                 `json:"reports,omitempty"`
+	Audit                []model.AuditEntry             `json:"audit,omitempty"`
+	Passkeys             []model.Passkey                `json:"passkeys,omitempty"`
+	Media                []model.Media                  `json:"media,omitempty"`
+	Feeds                []model.Feed                   `json:"feeds,omitempty"`
+	PollBallots          []model.PollBallot             `json:"poll_ballots,omitempty"`
+	RetryJobs            []model.DeliveryRetry          `json:"retry_jobs,omitempty"`
+	FollowChanges        []model.FollowChange           `json:"follow_changes,omitempty"`
+	Relays               []model.Relay                  `json:"relays,omitempty"`
+	TimelineViews        []model.TimelineView           `json:"timeline_views,omitempty"`
+	Mutes                []model.Mute                   `json:"mutes,omitempty"`
+	Blocks               []model.Block                  `json:"blocks,omitempty"`
+	Bookmarks            []model.Bookmark               `json:"bookmarks,omitempty"`
+	Conversations        []model.Conversation           `json:"conversations,omitempty"`
+	DirectMessages       []model.DirectMessage          `json:"direct_messages,omitempty"`
+	DMReads              []model.DMReadState            `json:"dm_reads,omitempty"`
+	Drafts               []model.Draft                  `json:"drafts,omitempty"`
+	WebSubSubs           []model.WebSubSubscription     `json:"websub_subscriptions,omitempty"`
+	Lists                []model.UserList               `json:"lists,omitempty"`
+	ListMembers          []model.ListMember             `json:"list_members,omitempty"`
+	SavedSearches        []model.SavedSearch            `json:"saved_searches,omitempty"`
+	Feedback             []model.Feedback               `json:"feedback,omitempty"`
+	Announcements        []model.Announcement           `json:"announcements,omitempty"`
+	PendingRegistrations []model.PendingRegistration    `json:"pending_registrations,omitempty"`
+	InviteCodes          []model.InviteCode             `json:"invite_codes,omitempty"`
+	ExternalIntegrations []model.ExternalIntegration    `json:"external_integrations,omitempty"`
+	ATProtoSessions      []model.ATProtoSession         `json:"atproto_sessions,omitempty"`
+	AdminUserMeta        []model.AdminUserMeta          `json:"admin_user_meta,omitempty"`
+	PasswordResets       map[string]model.PasswordReset `json:"password_resets,omitempty"`
+	Passwords            map[string]string              `json:"passwords,omitempty"`
+	Sessions             map[string]model.Session       `json:"sessions,omitempty"`
+	Tokens               map[string]model.APIToken      `json:"tokens,omitempty"`
+	TokenOrder           []string                       `json:"token_order,omitempty"`
+	ActorKeys            map[string]model.ActorKey      `json:"actor_keys,omitempty"`
 
 	FederationMode   string   `json:"federation_mode,omitempty"`
 	BlockedInstances []string `json:"blocked_instances,omitempty"`
@@ -248,6 +250,17 @@ func (m *Memory) SaveToFile(path string) error {
 	for _, sess := range m.atprotoSessions {
 		if sess != nil {
 			snap.ATProtoSessions = append(snap.ATProtoSessions, model.CloneATProtoSession(sess))
+		}
+	}
+	for _, meta := range m.adminUserMeta {
+		if meta != nil {
+			snap.AdminUserMeta = append(snap.AdminUserMeta, *meta)
+		}
+	}
+	snap.PasswordResets = make(map[string]model.PasswordReset, len(m.passwordResets))
+	for k, v := range m.passwordResets {
+		if v != nil {
+			snap.PasswordResets[k] = *v
 		}
 	}
 	snap.Passwords = make(map[string]string, len(m.passwords))
@@ -550,6 +563,18 @@ func (m *Memory) LoadFromFile(path string) error {
 		if sess.AccountID != "" {
 			m.atprotoSessions[sess.AccountID] = &sess
 		}
+	}
+	m.adminUserMeta = make(map[string]*model.AdminUserMeta, len(snap.AdminUserMeta))
+	for i := range snap.AdminUserMeta {
+		meta := snap.AdminUserMeta[i]
+		if meta.AccountID != "" {
+			m.adminUserMeta[meta.AccountID] = &meta
+		}
+	}
+	m.passwordResets = make(map[string]*model.PasswordReset, len(snap.PasswordResets))
+	for k, v := range snap.PasswordResets {
+		cp := v
+		m.passwordResets[k] = &cp
 	}
 	m.passwords = make(map[string]string, len(snap.Passwords))
 	for k, v := range snap.Passwords {

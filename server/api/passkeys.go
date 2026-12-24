@@ -276,7 +276,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		s.writeError(w, newAPIError(http.StatusUnauthorized, "invalid_passkey_state", "passkey state is invalid or expired"))
 		return
 	}
-	account, err := s.store.GetAccount(ceremony.accountID)
+	account, err := s.activeAccount(ceremony.accountID)
 	if err != nil || account.Disabled {
 		s.writeError(w, newAPIError(http.StatusUnauthorized, "invalid_credentials", "account is unavailable"))
 		return
@@ -298,6 +298,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		id := base64.RawURLEncoding.EncodeToString(cred.ID)
 		_ = s.store.UpdatePasskeyCredential(account.ID, id, raw, now)
 	}
+	s.store.RecordLogin(account.ID, now)
 	token, _ := s.store.CreateSession(account.ID, now, sessionTTL)
 	s.setSessionCookie(w, r, token)
 	writeJSON(w, http.StatusOK, map[string]any{

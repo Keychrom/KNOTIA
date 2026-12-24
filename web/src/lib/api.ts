@@ -496,6 +496,41 @@ export interface Account {
 	actor_url?: string;
 }
 
+export interface AdminUser extends Account {
+	admin_note?: string;
+	disabled_reason?: string;
+	disabled_until?: string;
+	disabled_at?: string;
+	last_login_at?: string;
+	last_post_at?: string;
+	session_count: number;
+	token_count: number;
+	passkey_count: number;
+	media_count: number;
+	media_bytes: number;
+}
+
+export interface AdminUserSession {
+	id: string;
+	account_id: string;
+	created_at: string;
+	expires_at: string;
+}
+
+export interface AdminUserPasskey {
+	id: string;
+	name?: string;
+	created_at: string;
+	last_used_at?: string;
+}
+
+export interface AdminUserDetail extends AdminUser {
+	sessions: AdminUserSession[];
+	tokens: APITokenInfo[];
+	passkeys: AdminUserPasskey[];
+	recent_audit: AuditEntry[];
+}
+
 export interface FollowInfo {
 	id: string;
 	follower: Author;
@@ -971,6 +1006,11 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ username, password })
 		}),
+	resetPassword: (username: string, code: string, newPassword: string) =>
+		request<{ status: string; message: string }>('/api/v1/auth/password-reset', {
+			method: 'POST',
+			body: JSON.stringify({ username, code, new_password: newPassword })
+		}),
 	logout: () => request<void>('/api/v1/auth/logout', { method: 'POST' }),
 	me: () => request<Account>('/api/v1/auth/me'),
 	listTokens: () => request<{ tokens: APITokenInfo[]; count: number }>('/api/v1/auth/tokens'),
@@ -1126,11 +1166,52 @@ export const api = {
 
 	// ---- Admin ----
 	adminOverview: () => request<AdminOverview>('/api/v1/admin/overview'),
-	adminUsers: () => request<{ users: Account[]; count: number }>('/api/v1/admin/users'),
-	adminUpdateUser: (id: string, body: { role?: string; disabled?: boolean }) =>
-		request<Account>(`/api/v1/admin/users/${encodeURIComponent(id)}`, {
+	adminUsers: () => request<{ users: AdminUser[]; count: number }>('/api/v1/admin/users'),
+	adminUserDetail: (id: string) =>
+		request<AdminUserDetail>(`/api/v1/admin/users/${encodeURIComponent(id)}`),
+	adminUpdateUser: (
+		id: string,
+		body: {
+			role?: string;
+			disabled?: boolean;
+			disabled_reason?: string;
+			disabled_until?: string;
+			admin_note?: string;
+		}
+	) =>
+		request<AdminUser>(`/api/v1/admin/users/${encodeURIComponent(id)}`, {
 			method: 'PATCH',
 			body: JSON.stringify(body)
+		}),
+	adminRevokeUserSessions: (id: string) =>
+		request<{ revoked: number; account_id: string }>(
+			`/api/v1/admin/users/${encodeURIComponent(id)}/revoke-sessions`,
+			{ method: 'POST' }
+		),
+	adminRevokeUserTokens: (id: string) =>
+		request<{ revoked: number; account_id: string }>(
+			`/api/v1/admin/users/${encodeURIComponent(id)}/revoke-tokens`,
+			{ method: 'POST' }
+		),
+	adminRevokeUserToken: (id: string, tokenId: string) =>
+		request<void>(
+			`/api/v1/admin/users/${encodeURIComponent(id)}/tokens/${encodeURIComponent(tokenId)}`,
+			{ method: 'DELETE' }
+		),
+	adminRevokeUserPasskey: (id: string, passkeyId: string) =>
+		request<void>(
+			`/api/v1/admin/users/${encodeURIComponent(id)}/passkeys/${encodeURIComponent(passkeyId)}`,
+			{ method: 'DELETE' }
+		),
+	adminCreatePasswordReset: (id: string) =>
+		request<{ code: string; expires_at: string; username: string; note: string }>(
+			`/api/v1/admin/users/${encodeURIComponent(id)}/password-reset`,
+			{ method: 'POST' }
+		),
+	adminAnonymizeUser: (id: string, confirm: string) =>
+		request<AdminUser>(`/api/v1/admin/users/${encodeURIComponent(id)}/anonymize`, {
+			method: 'POST',
+			body: JSON.stringify({ confirm })
 		}),
 	adminRegistration: () => request<AdminRegistrationResponse>('/api/v1/admin/registration'),
 	adminUpdateRegistration: (policy: string) =>

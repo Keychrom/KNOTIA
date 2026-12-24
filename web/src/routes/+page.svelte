@@ -80,6 +80,8 @@
 		API_BASE,
 		apiBaseLabel,
 		type Account,
+		type AdminUser,
+		type AdminUserDetail,
 		type AdminOverview,
 		type CommunityInfo,
 		type AdminSettingsResponse,
@@ -401,11 +403,12 @@
 	let mobileMenuOpen = $state(false);
 	let installPrompt = $state<BeforeInstallPromptEvent | null>(null);
 
-	let authMode = $state<'login' | 'register'>('login');
+	let authMode = $state<'login' | 'register' | 'reset'>('login');
 	let authUsername = $state('');
 	let authPassword = $state('');
 	let authDisplayName = $state('');
 	let authInviteCode = $state('');
+	let authResetCode = $state('');
 	let authNotice = $state('');
 	let authBusy = $state(false);
 	let registrationInfo = $state<RegistrationPolicyInfo>({
@@ -768,7 +771,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.57');
+	let currentVersion = $state('0.8.58');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -994,7 +997,22 @@
 	let adminTab = $state<AdminTab>('overview');
 	let mobileAdminDetail = $state(false);
 	let adminOverview = $state<AdminOverview | null>(null);
-	let adminUsers = $state<Account[]>([]);
+	let adminUsers = $state<AdminUser[]>([]);
+	let adminUserQuery = $state('');
+	let adminUserRoleFilter = $state<'all' | 'admin' | 'user'>('all');
+	let adminUserStatusFilter = $state<'all' | 'active' | 'disabled'>('all');
+	let adminUserSort = $state<'created_desc' | 'created_asc' | 'name' | 'last_login'>('created_desc');
+	let adminUserDetail = $state<AdminUserDetail | null>(null);
+	let adminUserDetailId = $state<string | null>(null);
+	let adminUserDetailLoading = $state(false);
+	let adminUserActionBusy = $state(false);
+	let adminSuspendFormOpen = $state(false);
+	let adminSuspendReason = $state('');
+	let adminSuspendUntil = $state('');
+	let adminNoteDraft = $state('');
+	let adminResetCode = $state<{ code: string; expires_at: string; username: string } | null>(null);
+	let adminAnonymizeOpen = $state(false);
+	let adminAnonymizeConfirm = $state('');
 	let adminDeliveriesList = $state<Delivery[]>([]);
 	let adminOverviewUpdatedAt = $state<number | null>(null);
 	let adminOverviewRefreshing = $state(false);
@@ -1141,6 +1159,37 @@
 			});
 		}
 		return alerts;
+	});
+	let filteredAdminUsers = $derived.by(() => {
+		const q = adminUserQuery.trim().toLowerCase();
+		const list = adminUsers.filter((u) => {
+			if (adminUserRoleFilter !== 'all' && (u.role === 'admin' ? 'admin' : 'user') !== adminUserRoleFilter) {
+				return false;
+			}
+			if (adminUserStatusFilter === 'active' && u.disabled) return false;
+			if (adminUserStatusFilter === 'disabled' && !u.disabled) return false;
+			if (!q) return true;
+			return (
+				u.display_name.toLowerCase().includes(q) ||
+				u.handle.toLowerCase().includes(q) ||
+				u.username.toLowerCase().includes(q)
+			);
+		});
+		return [...list].sort((a, b) => {
+			switch (adminUserSort) {
+				case 'created_asc':
+					return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+				case 'name':
+					return (a.display_name || a.handle).localeCompare(b.display_name || b.handle, 'ja');
+				case 'last_login': {
+					const at = a.last_login_at ? new Date(a.last_login_at).getTime() : 0;
+					const bt = b.last_login_at ? new Date(b.last_login_at).getTime() : 0;
+					return bt - at;
+				}
+				default:
+					return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+			}
+		});
 	});
 
 	let composerOpen = $state(false);
@@ -3377,7 +3426,7 @@
 		}
 	}
 
-	function setAuthMode(mode: 'login' | 'register') {
+	function setAuthMode(mode: 'login' | 'register' | 'reset') {
 		authMode = mode;
 		error = '';
 		authNotice = '';
@@ -3408,8 +3457,26 @@
 				return;
 			}
 		}
+		if (authMode === 'reset') {
+			if (!authResetCode.trim()) {
+				error = '管理者から受け取った再設定コードを入力してください。';
+				return;
+			}
+			if (authPassword.length < 8) {
+				error = '新しいパスワードは8文字以上にしてください。';
+				return;
+			}
+		}
 		authBusy = true;
 		try {
+			if (authMode === 'reset') {
+				const res = await api.resetPassword(username, authResetCode.trim(), authPassword);
+				authResetCode = '';
+				authPassword = '';
+				authMode = 'login';
+				authNotice = res.message || 'パスワードを再設定しました。新しいパスワードでログインしてください。';
+				return;
+			}
 			if (authMode === 'login') {
 				const res = await api.login(username, authPassword);
 				me = res.account;
@@ -6674,6 +6741,7 @@
 	function closeAdmin() {
 		adminOpen = false;
 		mobileAdminDetail = false;
+		closeAdminUserDetail();
 		stopAdminAutoRefresh();
 	}
 
@@ -7183,15 +7251,72 @@
 		}
 	}
 
-	async function toggleUserRole(user: Account) {
-		if (adminBusy || !me) return;
+	async function loadAdminUsers() {
+		const res = await api.adminUsers();
+		adminUsers = res.users ?? [];
+	}
+
+	function resetAdminUserDetailForms() {
+		adminSuspendFormOpen = false;
+		adminSuspendReason = '';
+		adminSuspendUntil = '';
+		adminNoteDraft = '';
+		adminResetCode = null;
+		adminAnonymizeOpen = false;
+		adminAnonymizeConfirm = '';
+	}
+
+	function closeAdminUserDetail() {
+		adminUserDetailId = null;
+		adminUserDetail = null;
+		resetAdminUserDetailForms();
+	}
+
+	async function openAdminUserDetail(user: AdminUser) {
+		adminUserDetailId = user.id;
+		adminUserDetail = null;
+		adminUserDetailLoading = true;
+		adminSuspendFormOpen = false;
+		adminSuspendReason = '';
+		adminSuspendUntil = '';
+		adminResetCode = null;
+		adminAnonymizeOpen = false;
+		adminAnonymizeConfirm = '';
+		error = '';
+		adminNotice = '';
+		try {
+			const detail = await api.adminUserDetail(user.id);
+			adminUserDetail = detail;
+			adminNoteDraft = detail.admin_note ?? '';
+		} catch (e) {
+			error = describeError(e);
+			adminUserDetailId = null;
+		} finally {
+			adminUserDetailLoading = false;
+		}
+	}
+
+	async function reloadAdminUserDetail() {
+		if (!adminUserDetailId) return;
+		const detail = await api.adminUserDetail(adminUserDetailId);
+		adminUserDetail = detail;
+		adminNoteDraft = detail.admin_note ?? '';
+	}
+
+	async function refreshAdminUserAfterAction(userId: string) {
+		await loadAdminUsers();
+		if (adminUserDetailId === userId) await reloadAdminUserDetail();
+	}
+
+	async function toggleUserRole(user: { id: string; handle: string; role?: string }) {
+		if (adminBusy || adminUserActionBusy || !me) return;
 		adminBusy = true;
 		error = '';
 		adminNotice = '';
 		try {
 			const role = user.role === 'admin' ? 'user' : 'admin';
 			await api.adminUpdateUser(user.id, { role });
-			await loadAdmin();
+			await refreshAdminUserAfterAction(user.id);
 			adminNotice = `${user.handle} のロールを ${role} に変更しました`;
 		} catch (e) {
 			error = describeError(e);
@@ -7200,20 +7325,217 @@
 		}
 	}
 
-	async function toggleUserDisabled(user: Account) {
-		if (adminBusy) return;
+	async function toggleUserDisabled(user: { id: string; handle: string; disabled?: boolean }) {
+		if (adminBusy || adminUserActionBusy) return;
 		adminBusy = true;
 		error = '';
 		adminNotice = '';
 		try {
 			const disabled = !user.disabled;
 			await api.adminUpdateUser(user.id, { disabled });
-			await loadAdmin();
+			await refreshAdminUserAfterAction(user.id);
 			adminNotice = `${user.handle} を${disabled ? '無効化' : '有効化'}しました`;
 		} catch (e) {
 			error = describeError(e);
 		} finally {
 			adminBusy = false;
+		}
+	}
+
+	async function saveAdminUserNote() {
+		if (!adminUserDetail || adminUserActionBusy) return;
+		adminUserActionBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const detail = adminUserDetail;
+			await api.adminUpdateUser(detail.id, { admin_note: adminNoteDraft.trim() });
+			await refreshAdminUserAfterAction(detail.id);
+			adminNotice = '管理者メモを保存しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminUserActionBusy = false;
+		}
+	}
+
+	async function suspendAdminUser() {
+		if (!adminUserDetail || adminUserActionBusy) return;
+		let untilIso = '';
+		if (adminSuspendUntil) {
+			const parsed = new Date(adminSuspendUntil);
+			if (Number.isNaN(parsed.getTime())) {
+				error = '停止期限の日時が不正です。';
+				return;
+			}
+			if (parsed.getTime() <= Date.now()) {
+				error = '停止期限は現在より未来の日時を指定してください。';
+				return;
+			}
+			untilIso = parsed.toISOString();
+		}
+		const detail = adminUserDetail;
+		const reason = adminSuspendReason.trim();
+		const scope = `「${reason || '理由なし'}」${untilIso ? `／期限 ${new Date(untilIso).toLocaleString('ja-JP')}` : '／無期限'}`;
+		if (!window.confirm(`${detail.handle} を停止します（${scope}）。\n全セッションとAPIトークンが失効します。よろしいですか？`)) {
+			return;
+		}
+		adminUserActionBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminUpdateUser(detail.id, {
+				disabled: true,
+				disabled_reason: reason,
+				disabled_until: untilIso
+			});
+			adminSuspendFormOpen = false;
+			adminSuspendReason = '';
+			adminSuspendUntil = '';
+			await refreshAdminUserAfterAction(detail.id);
+			adminNotice = `${detail.handle} を停止し、セッションとAPIトークンを失効させました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminUserActionBusy = false;
+		}
+	}
+
+	async function unsuspendAdminUser() {
+		if (!adminUserDetail || adminUserActionBusy) return;
+		const detail = adminUserDetail;
+		if (!window.confirm(`${detail.handle} の停止を解除して有効化しますか？`)) return;
+		adminUserActionBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminUpdateUser(detail.id, { disabled: false });
+			await refreshAdminUserAfterAction(detail.id);
+			adminNotice = `${detail.handle} の停止を解除しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminUserActionBusy = false;
+		}
+	}
+
+	async function revokeAdminUserSessions() {
+		if (!adminUserDetail || adminUserActionBusy) return;
+		const detail = adminUserDetail;
+		if (!window.confirm(`${detail.handle} の全ログインセッションを失効させますか？`)) return;
+		adminUserActionBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminRevokeUserSessions(detail.id);
+			await refreshAdminUserAfterAction(detail.id);
+			adminNotice = `${res.revoked} 件のセッションを失効させました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminUserActionBusy = false;
+		}
+	}
+
+	async function revokeAdminUserTokens() {
+		if (!adminUserDetail || adminUserActionBusy) return;
+		const detail = adminUserDetail;
+		if (!window.confirm(`${detail.handle} の API トークンをすべて失効させますか？`)) return;
+		adminUserActionBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminRevokeUserTokens(detail.id);
+			await refreshAdminUserAfterAction(detail.id);
+			adminNotice = `${res.revoked} 件の API トークンを失効させました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminUserActionBusy = false;
+		}
+	}
+
+	async function revokeAdminUserToken(token: APITokenInfo) {
+		if (!adminUserDetail || adminUserActionBusy) return;
+		const detail = adminUserDetail;
+		if (!window.confirm(`API トークン「${token.name || token.prefix}」を失効させますか？`)) return;
+		adminUserActionBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminRevokeUserToken(detail.id, token.id);
+			await refreshAdminUserAfterAction(detail.id);
+			adminNotice = `API トークン「${token.name || token.prefix}」を失効させました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminUserActionBusy = false;
+		}
+	}
+
+	async function revokeAdminUserPasskey(passkey: { id: string; name?: string }) {
+		if (!adminUserDetail || adminUserActionBusy) return;
+		const detail = adminUserDetail;
+		if (!window.confirm(`パスキー「${passkey.name || passkey.id}」を削除しますか？`)) return;
+		adminUserActionBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminRevokeUserPasskey(detail.id, passkey.id);
+			await refreshAdminUserAfterAction(detail.id);
+			adminNotice = `パスキー「${passkey.name || passkey.id}」を削除しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminUserActionBusy = false;
+		}
+	}
+
+	async function createAdminPasswordReset() {
+		if (!adminUserDetail || adminUserActionBusy) return;
+		const detail = adminUserDetail;
+		adminUserActionBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminCreatePasswordReset(detail.id);
+			adminResetCode = { code: res.code, expires_at: res.expires_at, username: res.username };
+			await reloadAdminUserDetail();
+			adminNotice = 'パスワード再設定コードを発行しました（一度だけ表示されます）';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminUserActionBusy = false;
+		}
+	}
+
+	async function anonymizeAdminUser() {
+		if (!adminUserDetail || adminUserActionBusy) return;
+		const detail = adminUserDetail;
+		if (adminAnonymizeConfirm.trim().toLowerCase() !== detail.username.toLowerCase()) {
+			error = '確認のためユーザー名を正しく入力してください。';
+			return;
+		}
+		if (
+			!window.confirm(
+				`${detail.handle} を匿名化して無効化します。\nプロフィール情報を消去し、全セッション・APIトークン・パスキーを失効させます。既存の投稿は「削除済みユーザー」名義で残ります。この操作は取り消せません。よろしいですか？`
+			)
+		) {
+			return;
+		}
+		adminUserActionBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminAnonymizeUser(detail.id, adminAnonymizeConfirm.trim());
+			adminAnonymizeOpen = false;
+			adminAnonymizeConfirm = '';
+			await refreshAdminUserAfterAction(detail.id);
+			adminNotice = `${detail.handle} を匿名化して無効化しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminUserActionBusy = false;
 		}
 	}
 
@@ -9731,16 +10053,20 @@
 		</div>
 		<section class="auth-card">
 			<div class="auth-tabs">
-				<button
-					class="tab {authMode === 'login' ? 'active' : ''}"
-					onclick={() => setAuthMode('login')}>
-					ログイン
-				</button>
-				<button
-					class="tab {authMode === 'register' ? 'active' : ''}"
-					onclick={() => setAuthMode('register')}>
-					新規登録
-				</button>
+				{#if authMode === 'reset'}
+					<button class="tab active" onclick={() => setAuthMode('reset')}>パスワード再設定</button>
+				{:else}
+					<button
+						class="tab {authMode === 'login' ? 'active' : ''}"
+						onclick={() => setAuthMode('login')}>
+						ログイン
+					</button>
+					<button
+						class="tab {authMode === 'register' ? 'active' : ''}"
+						onclick={() => setAuthMode('register')}>
+						新規登録
+					</button>
+				{/if}
 			</div>
 			{#if error}<div class="banner error" role="alert">{error}</div>{/if}
 			{#if authNotice}<div class="banner info" role="status">{authNotice}</div>{/if}
@@ -9769,8 +10095,18 @@
 							<input bind:value={authDisplayName} placeholder="Suiren" />
 						</label>
 					{/if}
+					{#if authMode === 'reset'}
+						<label class="field">
+							再設定コード
+							<input
+								bind:value={authResetCode}
+								autocomplete="one-time-code"
+								placeholder="kpr_…"
+								spellcheck="false" />
+						</label>
+					{/if}
 					<label class="field">
-						パスワード
+						{authMode === 'reset' ? '新しいパスワード' : 'パスワード'}
 						<input
 							type="password"
 							bind:value={authPassword}
@@ -9788,12 +10124,28 @@
 						</label>
 					{/if}
 					<button class="primary auth-submit" type="submit" disabled={authBusy}>
-						{authBusy ? '処理中…' : authMode === 'login' ? 'ログイン' : 'アカウント作成'}
+						{authBusy ? '処理中…' : authMode === 'login' ? 'ログイン' : authMode === 'reset' ? 'パスワードを再設定' : 'アカウント作成'}
 					</button>
 				</form>
 				{#if authMode === 'login'}
 					<button class="ghost auth-submit" type="button" onclick={loginWithPasskey} disabled={authBusy}>
 						パスキーでログイン
+					</button>
+					<button
+						class="link-btn auth-reset-link"
+						type="button"
+						onclick={() => setAuthMode('reset')}>
+						パスワードを再設定（管理者発行コード）
+					</button>
+				{:else if authMode === 'reset'}
+					<p class="muted small">
+						管理者から受け取った再設定コードと、新しいパスワードを入力してください。再設定すると既存のセッションとAPIトークンは失効します。
+					</p>
+					<button
+						class="link-btn auth-reset-link"
+						type="button"
+						onclick={() => setAuthMode('login')}>
+						ログインに戻る
 					</button>
 				{/if}
 				{#if authMode === 'register'}
@@ -14761,28 +15113,429 @@
 							<p class="muted small">運用状況を読み込んでいます…</p>
 						{/if}
 					{:else if adminTab === 'users'}
-						<div class="settings-card">
-							<h2>ユーザー（{adminUsers.length}）</h2>
-							{#each adminUsers as u (u.id)}
-								<div class="admin-row">
-									{@render avatar(u, 'sm')}
-									<div class="admin-row-main">
-										<div><strong>{u.display_name}</strong> <span class="muted small">{u.handle}</span></div>
-										<div class="muted small">
-											投稿 {u.stats?.posts ?? 0} · フォロワー {u.stats?.followers ?? 0} · フォロー中 {u.stats?.following ?? 0}
+						{#if adminUserDetailId}
+							<div class="admin-user-detail-head">
+								<button class="ghost sm" onclick={closeAdminUserDetail}>
+									<Icon name="arrowLeft" size={15} /> ユーザー一覧に戻る
+								</button>
+								<button
+									class="ghost sm"
+									onclick={() => void reloadAdminUserDetail()}
+									disabled={adminUserActionBusy || adminUserDetailLoading}>
+									最新情報に更新
+								</button>
+							</div>
+							{#if adminUserDetailLoading && !adminUserDetail}
+								<p class="muted small">ユーザー情報を読み込んでいます…</p>
+							{:else if adminUserDetail}
+								<div class="settings-card admin-user-profile-card">
+									<div class="admin-user-profile-top">
+										{@render avatar(adminUserDetail, 'sm')}
+										<div class="admin-user-profile-main">
+											<div class="admin-user-name-row">
+												<h2>{adminUserDetail.display_name}</h2>
+												<span class="vis-tag">{adminUserDetail.role === 'admin' ? 'admin' : 'user'}</span>
+												{#if adminUserDetail.disabled}
+													<span class="vis-tag admin-tag-danger">
+														{adminUserDetail.disabled_reason === '匿名化（管理者操作）'
+															? '匿名化済み'
+															: adminUserDetail.disabled_until
+																? '停止中（期限付き）'
+																: '停止中'}
+													</span>
+												{/if}
+											</div>
+											<div class="muted small">{adminUserDetail.handle} · @{adminUserDetail.username}</div>
+											<div class="muted small">
+												登録: {new Date(adminUserDetail.created_at).toLocaleString('ja-JP')}
+												{#if adminUserDetail.last_login_at}
+													· 最終ログイン: {new Date(adminUserDetail.last_login_at).toLocaleString('ja-JP')}
+												{/if}
+												{#if adminUserDetail.last_post_at}
+													· 最終投稿: {new Date(adminUserDetail.last_post_at).toLocaleString('ja-JP')}
+												{/if}
+											</div>
 										</div>
 									</div>
-									<span class="vis-tag">{u.role === 'admin' ? 'admin' : 'user'}</span>
-									{#if u.disabled}<span class="vis-tag" style="color: var(--err)">disabled</span>{/if}
-									<button class="ghost sm" onclick={() => toggleUserRole(u)} disabled={adminBusy}>
-										{u.role === 'admin' ? 'user に変更' : 'admin に昇格'}
-									</button>
-									<button class="ghost sm" onclick={() => toggleUserDisabled(u)} disabled={adminBusy}>
-										{u.disabled ? '有効化' : '無効化'}
-									</button>
+									{#if adminUserDetail.bio}
+										<p class="admin-user-bio">{adminUserDetail.bio}</p>
+									{/if}
+									<div class="admin-user-stats">
+										<div><strong>{adminUserDetail.stats?.posts ?? 0}</strong><span>投稿</span></div>
+										<div><strong>{adminUserDetail.stats?.followers ?? 0}</strong><span>フォロワー</span></div>
+										<div><strong>{adminUserDetail.stats?.following ?? 0}</strong><span>フォロー中</span></div>
+										<div><strong>{adminUserDetail.session_count}</strong><span>セッション</span></div>
+										<div><strong>{adminUserDetail.token_count}</strong><span>APIトークン</span></div>
+										<div><strong>{adminUserDetail.passkey_count}</strong><span>パスキー</span></div>
+										<div>
+											<strong>{adminUserDetail.media_count}</strong>
+											<span>メディア（{formatMediaSize(adminUserDetail.media_bytes)}）</span>
+										</div>
+									</div>
+									<div class="composer-row">
+										<button
+											class="ghost sm"
+											onclick={() => void toggleUserRole(adminUserDetail!)}
+											disabled={adminUserActionBusy || adminUserDetail.id === me?.id}>
+											{adminUserDetail.role === 'admin' ? 'user に降格' : 'admin に昇格'}
+										</button>
+										{#if adminUserDetail.disabled}
+											<button
+												class="primary sm"
+												onclick={() => void unsuspendAdminUser()}
+												disabled={adminUserActionBusy}>
+												停止を解除して有効化
+											</button>
+										{:else}
+											<button
+												class="ghost sm danger"
+												onclick={() => (adminSuspendFormOpen = !adminSuspendFormOpen)}
+												disabled={adminUserActionBusy || adminUserDetail.id === me?.id}>
+												{adminSuspendFormOpen ? '停止フォームを閉じる' : 'アカウントを停止…'}
+											</button>
+										{/if}
+									</div>
+									{#if adminSuspendFormOpen && !adminUserDetail.disabled}
+										<div class="admin-danger-box">
+											<strong>アカウント停止</strong>
+											<label class="field">
+												理由（任意）
+												<textarea
+													rows="2"
+													maxlength="500"
+													bind:value={adminSuspendReason}
+													placeholder="例: 規約違反の調査"></textarea>
+											</label>
+											<label class="field">
+												停止期限（任意・空なら無期限）
+												<input type="datetime-local" bind:value={adminSuspendUntil} />
+											</label>
+											<p class="muted small">
+												停止すると全セッションと API トークンが失効します。期限付きの場合は期限経過後に自動で有効化されます。
+											</p>
+											<div class="composer-row">
+												<span class="spacer"></span>
+												<button class="ghost sm" onclick={() => (adminSuspendFormOpen = false)}>キャンセル</button>
+												<button
+													class="primary sm danger"
+													onclick={() => void suspendAdminUser()}
+													disabled={adminUserActionBusy}>
+													停止してセッションを失効
+												</button>
+											</div>
+										</div>
+									{/if}
+									{#if adminUserDetail.disabled}
+										<div class="admin-suspended-info">
+											<strong>停止情報</strong>
+											<dl class="kv">
+												<dt>理由</dt>
+												<dd>{adminUserDetail.disabled_reason || '理由なし'}</dd>
+												{#if adminUserDetail.disabled_at}
+													<dt>停止日時</dt>
+													<dd>{new Date(adminUserDetail.disabled_at).toLocaleString('ja-JP')}</dd>
+												{/if}
+												<dt>期限</dt>
+												<dd>
+													{adminUserDetail.disabled_until
+														? new Date(adminUserDetail.disabled_until).toLocaleString('ja-JP')
+														: '無期限'}
+												</dd>
+											</dl>
+										</div>
+									{/if}
 								</div>
-							{/each}
-						</div>
+
+								<div class="settings-card">
+									<h2>管理者メモ</h2>
+									<label class="field">
+										<textarea
+											rows="3"
+											maxlength="2000"
+											bind:value={adminNoteDraft}
+											placeholder="対応メモ・注意事項（管理者のみ閲覧）"></textarea>
+									</label>
+									<div class="composer-row">
+										<span class="muted small">管理者のみ閲覧できます。公開プロフィールには表示されません。</span>
+										<span class="spacer"></span>
+										<button
+											class="primary sm"
+											onclick={() => void saveAdminUserNote()}
+											disabled={adminUserActionBusy}>
+											メモを保存
+										</button>
+									</div>
+								</div>
+
+								<div class="settings-card">
+									<h2>パスワード再設定</h2>
+									<p class="muted small">
+										ワンタイムの再設定コードを発行します（有効期限30分）。ユーザーはログイン画面の「パスワードを再設定」からユーザー名・コード・新しいパスワードを入力します。再設定すると既存のセッションと API トークンは失効します。
+									</p>
+									<button
+										class="ghost sm"
+										onclick={() => void createAdminPasswordReset()}
+										disabled={adminUserActionBusy}>
+										再設定コードを発行
+									</button>
+									{#if adminResetCode}
+										<div class="admin-reset-code">
+											<div><strong>ユーザー名</strong> <code>{adminResetCode.username}</code></div>
+											<div class="admin-reset-code-row">
+												<strong>再設定コード</strong>
+												<code class="admin-code-value">{adminResetCode.code}</code>
+												<button
+													class="ghost sm"
+													onclick={() => copyToClipboard(adminResetCode!.code, '再設定コードをコピーしました')}>
+													コピー
+												</button>
+											</div>
+											<div class="muted small">
+												有効期限: {new Date(adminResetCode.expires_at).toLocaleString('ja-JP')} ・ このコードは一度だけ表示されます
+											</div>
+										</div>
+									{/if}
+								</div>
+
+								<div class="settings-card">
+									<h2>ログインセッション（{adminUserDetail.sessions.length}）</h2>
+									<div class="composer-row">
+										<span class="muted small">全デバイスからログアウトさせます。</span>
+										<span class="spacer"></span>
+										<button
+											class="ghost sm danger"
+											onclick={() => void revokeAdminUserSessions()}
+											disabled={adminUserActionBusy || adminUserDetail.sessions.length === 0}>
+											全セッションを失効
+										</button>
+									</div>
+									{#each adminUserDetail.sessions as sess (sess.id)}
+										<div class="log-item">
+											<div><strong>{sess.id}</strong></div>
+											<div class="muted small">
+												開始: {new Date(sess.created_at).toLocaleString('ja-JP')} ・ 期限: {new Date(sess.expires_at).toLocaleString('ja-JP')}
+											</div>
+										</div>
+									{:else}
+										<p class="muted small">アクティブなセッションはありません。</p>
+									{/each}
+								</div>
+
+								<div class="settings-card">
+									<h2>API トークン（{adminUserDetail.tokens.length}）</h2>
+									<div class="composer-row">
+										<span class="muted small">長期間有効なトークンを失効させます。</span>
+										<span class="spacer"></span>
+										<button
+											class="ghost sm danger"
+											onclick={() => void revokeAdminUserTokens()}
+											disabled={adminUserActionBusy || adminUserDetail.tokens.length === 0}>
+											全トークンを失効
+										</button>
+									</div>
+									{#each adminUserDetail.tokens as token (token.id)}
+										<div class="admin-row">
+											<div class="admin-row-main">
+												<div><strong>{token.name || 'API token'}</strong> <code>{token.prefix}…</code></div>
+												<div class="muted small">
+													作成: {new Date(token.created_at).toLocaleString('ja-JP')}
+													{token.last_used_at ? ` ・ 最終使用: ${new Date(token.last_used_at).toLocaleString('ja-JP')}` : ' ・ 未使用'}
+												</div>
+											</div>
+											<button
+												class="ghost sm danger"
+												onclick={() => void revokeAdminUserToken(token)}
+												disabled={adminUserActionBusy}>
+												失効
+											</button>
+										</div>
+									{:else}
+										<p class="muted small">API トークンはありません。</p>
+									{/each}
+								</div>
+
+								<div class="settings-card">
+									<h2>パスキー（{adminUserDetail.passkeys.length}）</h2>
+									{#each adminUserDetail.passkeys as passkey (passkey.id)}
+										<div class="admin-row">
+											<div class="admin-row-main">
+												<div><strong>{passkey.name || 'パスキー'}</strong> <span class="muted small">{passkey.id}</span></div>
+												<div class="muted small">
+													登録: {new Date(passkey.created_at).toLocaleString('ja-JP')}
+													{passkey.last_used_at ? ` ・ 最終使用: ${new Date(passkey.last_used_at).toLocaleString('ja-JP')}` : ' ・ 未使用'}
+												</div>
+											</div>
+											<button
+												class="ghost sm danger"
+												onclick={() => void revokeAdminUserPasskey(passkey)}
+												disabled={adminUserActionBusy}>
+												削除
+											</button>
+										</div>
+									{:else}
+										<p class="muted small">パスキーは登録されていません。</p>
+									{/each}
+								</div>
+
+								<div class="settings-card">
+									<h2>連携 Identity（{adminUserDetail.linked_identities.length}）</h2>
+									{#each adminUserDetail.linked_identities as li (li.id)}
+										<div class="admin-row">
+											<div class="admin-row-main">
+												<div>
+													<strong>{protocolLabel(li.protocol)}</strong>
+													<span class="muted small">{li.display_handle || li.identifier}</span>
+													{#if li.verified}<span class="vis-tag">検証済み</span>{/if}
+												</div>
+												{#if li.instance}<div class="muted small">{li.instance}</div>{/if}
+											</div>
+										</div>
+									{:else}
+										<p class="muted small">連携済み Identity はありません。</p>
+									{/each}
+								</div>
+
+								<div class="settings-card">
+									<h2>最近の管理履歴</h2>
+									{#each adminUserDetail.recent_audit as entry (entry.id)}
+										<div class="log-item">
+											<div><strong>{entry.action}</strong> <span class="muted small"> · {entry.actor_handle || entry.actor_id}</span></div>
+											{#if entry.detail}<div class="muted small">{entry.detail}</div>{/if}
+											<div class="muted small">{new Date(entry.created_at).toLocaleString('ja-JP')}</div>
+										</div>
+									{:else}
+										<p class="muted small">このアカウントに対する管理履歴はまだありません。</p>
+									{/each}
+								</div>
+
+								<div class="settings-card admin-danger-zone">
+									<h2>危険な操作</h2>
+									<p class="muted small">
+										アカウントを匿名化して無効化します。プロフィール情報を消去し、全セッション・API トークン・パスキーを失効させます。既存の投稿は「削除済みユーザー」名義で残ります。この操作は取り消せません。
+									</p>
+									{#if adminUserDetail.id === me?.id}
+										<p class="muted small">自分自身のアカウントは匿名化できません。</p>
+									{:else if !adminAnonymizeOpen}
+										<button
+											class="ghost sm danger"
+											onclick={() => (adminAnonymizeOpen = true)}
+											disabled={adminUserActionBusy}>
+											このアカウントを匿名化…
+										</button>
+									{:else}
+										<div class="admin-danger-box">
+											<label class="field">
+												確認のためユーザー名 <code>{adminUserDetail.username}</code> を入力してください
+												<input
+													bind:value={adminAnonymizeConfirm}
+													placeholder={adminUserDetail.username}
+													autocomplete="off"
+													spellcheck="false" />
+											</label>
+											<div class="composer-row">
+												<span class="spacer"></span>
+												<button
+													class="ghost sm"
+													onclick={() => {
+														adminAnonymizeOpen = false;
+														adminAnonymizeConfirm = '';
+													}}>
+													キャンセル
+												</button>
+												<button
+													class="primary sm danger"
+													onclick={() => void anonymizeAdminUser()}
+													disabled={adminUserActionBusy || adminAnonymizeConfirm.trim().toLowerCase() !== adminUserDetail.username.toLowerCase()}>
+													匿名化して無効化
+												</button>
+											</div>
+										</div>
+									{/if}
+								</div>
+							{/if}
+						{:else}
+							<div class="settings-card">
+								<div class="admin-user-toolbar">
+									<div>
+										<h2>ユーザー（{filteredAdminUsers.length} / {adminUsers.length}）</h2>
+										<p class="muted small">行を選択すると詳細・停止・セッション失効などを管理できます。</p>
+									</div>
+									<button class="ghost sm" onclick={() => void loadAdminUsers()} disabled={adminBusy}>再読み込み</button>
+								</div>
+								<div class="admin-user-filters">
+									<label class="field admin-user-search">
+										<span class="sr-only">ユーザーを検索</span>
+										<input
+											type="search"
+											bind:value={adminUserQuery}
+											placeholder="表示名・ハンドル・ユーザー名で検索"
+											aria-label="ユーザーを検索" />
+									</label>
+									<label class="vis">
+										ロール
+										<select bind:value={adminUserRoleFilter}>
+											<option value="all">すべて</option>
+											<option value="admin">admin</option>
+											<option value="user">user</option>
+										</select>
+									</label>
+									<label class="vis">
+										状態
+										<select bind:value={adminUserStatusFilter}>
+											<option value="all">すべて</option>
+											<option value="active">有効</option>
+											<option value="disabled">停止中</option>
+										</select>
+									</label>
+									<label class="vis">
+										並び順
+										<select bind:value={adminUserSort}>
+											<option value="created_desc">登録が新しい順</option>
+											<option value="created_asc">登録が古い順</option>
+											<option value="name">名前順</option>
+											<option value="last_login">最終ログインが新しい順</option>
+										</select>
+									</label>
+								</div>
+								{#each filteredAdminUsers as u (u.id)}
+									<div class="admin-row admin-user-row">
+										{@render avatar(u, 'sm')}
+										<button
+											type="button"
+											class="admin-row-main admin-user-open"
+											onclick={() => void openAdminUserDetail(u)}>
+											<div class="admin-user-row-name">
+												<strong>{u.display_name}</strong>
+												<span class="muted small">{u.handle}</span>
+											</div>
+											<div class="muted small">
+												投稿 {u.stats?.posts ?? 0} · フォロワー {u.stats?.followers ?? 0} · セッション {u.session_count} · メディア {u.media_count}
+											</div>
+											<div class="muted small">
+												{u.username} · 登録 {new Date(u.created_at).toLocaleDateString('ja-JP')}
+												{#if u.last_login_at} · 最終ログイン {timeAgo(u.last_login_at)}{/if}
+											</div>
+										</button>
+										<div class="admin-user-row-tags">
+											<span class="vis-tag">{u.role === 'admin' ? 'admin' : 'user'}</span>
+											{#if u.disabled}
+												<span class="vis-tag admin-tag-danger">
+													{u.disabled_reason === '匿名化（管理者操作）'
+														? '匿名化'
+														: u.disabled_until
+															? '停止中（期限付き）'
+															: '停止中'}
+												</span>
+											{/if}
+											{#if u.admin_note}<span class="vis-tag">メモ</span>{/if}
+										</div>
+										<Icon name="chevronRight" size={16} />
+									</div>
+								{:else}
+									<p class="muted small">条件に一致するユーザーはいません。</p>
+								{/each}
+							</div>
+						{/if}
 					{:else if adminTab === 'registration'}
 						{#if adminRegistration}
 							<div class="settings-card">

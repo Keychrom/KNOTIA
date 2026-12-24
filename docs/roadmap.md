@@ -467,7 +467,17 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.57 — Admin dashboard alerts, quick actions & auto-refresh (current)
+## v0.8.58 — Admin user management upgrade (current)
+
+- [x] Admin Users search (display name / handle / username), role and status filters, sort (created asc/desc, name, last login), summary counters and clickable rows
+- [x] User detail panel: profile + stats + last login/post + media usage + linked identities + active sessions + API tokens + passkeys + recent audit + admin note (max 2000 chars)
+- [x] Suspend with reason and optional expiry (auto-lifted when expired); revokes sessions/API tokens; impossible to suspend self or last enabled admin; unsuspend action
+- [x] Revoke all sessions, revoke all or individual API tokens, delete passkeys, change role from detail
+- [x] Admin-issued 30-minute one-time password reset code (`kpr_…`), login-screen reset flow (`POST /api/v1/auth/password-reset`) revoking sessions/tokens; persisted as `admin_user_meta` / `password_resets`
+- [x] Anonymize account with typed-username confirmation (clears profile, disables, revokes credentials, keeps posts as 削除済みユーザー)
+- [x] New admin endpoints (`GET /admin/users/{id}`, revoke-sessions/tokens, delete token/passkey, password-reset, anonymize) + last-login recording + tests; specs `core/web-pwa.md` §17, `core/accounts.md`, READMEs, roadmap, release `0.8.58.json`
+
+## v0.8.57 — Admin dashboard alerts, quick actions & auto-refresh
 
 - [x] Overview dashboard header with last-updated time, 「30秒ごとに自動更新」 and 「最新情報に更新」; 30s overview-only refresh paused while page hidden, stopped on close/destroy
 - [x] 「対応が必要な項目」 alert list for dead letters, failed deliveries, pending retries, pending registrations, open reports and open feedback with severity styling, counts, descriptions and one-tap filtered navigation

@@ -75,6 +75,21 @@ func sessionTokenFromRequest(r *http.Request) string {
 	return ""
 }
 
+// activeAccount loads an account and lifts a timed suspension whose expiry has
+// passed. Permanent suspensions remain disabled.
+func (s *Server) activeAccount(accountID string) (*model.Account, error) {
+	acct, err := s.store.GetAccount(accountID)
+	if err != nil {
+		return nil, err
+	}
+	if acct.Disabled {
+		if lifted, changed := s.store.LiftExpiredSuspension(accountID, s.clock().UTC()); changed && lifted != nil {
+			acct = lifted
+		}
+	}
+	return acct, nil
+}
+
 // authenticate resolves the current account from the session cookie, a bearer
 // session token, or a bearer API token.
 func (s *Server) authenticate(r *http.Request) (*model.Account, error) {
@@ -83,13 +98,13 @@ func (s *Server) authenticate(r *http.Request) (*model.Account, error) {
 		return nil, errUnauthenticated
 	}
 	if sess, err := s.store.GetSession(token); err == nil {
-		if acct, err := s.store.GetAccount(sess.AccountID); err == nil && !acct.Disabled {
+		if acct, err := s.activeAccount(sess.AccountID); err == nil && !acct.Disabled {
 			return acct, nil
 		}
 		return nil, errUnauthenticated
 	}
 	if meta, ok := s.store.FindAPIToken(token); ok {
-		if acct, err := s.store.GetAccount(meta.AccountID); err == nil && !acct.Disabled {
+		if acct, err := s.activeAccount(meta.AccountID); err == nil && !acct.Disabled {
 			return acct, nil
 		}
 	}
@@ -271,10 +286,16 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if account.Disabled {
+		if lifted, changed := s.store.LiftExpiredSuspension(account.ID, s.clock().UTC()); changed && lifted != nil {
+			account = lifted
+		}
+	}
+	if account.Disabled {
 		s.writeError(w, newAPIError(http.StatusForbidden, "account_disabled", "this account has been disabled"))
 		return
 	}
 	now := s.clock().UTC()
+	s.store.RecordLogin(account.ID, now)
 	token, _ := s.store.CreateSession(account.ID, now, sessionTTL)
 	s.setSessionCookie(w, r, token)
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -291,6 +312,54 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	s.clearSessionCookie(w, r)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handlePasswordReset consumes an administrator-issued one-time reset code,
+// sets a new password and revokes existing sessions and API tokens.
+func (s *Server) handlePasswordReset(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username    string `json:"username"`
+		Code        string `json:"code"`
+		NewPassword string `json:"new_password"`
+	}
+	if err := s.decodeJSON(r, &req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	username := strings.TrimSpace(req.Username)
+	code := strings.TrimSpace(req.Code)
+	if !s.loginLimiter.allow("reset|"+clientIP(r)+"|"+strings.ToLower(username), s.clock()) {
+		w.Header().Set("Retry-After", "300")
+		s.writeError(w, newAPIError(http.StatusTooManyRequests, "rate_limited", "too many password reset attempts; try again later"))
+		return
+	}
+	if username == "" || code == "" {
+		s.writeError(w, newInvalidInput("username and code are required"))
+		return
+	}
+	if err := auth.ValidatePassword(req.NewPassword); err != nil {
+		s.writeError(w, fmt.Errorf("%w: %v", interop.ErrInvalidInput, err))
+		return
+	}
+	invalid := newAPIError(http.StatusBadRequest, "invalid_reset_code", "password reset code is invalid or expired")
+	account, err := s.store.GetAccountByUsername(username)
+	if err != nil {
+		s.writeError(w, invalid)
+		return
+	}
+	hash, err := auth.HashPassword(req.NewPassword)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if err := s.store.ResetPasswordWithToken(account.ID, code, hash, s.clock().UTC()); err != nil {
+		s.writeError(w, invalid)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"message": "パスワードを再設定しました。新しいパスワードでログインしてください。",
+	})
 }
 
 // handleMe returns the authenticated account.

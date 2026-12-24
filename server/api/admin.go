@@ -192,13 +192,16 @@ func (s *Server) handleAdminFederation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminFederationUpdate(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	current, ok := s.requireAdmin(w, r)
+	if !ok {
 		return
 	}
 	var req struct {
-		Mode    string   `json:"mode"`
-		Blocked []string `json:"blocked"`
-		Allowed []string `json:"allowed"`
+		Mode           string                  `json:"mode"`
+		Blocked        []string                `json:"blocked"`
+		Allowed        []string                `json:"allowed"`
+		BlockedEntries []model.FederationEntry `json:"blocked_entries"`
+		AllowedEntries []model.FederationEntry `json:"allowed_entries"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
@@ -210,12 +213,75 @@ func (s *Server) handleAdminFederationUpdate(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
-	if err := s.store.SetFederationPolicy(store.FederationPolicy{
+	for _, entry := range append(append([]model.FederationEntry{}, req.BlockedEntries...), req.AllowedEntries...) {
+		if !validFederationDomain(entry.Domain) {
+			s.writeError(w, fmt.Errorf("%w: invalid instance domain %q", interop.ErrInvalidInput, entry.Domain))
+			return
+		}
+	}
+	if err := s.store.SetFederationPolicyDetailed(store.FederationPolicy{
 		Mode: req.Mode, Blocked: req.Blocked, Allowed: req.Allowed,
-	}); err != nil {
+		BlockedEntries: req.BlockedEntries, AllowedEntries: req.AllowedEntries,
+	}, current.ID, s.clock().UTC()); err != nil {
 		s.writeError(w, fmt.Errorf("%w: %v", interop.ErrInvalidInput, err))
 		return
 	}
+	s.audit(current, "federation.update", "federation", "policy",
+		fmt.Sprintf("mode=%s blocked=%d allowed=%d", req.Mode, len(req.Blocked), len(req.Allowed)))
+	s.hub.publish("refresh", map[string]any{"topic": "admin"})
+	writeJSON(w, http.StatusOK, s.store.GetFederationPolicy())
+}
+
+// handleAdminFederationBlock adds a domain to the block list atomically (used
+// by the delivery/report quick actions).
+func (s *Server) handleAdminFederationBlock(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Domain string `json:"domain"`
+		Reason string `json:"reason"`
+	}
+	if err := s.decodeJSON(r, &req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if !validFederationDomain(req.Domain) {
+		s.writeError(w, fmt.Errorf("%w: invalid instance domain %q", interop.ErrInvalidInput, req.Domain))
+		return
+	}
+	policy := s.store.GetFederationPolicy()
+	domain := strings.ToLower(strings.TrimSpace(req.Domain))
+	exists := false
+	for _, d := range policy.Blocked {
+		if strings.EqualFold(d, domain) {
+			exists = true
+			break
+		}
+	}
+	if !exists {
+		policy.Blocked = append(policy.Blocked, domain)
+	}
+	reason := strings.TrimSpace(req.Reason)
+	updatedEntry := false
+	for i := range policy.BlockedEntries {
+		if strings.EqualFold(policy.BlockedEntries[i].Domain, domain) {
+			if reason != "" {
+				policy.BlockedEntries[i].Reason = reason
+			}
+			updatedEntry = true
+			break
+		}
+	}
+	if !updatedEntry {
+		policy.BlockedEntries = append(policy.BlockedEntries, model.FederationEntry{Domain: domain, Reason: reason})
+	}
+	if err := s.store.SetFederationPolicyDetailed(policy, current.ID, s.clock().UTC()); err != nil {
+		s.writeError(w, fmt.Errorf("%w: %v", interop.ErrInvalidInput, err))
+		return
+	}
+	s.audit(current, "federation.block", "federation", domain, reason)
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
 	writeJSON(w, http.StatusOK, s.store.GetFederationPolicy())
 }
@@ -239,6 +305,7 @@ func (s *Server) handleAdminDeliveries(w http.ResponseWriter, r *http.Request) {
 	status := strings.TrimSpace(q.Get("status"))
 	protocol := strings.TrimSpace(q.Get("protocol"))
 	accountID := strings.TrimSpace(q.Get("account_id"))
+	domain := strings.ToLower(strings.TrimSpace(q.Get("domain")))
 	deadOnly := q.Get("dead_letter") == "1" || q.Get("dead_letter") == "true"
 	limit := queryInt(r, "limit", 200, 1, 500)
 	filtered := make([]model.Delivery, 0, len(all))
@@ -252,6 +319,9 @@ func (s *Server) handleAdminDeliveries(w http.ResponseWriter, r *http.Request) {
 		if accountID != "" && d.AccountID != accountID {
 			continue
 		}
+		if domain != "" && deliveryDomain(d) != domain {
+			continue
+		}
 		if deadOnly && !d.DeadLetter {
 			continue
 		}
@@ -260,10 +330,13 @@ func (s *Server) handleAdminDeliveries(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	summary, domains := summarizeDeliveries(all)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"deliveries": filtered,
 		"count":      len(filtered),
 		"total":      len(all),
+		"summary":    summary,
+		"domains":    domains,
 	})
 }
 

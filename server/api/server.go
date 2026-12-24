@@ -73,6 +73,13 @@ type KNPObjectFetcher interface {
 	FetchRemoteObject(ctx context.Context, domain, id string) (*model.Post, error)
 }
 
+// DeliveryRetrier retries failed or dead-lettered deliveries immediately
+// (implemented by server/knp).
+type DeliveryRetrier interface {
+	RetryDelivery(ctx context.Context, deliveryID string) (*model.Delivery, error)
+	DeliveryRetryable(deliveryID string) bool
+}
+
 // RelayHooks pushes updated relay configurations to protocol adapters/services
 // when an admin adds, toggles or removes a relay. Each hook receives the full
 // list of stored relays for its protocol (including disabled entries).
@@ -110,6 +117,7 @@ type Server struct {
 	instanceURL      string
 	knpKeys          KNPKeyRotator
 	knpFetcher       KNPObjectFetcher
+	deliveryRetrier  DeliveryRetrier
 	relayHooks       RelayHooks
 	editWindow       time.Duration
 	settingsStore    *settingspkg.Store
@@ -175,6 +183,11 @@ func (s *Server) SetKNPKeyRotator(r KNPKeyRotator) {
 // SetKNPObjectFetcher enables on-demand fetching of remote KNP objects.
 func (s *Server) SetKNPObjectFetcher(f KNPObjectFetcher) {
 	s.knpFetcher = f
+}
+
+// SetDeliveryRetrier enables manual retry of failed/dead-lettered deliveries.
+func (s *Server) SetDeliveryRetrier(r DeliveryRetrier) {
+	s.deliveryRetrier = r
 }
 
 // SetMediaDir enables media storage on the local filesystem under dir.
@@ -417,7 +430,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/admin/invites/{id}", s.handleAdminRevokeInvite)
 	mux.HandleFunc("GET /api/v1/admin/federation", s.handleAdminFederation)
 	mux.HandleFunc("PUT /api/v1/admin/federation", s.handleAdminFederationUpdate)
+	mux.HandleFunc("POST /api/v1/admin/federation/block", s.handleAdminFederationBlock)
 	mux.HandleFunc("GET /api/v1/admin/deliveries", s.handleAdminDeliveries)
+	mux.HandleFunc("GET /api/v1/admin/deliveries/{id}", s.handleAdminDeliveryDetail)
+	mux.HandleFunc("POST /api/v1/admin/deliveries/retry", s.handleAdminDeliveriesRetry)
+	mux.HandleFunc("POST /api/v1/admin/deliveries/{id}/retry", s.handleAdminDeliveryRetry)
 	mux.HandleFunc("GET /api/v1/admin/reports", s.handleAdminReports)
 	mux.HandleFunc("POST /api/v1/admin/reports/{id}/resolve", s.handleAdminResolveReport)
 	mux.HandleFunc("DELETE /api/v1/admin/posts/{id}", s.handleAdminDeletePost)

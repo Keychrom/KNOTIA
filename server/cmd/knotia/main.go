@@ -334,6 +334,7 @@ func main() {
 	apiServer.SetKNP(knpService)
 	apiServer.SetKNPKeyRotator(knpService)
 	apiServer.SetKNPObjectFetcher(knpService)
+	apiServer.SetDeliveryRetrier(knpService)
 	apiServer.AddRoutes(apubService)
 	apiServer.SetPluginManager(pluginManager)
 	apiServer.SetNostrPublisher(nostrAdapter)

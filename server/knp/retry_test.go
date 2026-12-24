@@ -19,12 +19,13 @@ type flakyKNP struct {
 	server    *httptest.Server
 	host      string
 	hits      atomic.Int32
-	failFirst int
+	failFirst atomic.Int32
 }
 
 func newFlakyKNP(t *testing.T, failFirst int) *flakyKNP {
 	t.Helper()
-	f := &flakyKNP{failFirst: failFirst}
+	f := &flakyKNP{}
+	f.failFirst.Store(int32(failFirst))
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -38,7 +39,7 @@ func newFlakyKNP(t *testing.T, failFirst int) *flakyKNP {
 			})
 		case "/knp/v1/inbox":
 			n := int(f.hits.Add(1))
-			if n <= f.failFirst {
+			if int32(n) <= f.failFirst.Load() {
 				w.WriteHeader(http.StatusInternalServerError)
 				return
 			}
@@ -138,5 +139,24 @@ func TestDeliveryRetrySuccessAndDeadLetter(t *testing.T) {
 	got2 := st.ListDeliveries(carol.ID)[0]
 	if !got2.DeadLetter || got2.Status != model.DeliveryFailed || got2.NextAttemptAt != nil || got2.Attempts != 2 {
 		t.Fatalf("dead-letter delivery = %+v", got2)
+	}
+	// The dead-lettered job keeps its payload for a later manual retry.
+	if !svc2.DeliveryRetryable(got2.ID) {
+		t.Fatalf("dead-letter delivery has no retry payload")
+	}
+	// Allow the remote to recover, then manually retry.
+	alwaysFail.failFirst.Store(0)
+	retried, err := svc2.RetryDelivery(ctx, got2.ID)
+	if err != nil {
+		t.Fatalf("manual retry: %v", err)
+	}
+	if retried.Status != model.DeliveryDelivered || retried.DeadLetter || retried.NextAttemptAt != nil {
+		t.Fatalf("manual retry delivery = %+v", retried)
+	}
+	if svc2.DeliveryRetryable(got2.ID) {
+		t.Errorf("delivered retry should remove its payload")
+	}
+	if storeJob, ok := st.GetDeliveryRetry(got2.ID); ok {
+		t.Errorf("persisted retry job remains after delivery: %+v", storeJob)
 	}
 }

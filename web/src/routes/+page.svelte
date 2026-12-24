@@ -97,6 +97,10 @@
 		type CapabilitySet,
 		type CrosspostInfo,
 		type Delivery,
+		type DeliverySummary,
+		type DomainDeliveryStats,
+		type FederationEntry,
+		type FederationPolicy,
 		type DirectMessage,
 		type DMConversation,
 		type DraftInfo,
@@ -771,7 +775,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.58');
+	let currentVersion = $state('0.8.59');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1018,10 +1022,28 @@
 	let adminOverviewRefreshing = $state(false);
 	let adminAutoRefreshTimer: ReturnType<typeof setInterval> | undefined;
 	let adminMode = $state('open');
-	let adminBlockedText = $state('');
-	let adminAllowedText = $state('');
+	let adminFederation = $state<FederationPolicy | null>(null);
+	let adminFederationBlockedQuery = $state('');
+	let adminFederationAllowedQuery = $state('');
+	let adminNewBlockedDomain = $state('');
+	let adminNewBlockedReason = $state('');
+	let adminNewAllowedDomain = $state('');
+	let adminNewAllowedReason = $state('');
+	let adminFederationBulkMode = $state<'blocked' | 'allowed' | null>(null);
+	let adminFederationBulkText = $state('');
+	let adminFederationBulkReason = $state('');
 	let adminFilterStatus = $state('');
 	let adminFilterDead = $state(false);
+	let adminDeliveryDomainFilter = $state('');
+	let adminDomainQuery = $state('');
+	let adminDeliverySummary = $state<DeliverySummary | null>(null);
+	let adminDeliveryDomains = $state<DomainDeliveryStats[]>([]);
+	let adminDeliveryDetail = $state<Delivery | null>(null);
+	let adminDeliveryDetailId = $state<string | null>(null);
+	let adminDeliveryDetailDomain = $state('');
+	let adminDeliveryDetailRetryable = $state(false);
+	let adminDeliveryDetailLoading = $state(false);
+	let adminDeliveryRetryBusy = $state(false);
 	let adminBusy = $state(false);
 	let adminNotice = $state('');
 	let adminReports = $state<ReportItem[]>([]);
@@ -6698,6 +6720,8 @@
 	function openAdminDeliveriesView(status: string, deadOnly: boolean) {
 		adminFilterStatus = status;
 		adminFilterDead = deadOnly;
+		adminDeliveryDomainFilter = '';
+		closeAdminDeliveryDetail();
 		selectAdminTab('deliveries');
 		void loadAdminDeliveries();
 	}
@@ -6742,6 +6766,7 @@
 		adminOpen = false;
 		mobileAdminDetail = false;
 		closeAdminUserDetail();
+		closeAdminDeliveryDetail();
 		stopAdminAutoRefresh();
 	}
 
@@ -6927,9 +6952,7 @@
 		adminRegistration = registrationRes;
 		adminRegistrationPolicy = registrationRes.policy;
 		adminUsers = users.users ?? [];
-		adminMode = fed.mode === 'allowlist' ? 'allowlist' : 'open';
-		adminBlockedText = (fed.blocked ?? []).join('\n');
-		adminAllowedText = (fed.allowed ?? []).join('\n');
+		applyFederationPolicy(fed);
 		adminReports = reports.reports ?? [];
 		adminAudit = audit.entries ?? [];
 		adminRelays = relaysRes.relays ?? [];
@@ -7197,38 +7220,344 @@
 	async function loadAdminDeliveries() {
 		const res = await api.adminDeliveries({
 			status: adminFilterStatus || undefined,
-			dead_letter: adminFilterDead
+			dead_letter: adminFilterDead,
+			domain: adminDeliveryDomainFilter || undefined
 		});
 		adminDeliveriesList = res.deliveries ?? [];
+		adminDeliverySummary = res.summary ?? null;
+		adminDeliveryDomains = res.domains ?? [];
+		if (adminDeliveryDetailId) {
+			try {
+				const detail = await api.adminDeliveryDetail(adminDeliveryDetailId);
+				adminDeliveryDetail = detail.delivery;
+				adminDeliveryDetailDomain = detail.domain;
+				adminDeliveryDetailRetryable = detail.retryable;
+			} catch {
+				closeAdminDeliveryDetail();
+			}
+		}
 	}
 
-	function parseDomainList(text: string): string[] {
+	function closeAdminDeliveryDetail() {
+		adminDeliveryDetailId = null;
+		adminDeliveryDetail = null;
+		adminDeliveryDetailDomain = '';
+		adminDeliveryDetailRetryable = false;
+		adminDeliveryDetailLoading = false;
+	}
+
+	async function openAdminDeliveryDetail(id: string) {
+		adminDeliveryDetailId = id;
+		adminDeliveryDetailLoading = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const detail = await api.adminDeliveryDetail(id);
+			adminDeliveryDetail = detail.delivery;
+			adminDeliveryDetailDomain = detail.domain;
+			adminDeliveryDetailRetryable = detail.retryable;
+		} catch (e) {
+			error = describeError(e);
+			closeAdminDeliveryDetail();
+		} finally {
+			adminDeliveryDetailLoading = false;
+		}
+	}
+
+	function selectAdminDeliveryDomain(domain: string) {
+		adminDeliveryDomainFilter = adminDeliveryDomainFilter === domain ? '' : domain;
+		closeAdminDeliveryDetail();
+		void loadAdminDeliveries();
+	}
+
+	async function retryAdminDelivery() {
+		if (!adminDeliveryDetailId || adminDeliveryRetryBusy) return;
+		const id = adminDeliveryDetailId;
+		adminDeliveryRetryBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminRetryDelivery(id);
+			const r = res.result;
+			adminDeliveryDetail = res.delivery;
+			adminDeliveryDetailRetryable = res.retryable;
+			if (r.delivered) {
+				adminNotice = '再送に成功しました';
+			} else {
+				adminNotice = `再送を試行しましたが配信に失敗しました: ${r.reason || res.delivery.reason || '不明なエラー'}`;
+			}
+			await loadAdminDeliveries();
+			void refreshAdminOverview();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminDeliveryRetryBusy = false;
+		}
+	}
+
+	async function retryAdminDeadLetters() {
+		if (adminDeliveryRetryBusy) return;
+		const count = adminDeliverySummary?.dead_letters ?? 0;
+		if (count === 0) return;
+		if (
+			!window.confirm(
+				`デッドレター ${count} 件を一括再送しますか？\n再送用データが保存された KNP 配信のみ再送され、それ以外はスキップされます。`
+			)
+		) {
+			return;
+		}
+		adminDeliveryRetryBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminRetryDeliveries({ dead_letter: true });
+			const parts = [`成功 ${res.delivered} 件`];
+			if (res.failed > 0) parts.push(`失敗 ${res.failed} 件`);
+			if (res.skipped > 0) parts.push(`スキップ ${res.skipped} 件`);
+			if (res.truncated > 0) parts.push(`上限超過 ${res.truncated} 件`);
+			adminNotice = `デッドレターを一括再送しました: ${parts.join(' / ')}`;
+			await loadAdminDeliveries();
+			void refreshAdminOverview();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminDeliveryRetryBusy = false;
+		}
+	}
+
+	async function blockDeliveryDomain() {
+		if (!adminDeliveryDetailDomain || adminDeliveryRetryBusy) return;
+		const domain = adminDeliveryDetailDomain;
+		const reason = `配信ログからブロック: ${adminDeliveryDetail?.reason || '配信失敗'}`.slice(0, 500);
+		if (!window.confirm(`${domain} を連合ブロックリストに追加しますか？`)) return;
+		adminDeliveryRetryBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const policy = await api.adminFederationBlock(domain, reason);
+			applyFederationPolicy(policy);
+			adminOverview = await api.adminOverview();
+			adminNotice = `${domain} をブロックリストに追加しました`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminDeliveryRetryBusy = false;
+		}
+	}
+
+	function applyFederationPolicy(policy: FederationPolicy) {
+		adminFederation = policy;
+		adminMode = policy.mode === 'allowlist' ? 'allowlist' : 'open';
+	}
+
+	function federationEntriesFor(policy: FederationPolicy | null, kind: 'blocked' | 'allowed'): FederationEntry[] {
+		if (!policy) return [];
+		const listed = kind === 'blocked' ? policy.blocked_entries : policy.allowed_entries;
+		if (listed && listed.length > 0) return listed;
+		const names = kind === 'blocked' ? policy.blocked : policy.allowed;
+		return (names ?? []).map((domain) => ({ domain }));
+	}
+
+	function normalizeFederationInput(raw: string): string {
+		let d = raw.trim().toLowerCase();
+		d = d.replace(/^https?:\/\//, '');
+		d = d.replace(/\/+$/, '');
+		return d;
+	}
+
+	function parseFederationDomains(text: string): string[] {
 		return text
-			.split(/[\n,]+/)
-			.map((s) => s.trim())
-			.filter((s) => s !== '');
+			.split(/[\s,]+/)
+			.map(normalizeFederationInput)
+			.filter((d) => d !== '' && !d.includes('/') && !d.includes('@'));
 	}
 
-	async function saveFederation() {
-		if (adminBusy) return;
+	async function updateFederationPolicy(opts: {
+		mode?: string;
+		blockedEntries?: FederationEntry[];
+		allowedEntries?: FederationEntry[];
+		notice?: string;
+	}): Promise<boolean> {
+		if (adminBusy) return false;
+		const base = adminFederation;
+		const blockedEntries = opts.blockedEntries ?? federationEntriesFor(base, 'blocked');
+		const allowedEntries = opts.allowedEntries ?? federationEntriesFor(base, 'allowed');
 		adminBusy = true;
 		error = '';
 		adminNotice = '';
 		try {
 			const policy = await api.adminFederationUpdate({
-				mode: adminMode,
-				blocked: parseDomainList(adminBlockedText),
-				allowed: parseDomainList(adminAllowedText)
+				mode: opts.mode ?? adminMode,
+				blocked: blockedEntries.map((e) => e.domain),
+				allowed: allowedEntries.map((e) => e.domain),
+				blocked_entries: blockedEntries,
+				allowed_entries: allowedEntries
 			});
-			adminMode = policy.mode === 'allowlist' ? 'allowlist' : 'open';
-			adminBlockedText = (policy.blocked ?? []).join('\n');
-			adminAllowedText = (policy.allowed ?? []).join('\n');
-			adminNotice = '連合ポリシーを保存しました';
+			applyFederationPolicy(policy);
 			adminOverview = await api.adminOverview();
+			adminNotice = opts.notice ?? '連合ポリシーを保存しました';
+			return true;
 		} catch (e) {
 			error = describeError(e);
+			return false;
 		} finally {
 			adminBusy = false;
+		}
+	}
+
+	async function saveFederationMode() {
+		await updateFederationPolicy({ mode: adminMode, notice: '連合モードを保存しました' });
+	}
+
+	async function submitFederationAdd(kind: 'blocked' | 'allowed') {
+		const raw = kind === 'blocked' ? adminNewBlockedDomain : adminNewAllowedDomain;
+		const reason = kind === 'blocked' ? adminNewBlockedReason : adminNewAllowedReason;
+		const domains = parseFederationDomains(raw);
+		if (domains.length === 0) {
+			error = '追加するドメインを入力してください（例: example.com）。';
+			return;
+		}
+		const entries = federationEntriesFor(adminFederation, kind);
+		const existing = new Set(entries.map((e) => e.domain.toLowerCase()));
+		const fresh = domains.filter((d) => !existing.has(d));
+		if (fresh.length === 0) {
+			error = '入力したドメインはすでにリストに存在します。';
+			return;
+		}
+		const merged = [...entries, ...fresh.map((d) => ({ domain: d, reason: reason.trim() }))];
+		const ok = await updateFederationPolicy({
+			blockedEntries: kind === 'blocked' ? merged : undefined,
+			allowedEntries: kind === 'allowed' ? merged : undefined,
+			notice: `${fresh.length} 件のドメインを${kind === 'blocked' ? 'ブロック' : '許可'}リストに追加しました`
+		});
+		if (ok) {
+			if (kind === 'blocked') {
+				adminNewBlockedDomain = '';
+				adminNewBlockedReason = '';
+			} else {
+				adminNewAllowedDomain = '';
+				adminNewAllowedReason = '';
+			}
+		}
+	}
+
+	async function submitFederationBulk() {
+		const kind = adminFederationBulkMode;
+		if (!kind) return;
+		const parsed = parseFederationDomains(adminFederationBulkText);
+		if (parsed.length === 0) {
+			error = '追加するドメインを1行に1つ（またはカンマ区切り）で入力してください。';
+			return;
+		}
+		const entries = federationEntriesFor(adminFederation, kind);
+		const existing = new Set(entries.map((e) => e.domain.toLowerCase()));
+		const fresh = Array.from(new Set(parsed.filter((d) => !existing.has(d))));
+		if (fresh.length === 0) {
+			error = '入力したドメインはすべてリストに存在します。';
+			return;
+		}
+		const merged = [...entries, ...fresh.map((d) => ({ domain: d, reason: adminFederationBulkReason.trim() }))];
+		const ok = await updateFederationPolicy({
+			blockedEntries: kind === 'blocked' ? merged : undefined,
+			allowedEntries: kind === 'allowed' ? merged : undefined,
+			notice: `${fresh.length} 件のドメインを${kind === 'blocked' ? 'ブロック' : '許可'}リストに追加しました`
+		});
+		if (ok) {
+			adminFederationBulkText = '';
+			adminFederationBulkReason = '';
+			adminFederationBulkMode = null;
+		}
+	}
+
+	async function removeFederationDomain(kind: 'blocked' | 'allowed', domain: string) {
+		if (!window.confirm(`${domain} を${kind === 'blocked' ? 'ブロック' : '許可'}リストから削除しますか？`)) return;
+		const entries = federationEntriesFor(adminFederation, kind).filter((e) => e.domain !== domain);
+		await updateFederationPolicy({
+			blockedEntries: kind === 'blocked' ? entries : undefined,
+			allowedEntries: kind === 'allowed' ? entries : undefined,
+			notice: `${domain} をリストから削除しました`
+		});
+	}
+
+	function exportFederationPolicy() {
+		if (!adminFederation) return;
+		const blockedEntries = federationEntriesFor(adminFederation, 'blocked');
+		const allowedEntries = federationEntriesFor(adminFederation, 'allowed');
+		const payload = {
+			mode: adminMode,
+			blocked: blockedEntries.map((e) => e.domain),
+			allowed: allowedEntries.map((e) => e.domain),
+			blocked_entries: blockedEntries,
+			allowed_entries: allowedEntries
+		};
+		const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = 'knotia-federation-policy.json';
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		URL.revokeObjectURL(url);
+		adminNotice = '連合ポリシーをエクスポートしました';
+	}
+
+	async function importFederationPolicy(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		try {
+			const data = JSON.parse(await file.text()) as Partial<FederationPolicy>;
+			const parseEntries = (entries: unknown, names: unknown): FederationEntry[] => {
+				const out: FederationEntry[] = [];
+				const seen = new Set<string>();
+				const add = (domainRaw: string, reason: string) => {
+					const d = normalizeFederationInput(domainRaw);
+					if (!d || d.includes('/') || d.includes('@') || seen.has(d)) return;
+					seen.add(d);
+					out.push({ domain: d, reason });
+				};
+				if (Array.isArray(entries)) {
+					for (const raw of entries) {
+						if (raw && typeof raw === 'object') {
+							const e = raw as Partial<FederationEntry>;
+							add(String(e.domain ?? ''), String(e.reason ?? ''));
+						}
+					}
+				}
+				if (Array.isArray(names)) {
+					for (const raw of names) add(String(raw ?? ''), '');
+				}
+				return out;
+			};
+			const blockedEntries = parseEntries(data.blocked_entries, data.blocked);
+			const allowedEntries = parseEntries(data.allowed_entries, data.allowed);
+			if (blockedEntries.length === 0 && allowedEntries.length === 0 && !data.mode) {
+				error = 'インポートするポリシーが空か、形式が正しくありません。';
+				return;
+			}
+			const mode = data.mode === 'allowlist' || data.mode === 'open' ? data.mode : adminMode;
+			if (
+				!window.confirm(
+					`連合ポリシーをインポートして置き換えます（ブロック ${blockedEntries.length} 件 / 許可 ${allowedEntries.length} 件 / モード ${mode}）。よろしいですか？`
+				)
+			) {
+				return;
+			}
+			const ok = await updateFederationPolicy({
+				mode,
+				blockedEntries,
+				allowedEntries,
+				notice: '連合ポリシーをインポートしました'
+			});
+			if (ok) {
+				adminFederationBlockedQuery = '';
+				adminFederationAllowedQuery = '';
+			}
+		} catch {
+			error = 'JSON ファイルの読み込みに失敗しました。';
+		} finally {
+			input.value = '';
 		}
 	}
 
@@ -15643,27 +15972,228 @@
 						{/if}
 					{:else if adminTab === 'federation'}
 						<div class="settings-card">
-							<h2>連合ポリシー</h2>
-							<p class="muted small">
-								「許可リスト」モードでは、下の許可リストに載っているインスタンスとの連合のみ許可します。
-								ブロックリストは常に拒否されます（1行1つ、またはカンマ区切り）。
-							</p>
-							<label class="field">
-								モード
-								<select bind:value={adminMode}>
-									<option value="open">オープン（ブロックリスト以外を許可）</option>
-									<option value="allowlist">許可リスト（allowed のみ許可）</option>
-								</select>
-							</label>
-							<label class="field">
-								ブロックするインスタンス（ドメイン）
-								<textarea rows="4" bind:value={adminBlockedText} placeholder="evil.example"></textarea>
-							</label>
-							<label class="field">
-								許可するインスタンス（allowlist 用）
-								<textarea rows="4" bind:value={adminAllowedText} placeholder="friend.example"></textarea>
-							</label>
-							<button class="primary sm" onclick={saveFederation} disabled={adminBusy}>保存</button>
+							<div class="admin-section-head">
+								<div>
+									<h2>連合ポリシー</h2>
+									<p class="muted small">
+										「許可リスト」モードでは、許可リストに載っているインスタンスとの連合のみ許可します。ブロックリストは常に拒否されます。
+									</p>
+								</div>
+								<div class="admin-federation-actions">
+									<button class="ghost sm" onclick={exportFederationPolicy} disabled={!adminFederation}>エクスポート</button>
+									<label class="ghost sm admin-file-button">
+										インポート
+										<input type="file" accept="application/json,.json" onchange={importFederationPolicy} />
+									</label>
+								</div>
+							</div>
+							<div class="composer-row admin-federation-mode">
+								<label class="vis">
+									モード
+									<select bind:value={adminMode}>
+										<option value="open">オープン（ブロックリスト以外を許可）</option>
+										<option value="allowlist">許可リスト（allowed のみ許可）</option>
+									</select>
+								</label>
+								<span class="spacer"></span>
+								<button class="primary sm" onclick={() => void saveFederationMode()} disabled={adminBusy}>モードを保存</button>
+							</div>
+						</div>
+
+						<div class="settings-card">
+							<h2>ブロックリスト（{federationEntriesFor(adminFederation, 'blocked').length}）</h2>
+							<p class="muted small">ブロックしたドメインとの連合は常に拒否されます。理由と追加日時を記録できます。</p>
+							<div class="admin-federation-toolbar">
+								<input
+									type="search"
+									bind:value={adminFederationBlockedQuery}
+									placeholder="ドメイン・理由で検索"
+									aria-label="ブロックリストを検索" />
+								<button
+									class="ghost sm"
+									onclick={() => (adminFederationBulkMode = adminFederationBulkMode === 'blocked' ? null : 'blocked')}>
+									{adminFederationBulkMode === 'blocked' ? '一括追加を閉じる' : 'テキストで一括追加'}
+								</button>
+							</div>
+							{#if adminFederationBulkMode === 'blocked'}
+								<div class="admin-federation-bulk">
+									<label class="field">
+										ドメイン（1行に1つ、またはカンマ区切り）
+										<textarea
+											rows="4"
+											bind:value={adminFederationBulkText}
+											placeholder="evil.example&#10;spam.example"></textarea>
+									</label>
+									<label class="field">
+										理由（任意・共通）
+										<input bind:value={adminFederationBulkReason} maxlength="300" placeholder="例: スパム配信" />
+									</label>
+									<div class="composer-row">
+										<span class="spacer"></span>
+										<button
+											class="ghost sm"
+											onclick={() => {
+												adminFederationBulkMode = null;
+												adminFederationBulkText = '';
+												adminFederationBulkReason = '';
+											}}>
+											キャンセル
+										</button>
+										<button
+											class="primary sm"
+											onclick={() => void submitFederationBulk()}
+											disabled={adminBusy || !adminFederationBulkText.trim()}>
+											まとめて追加
+										</button>
+									</div>
+								</div>
+							{/if}
+							<div class="composer-row admin-federation-add">
+								<label class="field">
+									<span class="sr-only">ブロックするドメイン</span>
+									<input
+										bind:value={adminNewBlockedDomain}
+										placeholder="example.com"
+										autocomplete="off"
+										spellcheck="false"
+										aria-label="ブロックするドメイン" />
+								</label>
+								<label class="field">
+									<span class="sr-only">ブロック理由</span>
+									<input
+										bind:value={adminNewBlockedReason}
+										maxlength="300"
+										placeholder="理由（任意）"
+										aria-label="ブロック理由" />
+								</label>
+								<button
+									class="primary sm"
+									onclick={() => void submitFederationAdd('blocked')}
+									disabled={adminBusy || !adminNewBlockedDomain.trim()}>
+									追加
+								</button>
+							</div>
+							<div class="admin-federation-list">
+								{#each federationEntriesFor(adminFederation, 'blocked').filter((e) => { const q = adminFederationBlockedQuery.trim().toLowerCase(); return !q || e.domain.toLowerCase().includes(q) || (e.reason ?? '').toLowerCase().includes(q); }) as entry (entry.domain)}
+									<div class="admin-federation-row">
+										<div class="admin-row-main">
+											<strong>{entry.domain}</strong>
+											{#if entry.reason}<div class="muted small">{entry.reason}</div>{/if}
+											{#if entry.added_at}
+												<div class="muted small">追加: {new Date(entry.added_at).toLocaleString('ja-JP')}</div>
+											{/if}
+										</div>
+										<button
+											class="ghost sm danger"
+											onclick={() => void removeFederationDomain('blocked', entry.domain)}
+											disabled={adminBusy}>
+											削除
+										</button>
+									</div>
+								{:else}
+									<p class="muted small">
+										{adminFederationBlockedQuery.trim() ? '一致するドメインはありません。' : 'ブロックリストは空です。'}
+									</p>
+								{/each}
+							</div>
+						</div>
+
+						<div class="settings-card">
+							<h2>許可リスト（{federationEntriesFor(adminFederation, 'allowed').length}）</h2>
+							<p class="muted small">「許可リスト」モードで連合を許可するドメインです。オープンモードでは参照のみ使われません。</p>
+							<div class="admin-federation-toolbar">
+								<input
+									type="search"
+									bind:value={adminFederationAllowedQuery}
+									placeholder="ドメイン・理由で検索"
+									aria-label="許可リストを検索" />
+								<button
+									class="ghost sm"
+									onclick={() => (adminFederationBulkMode = adminFederationBulkMode === 'allowed' ? null : 'allowed')}>
+									{adminFederationBulkMode === 'allowed' ? '一括追加を閉じる' : 'テキストで一括追加'}
+								</button>
+							</div>
+							{#if adminFederationBulkMode === 'allowed'}
+								<div class="admin-federation-bulk">
+									<label class="field">
+										ドメイン（1行に1つ、またはカンマ区切り）
+										<textarea
+											rows="4"
+											bind:value={adminFederationBulkText}
+											placeholder="friend.example&#10;trusted.example"></textarea>
+									</label>
+									<label class="field">
+										理由（任意・共通）
+										<input bind:value={adminFederationBulkReason} maxlength="300" placeholder="例: 信頼済みインスタンス" />
+									</label>
+									<div class="composer-row">
+										<span class="spacer"></span>
+										<button
+											class="ghost sm"
+											onclick={() => {
+												adminFederationBulkMode = null;
+												adminFederationBulkText = '';
+												adminFederationBulkReason = '';
+											}}>
+											キャンセル
+										</button>
+										<button
+											class="primary sm"
+											onclick={() => void submitFederationBulk()}
+											disabled={adminBusy || !adminFederationBulkText.trim()}>
+											まとめて追加
+										</button>
+									</div>
+								</div>
+							{/if}
+							<div class="composer-row admin-federation-add">
+								<label class="field">
+									<span class="sr-only">許可するドメイン</span>
+									<input
+										bind:value={adminNewAllowedDomain}
+										placeholder="friend.example"
+										autocomplete="off"
+										spellcheck="false"
+										aria-label="許可するドメイン" />
+								</label>
+								<label class="field">
+									<span class="sr-only">許可理由</span>
+									<input
+										bind:value={adminNewAllowedReason}
+										maxlength="300"
+										placeholder="理由（任意）"
+										aria-label="許可理由" />
+								</label>
+								<button
+									class="primary sm"
+									onclick={() => void submitFederationAdd('allowed')}
+									disabled={adminBusy || !adminNewAllowedDomain.trim()}>
+									追加
+								</button>
+							</div>
+							<div class="admin-federation-list">
+								{#each federationEntriesFor(adminFederation, 'allowed').filter((e) => { const q = adminFederationAllowedQuery.trim().toLowerCase(); return !q || e.domain.toLowerCase().includes(q) || (e.reason ?? '').toLowerCase().includes(q); }) as entry (entry.domain)}
+									<div class="admin-federation-row">
+										<div class="admin-row-main">
+											<strong>{entry.domain}</strong>
+											{#if entry.reason}<div class="muted small">{entry.reason}</div>{/if}
+											{#if entry.added_at}
+												<div class="muted small">追加: {new Date(entry.added_at).toLocaleString('ja-JP')}</div>
+											{/if}
+										</div>
+										<button
+											class="ghost sm danger"
+											onclick={() => void removeFederationDomain('allowed', entry.domain)}
+											disabled={adminBusy}>
+											削除
+										</button>
+									</div>
+								{:else}
+									<p class="muted small">
+										{adminFederationAllowedQuery.trim() ? '一致するドメインはありません。' : '許可リストは空です。'}
+									</p>
+								{/each}
+							</div>
 						</div>
 						<div class="settings-card">
 							<h2>KNP インスタンス鍵</h2>
@@ -15937,8 +16467,126 @@
 						</div>
 					{:else if adminTab === 'deliveries'}
 						<div class="settings-card">
-							<h2>配信ログ / デッドレター</h2>
-							<div class="composer-row">
+							<div class="admin-section-head">
+								<div>
+									<h2>配信ログ / デッドレター</h2>
+									<p class="muted small">配信の詳細確認、再送、デッドレターの一括再送、問題ドメインのブロックができます。</p>
+								</div>
+								<div class="admin-delivery-actions">
+									<button
+										class="primary sm danger"
+										onclick={() => void retryAdminDeadLetters()}
+										disabled={adminDeliveryRetryBusy || (adminDeliverySummary?.dead_letters ?? 0) === 0}>
+										{adminDeliveryRetryBusy
+											? '処理中…'
+											: `デッドレターを一括再送（${adminDeliverySummary?.dead_letters ?? 0}）`}
+									</button>
+									<button
+										class="ghost sm"
+										onclick={() => loadAdminDeliveries()}
+										disabled={adminBusy || adminDeliveryRetryBusy}>
+										再読み込み
+									</button>
+								</div>
+							</div>
+							{#if adminDeliverySummary}
+								<div class="admin-delivery-summary">
+									<div><strong>{adminDeliverySummary.total}</strong><span>合計</span></div>
+									<div><strong>{adminDeliverySummary.delivered}</strong><span>配信済み</span></div>
+									<div class={adminDeliverySummary.failed > 0 ? 'warn' : ''}>
+										<strong>{adminDeliverySummary.failed}</strong><span>失敗</span>
+									</div>
+									<div class={adminDeliverySummary.dead_letters > 0 ? 'danger' : ''}>
+										<strong>{adminDeliverySummary.dead_letters}</strong><span>デッドレター</span>
+									</div>
+									<div class={adminDeliverySummary.pending_retries > 0 ? 'warn' : ''}>
+										<strong>{adminDeliverySummary.pending_retries}</strong><span>再試行待ち</span>
+									</div>
+								</div>
+							{/if}
+
+							{#if adminDeliveryDetailId}
+								<div class="admin-delivery-detail">
+									{#if adminDeliveryDetailLoading && !adminDeliveryDetail}
+										<p class="muted small">配信詳細を読み込んでいます…</p>
+									{:else if adminDeliveryDetail}
+										<div class="admin-delivery-detail-head">
+											<h3>配信詳細</h3>
+											<button class="ghost sm" onclick={closeAdminDeliveryDetail}>閉じる</button>
+										</div>
+										<dl class="kv">
+											<dt>ID</dt>
+											<dd><code>{adminDeliveryDetail.id}</code></dd>
+											<dt>状態</dt>
+											<dd>
+												{statusLabel(adminDeliveryDetail.status)}
+												{#if adminDeliveryDetail.dead_letter}<span class="vis-tag admin-tag-danger">デッドレター</span>{/if}
+											</dd>
+											<dt>プロトコル / 機能</dt>
+											<dd>{protocolLabel(adminDeliveryDetail.protocol)} · {adminDeliveryDetail.capability}</dd>
+											<dt>対象</dt>
+											<dd>
+												<span class="admin-delivery-target">{adminDeliveryDetail.target || '-'}</span>
+												{#if adminDeliveryDetailDomain}
+													<span class="vis-tag">ドメイン: {adminDeliveryDetailDomain}</span>
+												{/if}
+											</dd>
+											<dt>試行回数</dt>
+											<dd>{adminDeliveryDetail.attempts ?? 0}</dd>
+											{#if adminDeliveryDetail.next_attempt_at}
+												<dt>次回再試行</dt>
+												<dd>{new Date(adminDeliveryDetail.next_attempt_at).toLocaleString('ja-JP')}</dd>
+											{/if}
+											{#if adminDeliveryDetail.account_id}
+												<dt>アカウント</dt>
+												<dd><code>{adminDeliveryDetail.account_id}</code></dd>
+											{/if}
+											{#if adminDeliveryDetail.post_id}
+												<dt>投稿 ID</dt>
+												<dd><code>{adminDeliveryDetail.post_id}</code></dd>
+											{/if}
+											{#if adminDeliveryDetail.remote_object_id}
+												<dt>リモート ID</dt>
+												<dd><code>{adminDeliveryDetail.remote_object_id}</code></dd>
+											{/if}
+											<dt>作成日時</dt>
+											<dd>{new Date(adminDeliveryDetail.created_at).toLocaleString('ja-JP')}</dd>
+											{#if adminDeliveryDetail.reason}
+												<dt>理由</dt>
+												<dd class="admin-delivery-reason">{adminDeliveryDetail.reason}</dd>
+											{/if}
+										</dl>
+										<div class="composer-row">
+											{#if adminDeliveryDetail.status !== 'delivered'}
+												<button
+													class="primary sm"
+													onclick={() => void retryAdminDelivery()}
+													disabled={adminDeliveryRetryBusy || !adminDeliveryDetailRetryable}
+													title={!adminDeliveryDetailRetryable ? '再送用データが保存されていません' : ''}>
+													{adminDeliveryRetryBusy ? '再送中…' : 'この配信を再送'}
+												</button>
+												{#if !adminDeliveryDetailRetryable}
+													<span class="muted small">
+														再送用データが保存されていません（0.8.59 以降に失敗した KNP 配信のみ再送可能）
+													</span>
+												{/if}
+											{/if}
+											{#if adminDeliveryDetailDomain}
+												<button
+													class="ghost sm danger"
+													onclick={() => void blockDeliveryDomain()}
+													disabled={adminDeliveryRetryBusy}>
+													このドメインをブロック
+												</button>
+											{/if}
+											<span class="spacer"></span>
+											<button class="ghost sm" onclick={closeAdminDeliveryDetail}>閉じる</button>
+										</div>
+									{/if}
+								</div>
+							{/if}
+
+							<div class="composer-row admin-delivery-filters">
 								<label class="vis">
 									状態
 									<select bind:value={adminFilterStatus} onchange={() => loadAdminDeliveries()}>
@@ -15952,25 +16600,71 @@
 								<label class="vis">
 									<input type="checkbox" bind:checked={adminFilterDead} onchange={() => loadAdminDeliveries()} /> デッドレターのみ
 								</label>
+								{#if adminDeliveryDomainFilter}
+									<span class="vis-tag admin-domain-filter">
+										ドメイン: {adminDeliveryDomainFilter}
+										<button class="link-btn" onclick={() => selectAdminDeliveryDomain(adminDeliveryDomainFilter)}>解除</button>
+									</span>
+								{/if}
 								<span class="spacer"></span>
-								<button class="ghost sm" onclick={() => loadAdminDeliveries()} disabled={adminBusy}>再読み込み</button>
+								<span class="muted small">表示 {adminDeliveriesList.length} 件</span>
 							</div>
 							<div class="delivery-log" style="margin-top: 12px">
 								{#each adminDeliveriesList as d (d.id)}
-									<div class="log-item {d.status}">
+									<button
+										type="button"
+										class="log-item admin-delivery-row {d.status}"
+										onclick={() => void openAdminDeliveryDetail(d.id)}>
 										<div>
 											<strong>{protocolLabel(d.protocol)}</strong>
 											<span class="muted"> · {d.capability} · {statusLabel(d.status)}</span>
 											{#if d.attempts}<span class="muted"> · attempts {d.attempts}</span>{/if}
-											{#if d.dead_letter}<span class="vis-tag" style="margin-left: 6px">dead letter</span>{/if}
+											{#if d.dead_letter}<span class="vis-tag" style="margin-left: 6px">デッドレター</span>{/if}
 										</div>
 										<div class="muted small">{d.target} · {timeAgo(d.created_at)}</div>
-										{#if d.reason}<div class="muted small">{d.reason}</div>{/if}
-									</div>
-								{/each}
-								{#if adminDeliveriesList.length === 0}
+										{#if d.reason}<div class="muted small admin-delivery-row-reason">{d.reason}</div>{/if}
+									</button>
+								{:else}
 									<p class="muted small">該当する配信はありません。</p>
-								{/if}
+								{/each}
+							</div>
+						</div>
+
+						<div class="settings-card">
+							<h2>ドメイン別の配信状況（{adminDeliveryDomains.length}）</h2>
+							<p class="muted small">ドメインを選択すると、そのドメインの配信だけに絞り込みます。</p>
+							<label class="field admin-domain-search">
+								<span class="sr-only">ドメインを検索</span>
+								<input
+									type="search"
+									bind:value={adminDomainQuery}
+									placeholder="ドメインで検索"
+									aria-label="ドメインを検索" />
+							</label>
+							<div class="admin-domain-list">
+								{#each adminDeliveryDomains.filter((d) => !adminDomainQuery.trim() || d.domain.includes(adminDomainQuery.trim().toLowerCase())) as dom (dom.domain)}
+									<button
+										type="button"
+										class="admin-domain-row {adminDeliveryDomainFilter === dom.domain ? 'active' : ''}"
+										onclick={() => selectAdminDeliveryDomain(dom.domain)}>
+										<span class="admin-domain-main">
+											<strong>{dom.domain}</strong>
+											{#if dom.last_delivery_at}
+												<span class="muted small">最終: {timeAgo(dom.last_delivery_at)}</span>
+											{/if}
+										</span>
+										<span class="admin-domain-nums">
+											<span>計 {dom.total}</span>
+											<span class="ok">成功 {dom.delivered}</span>
+											{#if dom.failed > 0}<span class="err">失敗 {dom.failed}</span>{/if}
+											{#if dom.dead_letters > 0}<span class="err">DL {dom.dead_letters}</span>{/if}
+											{#if dom.pending_retries > 0}<span class="warn">再試行待ち {dom.pending_retries}</span>{/if}
+											{#if dom.refused > 0}<span class="muted">拒否 {dom.refused}</span>{/if}
+										</span>
+									</button>
+								{:else}
+									<p class="muted small">集計できるドメイン配信はありません。</p>
+								{/each}
 							</div>
 						</div>
 					{:else if adminTab === 'reports'}

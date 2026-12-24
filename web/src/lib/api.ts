@@ -658,6 +658,7 @@ export interface FeedInfo {
 export interface Delivery {
 	id: string;
 	account_id?: string;
+	post_id?: string;
 	protocol: Protocol;
 	capability: string;
 	target?: string;
@@ -669,6 +670,52 @@ export interface Delivery {
 	next_attempt_at?: string;
 	dead_letter?: boolean;
 	created_at: string;
+}
+
+export interface DeliverySummary {
+	total: number;
+	delivered: number;
+	failed: number;
+	refused: number;
+	partial: number;
+	dead_letters: number;
+	pending_retries: number;
+}
+
+export interface DomainDeliveryStats {
+	domain: string;
+	total: number;
+	delivered: number;
+	failed: number;
+	refused: number;
+	partial: number;
+	dead_letters: number;
+	pending_retries: number;
+	last_delivery_at?: string;
+}
+
+export interface DeliveryDetailResponse {
+	delivery: Delivery;
+	domain: string;
+	retryable: boolean;
+}
+
+export interface DeliveryRetryResult {
+	id: string;
+	attempted: boolean;
+	delivered: boolean;
+	status?: string;
+	reason?: string;
+	error?: string;
+}
+
+export interface DeliveryBulkRetryResponse {
+	attempted: number;
+	delivered: number;
+	failed: number;
+	skipped: number;
+	truncated: number;
+	results: DeliveryRetryResult[];
 }
 
 export interface TimelineViewInfo {
@@ -783,10 +830,19 @@ export interface AdminSettingsResponse {
 	count: number;
 }
 
+export interface FederationEntry {
+	domain: string;
+	reason?: string;
+	added_at?: string;
+	added_by?: string;
+}
+
 export interface FederationPolicy {
 	mode: 'open' | 'allowlist' | string;
 	blocked: string[];
 	allowed: string[];
+	blocked_entries?: FederationEntry[];
+	allowed_entries?: FederationEntry[];
 }
 
 export interface ReportItem {
@@ -1260,10 +1316,21 @@ export const api = {
 			body: JSON.stringify({ values })
 		}),
 	adminFederation: () => request<FederationPolicy>('/api/v1/admin/federation'),
-	adminFederationUpdate: (policy: { mode: string; blocked: string[]; allowed: string[] }) =>
+	adminFederationUpdate: (policy: {
+		mode: string;
+		blocked: string[];
+		allowed: string[];
+		blocked_entries?: FederationEntry[];
+		allowed_entries?: FederationEntry[];
+	}) =>
 		request<FederationPolicy>('/api/v1/admin/federation', {
 			method: 'PUT',
 			body: JSON.stringify(policy)
+		}),
+	adminFederationBlock: (domain: string, reason = '') =>
+		request<FederationPolicy>('/api/v1/admin/federation/block', {
+			method: 'POST',
+			body: JSON.stringify({ domain, reason })
 		}),
 	adminRelays: () => request<{ relays: RelayInfo[]; count: number }>('/api/v1/admin/relays'),
 	adminPlugins: () => request<AdminPluginsResponse>('/api/v1/admin/plugins'),
@@ -1296,15 +1363,32 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify(graceSeconds ? { grace_seconds: graceSeconds } : {})
 		}),
-	adminDeliveries: (params: { status?: string; dead_letter?: boolean } = {}) => {
+	adminDeliveries: (params: { status?: string; dead_letter?: boolean; domain?: string } = {}) => {
 		const query = new URLSearchParams();
 		if (params.status) query.set('status', params.status);
 		if (params.dead_letter) query.set('dead_letter', '1');
+		if (params.domain) query.set('domain', params.domain);
 		const suffix = query.toString() ? `?${query.toString()}` : '';
-		return request<{ deliveries: Delivery[]; count: number; total: number }>(
-			`/api/v1/admin/deliveries${suffix}`
-		);
+		return request<{
+			deliveries: Delivery[];
+			count: number;
+			total: number;
+			summary: DeliverySummary;
+			domains: DomainDeliveryStats[];
+		}>(`/api/v1/admin/deliveries${suffix}`);
 	},
+	adminDeliveryDetail: (id: string) =>
+		request<DeliveryDetailResponse>(`/api/v1/admin/deliveries/${encodeURIComponent(id)}`),
+	adminRetryDelivery: (id: string) =>
+		request<{ result: DeliveryRetryResult; delivery: Delivery; retryable: boolean }>(
+			`/api/v1/admin/deliveries/${encodeURIComponent(id)}/retry`,
+			{ method: 'POST' }
+		),
+	adminRetryDeliveries: (body: { ids?: string[]; dead_letter?: boolean }) =>
+		request<DeliveryBulkRetryResponse>('/api/v1/admin/deliveries/retry', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
 
 	// ---- Timeline & posts ----
 	timeline: (

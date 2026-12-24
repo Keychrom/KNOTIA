@@ -57,9 +57,11 @@ type snapshot struct {
 	TokenOrder           []string                       `json:"token_order,omitempty"`
 	ActorKeys            map[string]model.ActorKey      `json:"actor_keys,omitempty"`
 
-	FederationMode   string   `json:"federation_mode,omitempty"`
-	BlockedInstances []string `json:"blocked_instances,omitempty"`
-	AllowedInstances []string `json:"allowed_instances,omitempty"`
+	FederationMode   string                           `json:"federation_mode,omitempty"`
+	BlockedInstances []string                         `json:"blocked_instances,omitempty"`
+	AllowedInstances []string                         `json:"allowed_instances,omitempty"`
+	BlockedEntries   map[string]model.FederationEntry `json:"blocked_entries,omitempty"`
+	AllowedEntries   map[string]model.FederationEntry `json:"allowed_entries,omitempty"`
 }
 
 // SaveToFile writes a full snapshot of the store to path atomically (temp
@@ -290,6 +292,14 @@ func (m *Memory) SaveToFile(path string) error {
 	}
 	for d := range m.allowedInstances {
 		snap.AllowedInstances = append(snap.AllowedInstances, d)
+	}
+	snap.BlockedEntries = make(map[string]model.FederationEntry, len(m.blockedEntries))
+	for d, e := range m.blockedEntries {
+		snap.BlockedEntries[d] = e
+	}
+	snap.AllowedEntries = make(map[string]model.FederationEntry, len(m.allowedEntries))
+	for d, e := range m.allowedEntries {
+		snap.AllowedEntries[d] = e
 	}
 	m.mu.RUnlock()
 
@@ -606,6 +616,24 @@ func (m *Memory) LoadFromFile(path string) error {
 	m.allowedInstances = make(map[string]bool, len(snap.AllowedInstances))
 	for _, d := range snap.AllowedInstances {
 		m.allowedInstances[d] = true
+	}
+	m.blockedEntries = make(map[string]model.FederationEntry, len(snap.BlockedEntries))
+	for d, e := range snap.BlockedEntries {
+		nd := normalizeDomain(d)
+		if nd == "" {
+			continue
+		}
+		e.Domain = nd
+		m.blockedEntries[nd] = e
+	}
+	m.allowedEntries = make(map[string]model.FederationEntry, len(snap.AllowedEntries))
+	for d, e := range snap.AllowedEntries {
+		nd := normalizeDomain(d)
+		if nd == "" {
+			continue
+		}
+		e.Domain = nd
+		m.allowedEntries[nd] = e
 	}
 	return nil
 }

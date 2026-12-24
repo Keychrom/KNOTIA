@@ -26,6 +26,12 @@ const testPassword = "correct-horse-battery"
 
 func newTestHandler(t *testing.T) (http.Handler, *store.Memory) {
 	t.Helper()
+	h, st, _ := newTestServer(t)
+	return h, st
+}
+
+func newTestServer(t *testing.T) (http.Handler, *store.Memory, *api.Server) {
+	t.Helper()
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	st := store.NewMemory()
@@ -36,7 +42,7 @@ func newTestHandler(t *testing.T) (http.Handler, *store.Memory) {
 	router := interop.NewRouter(st, reg, caps, resolver, mapper, "social.example", clock)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := api.New(st, router, caps, resolver, "social.example", "*", logger, clock)
-	return srv.Handler(), st
+	return srv.Handler(), st, srv
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path string, body any, token ...string) (*httptest.ResponseRecorder, map[string]any) {

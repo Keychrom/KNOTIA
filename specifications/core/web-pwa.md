@@ -381,3 +381,32 @@ For viewports `<= 760px`:
   `session_count`, `token_count`, `passkey_count`, `media_count`,
   `media_bytes`; detail also includes `sessions`, `tokens`, `passkeys` and
   `recent_audit`.
+
+## 18. Delivery & federation operations (v0.8.59)
+
+- Dead-lettered KNP retry jobs keep their Activity payload with
+  `dead_letter: true` in the persisted retry jobs; startup and the retry worker
+  skip dead-letter jobs. `POST /api/v1/admin/deliveries/{id}/retry` sends one
+  immediately via `knp.Service.RetryDelivery` (fresh retry cycle; success marks
+  delivered and removes the payload; failure reschedules or dead-letters again).
+  `POST /api/v1/admin/deliveries/retry` accepts `{ids}` or
+  `{dead_letter: true}` (max 100) and returns attempted/delivered/failed/
+  skipped/truncated counts plus per-id results. Deliveries without a stored
+  payload (non-KNP or pre-0.8.59 dead letters) are reported as
+  `retry_unavailable`.
+- `GET /api/v1/admin/deliveries` includes `summary` (total/delivered/failed/
+  refused/partial/dead_letters/pending_retries) and `domains` (per-domain
+  counters and last_delivery_at) and accepts `domain` (plus status, protocol,
+  account_id, dead_letter). `GET /api/v1/admin/deliveries/{id}` returns the
+  delivery, extracted `domain`, and `retryable`.
+- Delivery UI: summary cards, bulk dead-letter retry button, filterable log
+  rows opening a detail panel (fields, reason, retry, 「このドメインをブロック」),
+  and a 「ドメイン別の配信状況」 card with search and click-to-filter.
+- Federation policy UI uses searchable block/allow lists: add a domain with an
+  optional reason (max 300 chars), bulk text add (newlines/commas, common
+  reason), remove with confirmation, explicit mode save, JSON export/import
+  (import replaces after confirmation). Entries carry `reason`, `added_at` and
+  `added_by` persisted in snapshot `blocked_entries` / `allowed_entries`;
+  legacy `blocked` / `allowed` string arrays remain in the API.
+  `POST /api/v1/admin/federation/block` adds a domain with reason atomically
+  for quick actions (delivery detail uses it and records an audit entry).

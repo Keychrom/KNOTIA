@@ -84,6 +84,9 @@ func loadPendingRetries(st *store.Memory) []*retryJob {
 		if job.Protocol != "" && job.Protocol != model.ProtocolKnotia {
 			continue
 		}
+		if job.DeadLetter {
+			continue
+		}
 		var act Activity
 		if err := json.Unmarshal(job.Activity, &act); err != nil {
 			continue

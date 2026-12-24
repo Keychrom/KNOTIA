@@ -93,6 +93,8 @@ type Memory struct {
 	federationMode   string // "open" or "allowlist"
 	blockedInstances map[string]bool
 	allowedInstances map[string]bool
+	blockedEntries   map[string]model.FederationEntry
+	allowedEntries   map[string]model.FederationEntry
 }
 
 // NewMemory creates an empty in-memory store.
@@ -140,6 +142,8 @@ func NewMemory() *Memory {
 		federationMode:        FederationModeOpen,
 		blockedInstances:      make(map[string]bool),
 		allowedInstances:      make(map[string]bool),
+		blockedEntries:        make(map[string]model.FederationEntry),
+		allowedEntries:        make(map[string]model.FederationEntry),
 	}
 }
 

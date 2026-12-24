@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.58 — Admin user management upgrade (current)
+## v0.8.59 — Delivery & federation operations upgrade (current)
+
+- [x] Keep dead-letter retry payloads (`dead_letter` flag on persisted retry jobs; skipped by auto-retry); KNP `RetryDelivery` / `DeliveryRetryable` with immediate manual attempt and fresh retry cycle
+- [x] Admin delivery APIs: summary + per-domain aggregates + domain filter on `GET /admin/deliveries`, `GET /admin/deliveries/{id}` detail/retryable, `POST /admin/deliveries/{id}/retry`, bulk `POST /admin/deliveries/retry` (max 100)
+- [x] Delivery log UI: summary cards, clickable detail panel (fields, reason, retry, block domain), single retry, bulk dead-letter retry, per-domain stats list with search/click filter
+- [x] Managed federation lists: block/allow cards with search, add with reason, bulk text add, remove, mode save, JSON export/import; reasons/timestamps/added_by persisted (`blocked_entries`/`allowed_entries`); `POST /admin/federation/block` quick block from delivery detail
+- [x] Tests (`server/knp/retry_test.go` manual dead-letter retry, `server/api/admin_deliveries_test.go` stats/detail/retry/federation entries); specs `core/web-pwa.md` §18, READMEs, roadmap, release `0.8.59.json`
+
+## v0.8.58 — Admin user management upgrade
 
 - [x] Admin Users search (display name / handle / username), role and status filters, sort (created asc/desc, name, last login), summary counters and clickable rows
 - [x] User detail panel: profile + stats + last login/post + media usage + linked identities + active sessions + API tokens + passkeys + recent audit + admin note (max 2000 chars)

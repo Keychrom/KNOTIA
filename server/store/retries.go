@@ -21,6 +21,19 @@ func (m *Memory) DeleteDeliveryRetry(deliveryID string) {
 	delete(m.retryJobs, deliveryID)
 }
 
+// GetDeliveryRetry returns a persisted delivery retry job by delivery ID.
+func (m *Memory) GetDeliveryRetry(deliveryID string) (model.DeliveryRetry, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	job, ok := m.retryJobs[deliveryID]
+	if !ok || job == nil {
+		return model.DeliveryRetry{}, false
+	}
+	cp := *job
+	cp.Activity = append([]byte(nil), job.Activity...)
+	return cp, true
+}
+
 // ListDeliveryRetries returns persisted delivery retry jobs.
 func (m *Memory) ListDeliveryRetries() []model.DeliveryRetry {
 	m.mu.RLock()

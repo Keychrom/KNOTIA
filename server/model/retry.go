@@ -15,4 +15,7 @@ type DeliveryRetry struct {
 	Activity      json.RawMessage `json:"activity"`
 	Attempts      int             `json:"attempts"`
 	NextAttemptAt time.Time       `json:"next_attempt_at"`
+	// DeadLetter marks an exhausted retry job whose payload is kept so an
+	// administrator can retry it manually. Such jobs are not auto-processed.
+	DeadLetter bool `json:"dead_letter,omitempty"`
 }

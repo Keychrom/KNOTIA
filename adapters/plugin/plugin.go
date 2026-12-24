@@ -70,6 +70,18 @@ type Status struct {
 	MaxRequestsPerMinute int        `json:"max_requests_per_minute"`
 }
 
+// TestResult is the outcome of an operator-triggered connectivity check
+// against a plugin's /capabilities endpoint.
+type TestResult struct {
+	OK           bool       `json:"ok"`
+	LatencyMS    int64      `json:"latency_ms"`
+	DisplayName  string     `json:"display_name,omitempty"`
+	Capabilities []string   `json:"capabilities,omitempty"`
+	CheckedAt    time.Time  `json:"checked_at"`
+	Error        string     `json:"error,omitempty"`
+	Status       Status     `json:"status"`
+}
+
 // ConfigFile is the JSON shape of KNOTIA_ADAPTER_PLUGINS.
 type ConfigFile struct {
 	Plugins []Config `json:"plugins"`
@@ -521,6 +533,62 @@ func (a *Adapter) post(ctx context.Context, op string, in any, out any) error {
 		}
 	}
 	return nil
+}
+
+// TestConnection performs a live connectivity check by requesting the
+// plugin's capability document, bypassing the capability cache. It records
+// success/failure in the sandbox health counters like any other request.
+func (a *Adapter) TestConnection(ctx context.Context) TestResult {
+	start := time.Now()
+	checkedAt := a.now().UTC()
+	data, err := a.doRequest(ctx, http.MethodGet, "capabilities", nil)
+	result := TestResult{LatencyMS: time.Since(start).Milliseconds(), CheckedAt: checkedAt}
+	if err != nil {
+		result.Error = err.Error()
+		result.Status = a.SandboxStatus()
+		return result
+	}
+	var set adapter.CapabilitySet
+	if err := json.Unmarshal(data, &set); err != nil {
+		result.Error = fmt.Sprintf("plugin %s: decode capabilities: %v", a.protocol, err)
+		result.Status = a.SandboxStatus()
+		return result
+	}
+	set.Protocol = a.protocol
+	if set.DisplayName == "" {
+		set.DisplayName = a.displayName
+	}
+	if len(a.allowedCaps) > 0 {
+		if set.Supports == nil {
+			set.Supports = make(map[adapter.Capability]adapter.SupportLevel)
+		}
+		for capability := range set.Supports {
+			if a.allowedCaps[capability] {
+				continue
+			}
+			set.Supports[capability] = adapter.SupportUnsupported
+			if set.Notes == nil {
+				set.Notes = make(map[adapter.Capability]string)
+			}
+			set.Notes[capability] = "disabled by plugin sandbox allowlist"
+		}
+	}
+	caps := make([]string, 0, len(set.Supports))
+	for _, c := range adapter.AllCapabilities {
+		if level := set.Level(c); level != adapter.SupportUnsupported && level != "" {
+			caps = append(caps, string(c)+":"+string(level))
+		}
+	}
+	result.OK = true
+	result.DisplayName = set.DisplayName
+	result.Capabilities = caps
+	result.Status = a.SandboxStatus()
+	a.mu.Lock()
+	cp := set
+	a.caps = &cp
+	a.capsAt = a.now()
+	a.mu.Unlock()
+	return result
 }
 
 // Capabilities fetches the plugin's capability declaration (cached for 5

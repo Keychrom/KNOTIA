@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.60 — Instance settings, maintenance, backup & media cleanup (current)
+## v0.8.61 — Admin security, audit search & announcement scheduling (current)
+
+- [x] Announcements: `publish_at` scheduling + draft/active/expired/scheduled states; `ActiveAt` respects publish time; due announcements detected by periodic sweep and list requests with SSE refresh; `expires_at` must follow `publish_at`; admin UI state badges and scheduling input
+- [x] Audit log: `store.AuditFilter` / `ListAuditFilter` / `ListAuditActions`; `GET /api/v1/admin/audit` supports `q`, `action` (prefix), `actor`, `target_type`, `target_id`, `from`/`to` (RFC 3339 or YYYY-MM-DD), `limit`, `format=json|csv`; CSV export with UTF-8 BOM, formula-injection neutralisation and `audit.export` audit entry; admin UI search/filter/export toolbar
+- [x] Plugin connectivity test: `plugin.Adapter.TestConnection` (live `/capabilities` probe bypassing cache, updates sandbox health), `plugins.Manager.Test`, `POST /api/v1/admin/plugins/{protocol}/test`, UI button + latency/capability/error result
+- [x] Step-up re-auth: `POST /api/v1/admin/reauth` (password check, 15-minute token) + `X-Admin-Reauth` enforcement on restore, anonymize, KNP key rotation, maintenance toggle, bulk settings reset and orphan media cleanup; `admin_reauth_required` setting/env; UI password dialog with token reuse
+- [x] Tests in `server/api/admin_v0861_test.go`; release `0.8.61.json`; specs, `README.md`, `README.ja.md`, `.env.example`, API metadata
+
+## v0.8.60 — Instance settings, maintenance, backup & media cleanup
 
 - [x] Settings UI: search, collapsible groups, modified-from-default badges + filter, per-item draft reset and server override reset, pre-save diff preview (password values masked), secret-free JSON export/import
 - [x] Maintenance mode (`maintenance_mode` / `maintenance_message` settings + env): non-admin non-GET `/api/` requests return 503 `maintenance_mode` + Retry-After; reads, login/logout, passkey login and password reset allowed; admins unaffected; banner and `maintenance_mode` in `/api/v1/auth/registration`

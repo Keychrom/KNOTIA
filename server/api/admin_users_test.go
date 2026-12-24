@@ -129,19 +129,20 @@ func TestAdminUserManagement(t *testing.T) {
 		t.Errorf("revoke sessions: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// Anonymization requires the exact username and clears the profile.
-	rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/admin/users/"+bobID+"/anonymize", map[string]any{"confirm": "wrong"}, adminToken)
+	// Anonymization requires the exact username and step-up confirmation.
+	reauth := adminReauth(t, h, adminToken)
+	rec, _ = doAdminReauthJSON(t, h, http.MethodPost, "/api/v1/admin/users/"+bobID+"/anonymize", map[string]any{"confirm": "wrong"}, adminToken, reauth)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("anonymize wrong confirm status=%d, want 400", rec.Code)
 	}
-	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/admin/users/"+bobID+"/anonymize", map[string]any{"confirm": "bob"}, adminToken)
+	rec, out = doAdminReauthJSON(t, h, http.MethodPost, "/api/v1/admin/users/"+bobID+"/anonymize", map[string]any{"confirm": "bob"}, adminToken, reauth)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("anonymize: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	if out["display_name"] != "削除済みユーザー" || out["disabled"] != true {
 		t.Errorf("anonymized view = %v", out)
 	}
-	if rec, _ := doJSON(t, h, http.MethodPost, "/api/v1/admin/users/"+adminID+"/anonymize", map[string]any{"confirm": "alice"}, adminToken); rec.Code != http.StatusBadRequest {
+	if rec, _ := doAdminReauthJSON(t, h, http.MethodPost, "/api/v1/admin/users/"+adminID+"/anonymize", map[string]any{"confirm": "alice"}, adminToken, reauth); rec.Code != http.StatusBadRequest {
 		t.Errorf("self anonymize status=%d, want 400", rec.Code)
 	}
 }

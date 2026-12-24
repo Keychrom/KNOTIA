@@ -1,10 +1,13 @@
 package api
 
 import (
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/model"
@@ -141,11 +144,112 @@ func (s *Server) handleAdminDeletePost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func parseAuditBound(raw string, endOfDay bool) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t.UTC(), nil
+	}
+	if t, err := time.Parse("2006-01-02", raw); err == nil {
+		t = t.UTC()
+		if endOfDay {
+			t = t.Add(24*time.Hour - time.Nanosecond)
+		}
+		return t, nil
+	}
+	return time.Time{}, fmt.Errorf("%w: from/to must be RFC 3339 or YYYY-MM-DD", interop.ErrInvalidInput)
+}
+
+func auditCSVField(raw string) string {
+	// Neutralise spreadsheet formula injection for exported operator data.
+	trimmed := strings.TrimSpace(raw)
+	if trimmed != "" {
+		switch trimmed[0] {
+		case '=', '+', '-', '@':
+			return "'" + raw
+		}
+	}
+	return raw
+}
+
 func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r); !ok {
+	current, ok := s.requireAdmin(w, r)
+	if !ok {
 		return
 	}
-	limit := queryInt(r, "limit", 100, 1, 500)
-	entries := s.store.ListAudit(limit)
-	writeJSON(w, http.StatusOK, map[string]any{"entries": entries, "count": len(entries)})
+	q := r.URL.Query()
+	from, err := parseAuditBound(q.Get("from"), false)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	to, err := parseAuditBound(q.Get("to"), true)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if !from.IsZero() && !to.IsZero() && to.Before(from) {
+		s.writeError(w, newInvalidInput("to must be after from"))
+		return
+	}
+	format := strings.ToLower(strings.TrimSpace(q.Get("format")))
+	if format == "" {
+		format = "json"
+	}
+	if format != "json" && format != "csv" {
+		s.writeError(w, newInvalidInput("format must be json or csv"))
+		return
+	}
+	defaultLimit := 100
+	if format == "csv" {
+		defaultLimit = 5000
+	}
+	limit := queryInt(r, "limit", defaultLimit, 1, 5000)
+	filter := store.AuditFilter{
+		Query:      q.Get("q"),
+		Action:     q.Get("action"),
+		Actor:      q.Get("actor"),
+		TargetType: q.Get("target_type"),
+		TargetID:   q.Get("target_id"),
+		From:       from,
+		To:         to,
+		Limit:      limit,
+	}
+	entries := s.store.ListAuditFilter(filter)
+	if format == "csv" {
+		s.audit(current, "audit.export", "audit", "csv", fmt.Sprintf("%d entries", len(entries)))
+		filename := "knotia-audit-" + s.clock().UTC().Format("20060102-150405") + ".csv"
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte{0xef, 0xbb, 0xbf})
+		cw := csv.NewWriter(w)
+		_ = cw.Write([]string{"created_at", "actor_id", "actor_handle", "action", "target_type", "target_id", "detail", "id"})
+		for _, e := range entries {
+			_ = cw.Write([]string{
+				e.CreatedAt.UTC().Format(time.RFC3339),
+				auditCSVField(e.ActorID),
+				auditCSVField(e.ActorHandle),
+				auditCSVField(e.Action),
+				auditCSVField(e.TargetType),
+				auditCSVField(e.TargetID),
+				auditCSVField(e.Detail),
+				e.ID,
+			})
+		}
+		cw.Flush()
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"entries": entries,
+		"count":   len(entries),
+		"actions": s.store.ListAuditActions(),
+		"filters": map[string]any{
+			"q": q.Get("q"), "action": q.Get("action"), "actor": q.Get("actor"),
+			"target_type": q.Get("target_type"), "target_id": q.Get("target_id"),
+			"from": q.Get("from"), "to": q.Get("to"), "limit": strconv.Itoa(limit),
+		},
+	})
 }

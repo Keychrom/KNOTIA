@@ -4,6 +4,7 @@
 package plugins
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -81,6 +82,10 @@ type sandboxResetter interface {
 	ResetSandbox()
 }
 
+type connectionTester interface {
+	TestConnection(ctx context.Context) plugin.TestResult
+}
+
 // Statuses returns sandbox/health snapshots for currently registered plugins,
 // keyed by lower-case protocol.
 func (m *Manager) Statuses() map[string]plugin.Status {
@@ -117,6 +122,23 @@ func (m *Manager) Reset(protocol string) error {
 	}
 	resetter.ResetSandbox()
 	return nil
+}
+
+// Test performs an operator-triggered connectivity check against the
+// registered plugin for protocol. It reports an error only when the plugin is
+// missing or cannot be tested; connectivity failures are returned in the
+// result with OK=false.
+func (m *Manager) Test(ctx context.Context, protocol string) (plugin.TestResult, error) {
+	key := model.Protocol(strings.ToLower(strings.TrimSpace(protocol)))
+	ad, ok := m.registry.Get(key)
+	if !ok {
+		return plugin.TestResult{}, fmt.Errorf("plugin %s is not registered", strings.TrimSpace(protocol))
+	}
+	tester, ok := ad.(connectionTester)
+	if !ok {
+		return plugin.TestResult{}, fmt.Errorf("plugin %s does not support connectivity tests", key)
+	}
+	return tester.TestConnection(ctx), nil
 }
 
 // SetOnChange registers a callback invoked after a successful reload/save.

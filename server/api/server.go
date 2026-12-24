@@ -130,6 +130,10 @@ type Server struct {
 	concrntIngester  ConcrntIngester
 	nostrBridge      NostrBridge
 	pluginManager    PluginManager
+	announcedMu      sync.Mutex
+	announcedSched   map[string]bool
+	reauthMu         sync.Mutex
+	reauthTokens     map[string]adminReauthGrant
 }
 
 // SetCORSOrigin changes the allowed browser origin at runtime.
@@ -448,10 +452,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/admin/reports/{id}/resolve", s.handleAdminResolveReport)
 	mux.HandleFunc("DELETE /api/v1/admin/posts/{id}", s.handleAdminDeletePost)
 	mux.HandleFunc("GET /api/v1/admin/audit", s.handleAdminAudit)
+	mux.HandleFunc("POST /api/v1/admin/reauth", s.handleAdminReauth)
 	mux.HandleFunc("POST /api/v1/admin/knp/rotate-key", s.handleAdminRotateKNPKey)
 	mux.HandleFunc("GET /api/v1/admin/plugins", s.handleAdminListPlugins)
 	mux.HandleFunc("PUT /api/v1/admin/plugins", s.handleAdminUpdatePlugins)
 	mux.HandleFunc("POST /api/v1/admin/plugins/{protocol}/reset", s.handleAdminResetPlugin)
+	mux.HandleFunc("POST /api/v1/admin/plugins/{protocol}/test", s.handleAdminTestPlugin)
 	mux.HandleFunc("GET /api/v1/admin/relays", s.handleAdminListRelays)
 	mux.HandleFunc("POST /api/v1/admin/relays", s.handleAdminAddRelay)
 	mux.HandleFunc("PATCH /api/v1/admin/relays/{id}", s.handleAdminUpdateRelay)

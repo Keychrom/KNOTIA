@@ -398,6 +398,7 @@ export interface AnnouncementInfo {
 	created_by: string;
 	created_at: string;
 	updated_at: string;
+	publish_at?: string;
 	expires_at?: string;
 }
 
@@ -881,6 +882,46 @@ export interface AuditEntry {
 	created_at: string;
 }
 
+export interface AdminAuditQuery {
+	q?: string;
+	action?: string;
+	actor?: string;
+	target_type?: string;
+	target_id?: string;
+	from?: string;
+	to?: string;
+	limit?: number;
+}
+
+export interface AdminAuditResponse {
+	entries: AuditEntry[];
+	count: number;
+	actions?: string[];
+}
+
+export interface PluginTestResult {
+	ok: boolean;
+	latency_ms: number;
+	display_name?: string;
+	capabilities?: string[];
+	checked_at: string;
+	error?: string;
+	status: PluginSandboxStatus;
+}
+
+export interface PluginTestResponse {
+	protocol: string;
+	ok: boolean;
+	result: PluginTestResult;
+	status: PluginSandboxStatus;
+}
+
+export interface AdminReauthResponse {
+	reauth_token: string;
+	expires_at: string;
+	expires_in: number;
+}
+
 export interface AdminOverview {
 	instance: string;
 	accounts: number;
@@ -922,6 +963,10 @@ export class ApiError extends Error {
 // development Vite proxies /api, /knp, /.well-known and /healthz to the API.
 // Set VITE_API_BASE only when the API lives on a different origin.
 export const API_BASE = (import.meta.env.VITE_API_BASE ?? '').replace(/\/$/, '');
+
+function reauthHeaders(token?: string): Record<string, string> {
+	return token ? { 'X-Admin-Reauth': token } : {};
+}
 
 export function apiBaseLabel(): string {
 	if (API_BASE) return API_BASE;
@@ -1276,10 +1321,16 @@ export const api = {
 			`/api/v1/admin/users/${encodeURIComponent(id)}/password-reset`,
 			{ method: 'POST' }
 		),
-	adminAnonymizeUser: (id: string, confirm: string) =>
+	adminAnonymizeUser: (id: string, confirm: string, reauthToken?: string) =>
 		request<AdminUser>(`/api/v1/admin/users/${encodeURIComponent(id)}/anonymize`, {
 			method: 'POST',
+			headers: reauthHeaders(reauthToken),
 			body: JSON.stringify({ confirm })
+		}),
+	adminReauth: (password: string) =>
+		request<AdminReauthResponse>('/api/v1/admin/reauth', {
+			method: 'POST',
+			body: JSON.stringify({ password })
 		}),
 	adminRegistration: () => request<AdminRegistrationResponse>('/api/v1/admin/registration'),
 	adminUpdateRegistration: (policy: string) =>
@@ -1317,8 +1368,19 @@ export const api = {
 		}),
 	adminDeletePost: (id: string) =>
 		request<void>(`/api/v1/admin/posts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-	adminAudit: (limit = 100) =>
-		request<{ entries: AuditEntry[]; count: number }>(`/api/v1/admin/audit?limit=${limit}`),
+	adminAudit: (params: AdminAuditQuery = {}) => {
+		const query = new URLSearchParams();
+		if (params.q) query.set('q', params.q);
+		if (params.action) query.set('action', params.action);
+		if (params.actor) query.set('actor', params.actor);
+		if (params.target_type) query.set('target_type', params.target_type);
+		if (params.target_id) query.set('target_id', params.target_id);
+		if (params.from) query.set('from', params.from);
+		if (params.to) query.set('to', params.to);
+		if (params.limit) query.set('limit', String(params.limit));
+		const qs = query.toString();
+		return request<AdminAuditResponse>(`/api/v1/admin/audit${qs ? `?${qs}` : ''}`);
+	},
 	createReport: (body: { target_type: 'post' | 'account'; target_id: string; reason: string }) =>
 		request<ReportItem>('/api/v1/reports', { method: 'POST', body: JSON.stringify(body) }),
 	adminSettings: () => request<AdminSettingsResponse>('/api/v1/admin/settings'),
@@ -1327,9 +1389,10 @@ export const api = {
 			method: 'PATCH',
 			body: JSON.stringify({ values })
 		}),
-	adminResetSettings: (keys?: string[]) =>
+	adminResetSettings: (keys?: string[], reauthToken?: string) =>
 		request<AdminSettingsResponse>('/api/v1/admin/settings/reset', {
 			method: 'POST',
+			headers: reauthHeaders(reauthToken),
 			body: JSON.stringify(keys ? { keys } : {})
 		}),
 	adminImportSettings: (values: Record<string, string>) =>
@@ -1337,22 +1400,28 @@ export const api = {
 			'/api/v1/admin/settings/import',
 			{ method: 'POST', body: JSON.stringify({ format: 'knotia-settings', values }) }
 		),
-	adminSetMaintenance: (enabled: boolean, message = '') =>
+	adminSetMaintenance: (enabled: boolean, message = '', reauthToken?: string) =>
 		request<{ maintenance_mode: boolean; maintenance_message: string }>('/api/v1/admin/maintenance', {
 			method: 'POST',
+			headers: reauthHeaders(reauthToken),
 			body: JSON.stringify({ enabled, message })
 		}),
-	adminRestoreBackup: (snapshot: unknown) =>
+	adminRestoreBackup: (snapshot: unknown, reauthToken?: string) =>
 		request<{ status: string; accounts: number; posts: number; note: string }>('/api/v1/admin/restore', {
 			method: 'POST',
+			headers: reauthHeaders(reauthToken),
 			body: JSON.stringify({ confirm: 'RESTORE', snapshot })
 		}),
 	adminMediaStats: () =>
 		request<AdminMediaStats>('/api/v1/admin/media/stats'),
-	adminCleanupMedia: (olderThanHours = 0) =>
+	adminCleanupMedia: (olderThanHours = 0, reauthToken?: string) =>
 		request<{ deleted: number; bytes_freed: number; stats: AdminMediaStats }>(
 			'/api/v1/admin/media/cleanup',
-			{ method: 'POST', body: JSON.stringify({ confirm: true, older_than_hours: olderThanHours }) }
+			{
+				method: 'POST',
+				headers: reauthHeaders(reauthToken),
+				body: JSON.stringify({ confirm: true, older_than_hours: olderThanHours })
+			}
 		),
 	adminFederation: () => request<FederationPolicy>('/api/v1/admin/federation'),
 	adminFederationUpdate: (policy: {
@@ -1383,6 +1452,10 @@ export const api = {
 			`/api/v1/admin/plugins/${encodeURIComponent(protocol)}/reset`,
 			{ method: 'POST' }
 		),
+	adminTestPlugin: (protocol: string) =>
+		request<PluginTestResponse>(`/api/v1/admin/plugins/${encodeURIComponent(protocol)}/test`, {
+			method: 'POST'
+		}),
 	adminAddRelay: (body: { protocol: string; url: string; label?: string; enabled?: boolean }) =>
 		request<{ relay: RelayInfo }>('/api/v1/admin/relays', {
 			method: 'POST',
@@ -1395,11 +1468,12 @@ export const api = {
 		}),
 	adminDeleteRelay: (id: string) =>
 		request<void>(`/api/v1/admin/relays/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-	adminRotateKNPKey: (graceSeconds?: number) =>
+	adminRotateKNPKey: (graceSeconds?: number, reauthToken?: string) =>
 		request<{
 			rotation: { keyId: string; publicKey: string; previous_keys: number; grace_until: string };
 		}>('/api/v1/admin/knp/rotate-key', {
 			method: 'POST',
+			headers: reauthHeaders(reauthToken),
 			body: JSON.stringify(graceSeconds ? { grace_seconds: graceSeconds } : {})
 		}),
 	adminDeliveries: (params: { status?: string; dead_letter?: boolean; domain?: string } = {}) => {
@@ -1487,6 +1561,7 @@ export const api = {
 		title: string;
 		body: string;
 		active?: boolean;
+		publish_at?: string;
 		expires_at?: string;
 	}) =>
 		request<{ announcement: AnnouncementInfo }>('/api/v1/admin/announcements', {
@@ -1495,7 +1570,13 @@ export const api = {
 		}),
 	adminUpdateAnnouncement: (
 		id: string,
-		body: { title?: string; body?: string; active?: boolean; expires_at?: string }
+		body: {
+			title?: string;
+			body?: string;
+			active?: boolean;
+			publish_at?: string;
+			expires_at?: string;
+		}
 	) =>
 		request<{ announcement: AnnouncementInfo }>(
 			`/api/v1/admin/announcements/${encodeURIComponent(id)}`,

@@ -49,7 +49,7 @@ optional `warning`, effective `value`, `default`, and `source`
 | 永続化 | `state_file`, `database_url` | restart |
 | メディア | `media_storage`, `media_dir`, `s3_endpoint`, `s3_bucket`, `s3_access_key`, `s3_secret_key`, `s3_region`, `s3_prefix` | yes |
 | 連合・フィード | `nostr_relays`, `atproto_jetstream`, `concrnt_servers`, `matrix_homeserver`, `matrix_access_token`, `feeds_allow_private`, `adapter_plugins`, `demo` | except `adapter_plugins`, `demo` |
-| 認証・投稿 | `registration_policy`, `rpid`, `rp_origins`, `edit_window` | yes |
+| 認証・投稿 | `admin_reauth_required`, `registration_policy`, `rpid`, `rp_origins`, `edit_window` | yes |
 | 外部サービス連携 | `linoa_client_id`, `linoa_default_server`, `linoa_redirect_uri` | yes |
 
 Startup-only values take effect on the next process start (the Web UI marks
@@ -175,3 +175,29 @@ localStorage `knotia-chat-unread-v1`.
   endpoints (login, logout, password-reset, passkey login, ATProto OAuth
   callback) receive `503 maintenance_mode` with `Retry-After: 600`. Admins are
   unaffected; `/api/v1/auth/registration` exposes `maintenance_mode`.
+
+### Admin step-up re-authentication (v0.8.61)
+
+- `POST /api/v1/admin/reauth` (`{ "password" }`, admin session) verifies the
+  admin's password and issues a random token valid for 15 minutes:
+  `{ "reauth_token", "expires_at", "expires_in" }`. Failures return `403
+  invalid_credentials`; success appends `admin.reauth`.
+- Sensitive endpoints require the token in the `X-Admin-Reauth` header while
+  `admin_reauth_required` is true (default): snapshot restore, account
+  anonymization, KNP key rotation, maintenance toggle, bulk settings reset
+  (empty key list or more than one key) and orphan media cleanup. Missing or
+  invalid tokens return `403 reauth_required`.
+- `admin_reauth_required` (env `KNOTIA_ADMIN_REAUTH_REQUIRED`, default `true`)
+  is a runtime boolean setting. Disabling it restores confirmation-only
+  behavior.
+
+### Audit log queries and export (v0.8.61)
+
+- `GET /api/v1/admin/audit` accepts `q` (whitespace-separated terms matched
+  against action, actor, target, detail and id), `action` (case-insensitive
+  prefix), `actor`, `target_type`, `target_id`, `from`/`to` (RFC 3339 or
+  `YYYY-MM-DD`, inclusive) and `limit` (1–5000).
+- `format=csv` returns UTF-8 (with BOM) CSV with header
+  `created_at,actor_id,actor_handle,action,target_type,target_id,detail,id`,
+  neutralised leading `= + - @` characters and an `audit.export` audit entry.
+- JSON responses include distinct `actions` for filter menus.

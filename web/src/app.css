@@ -7542,3 +7542,97 @@ body {
 		width: 100%;
 	}
 }
+
+/* ---------- v0.8.61: audit search/export, announcement scheduling & plugin test ---------- */
+
+.admin-audit-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 4px 0 12px;
+}
+
+.admin-audit-toolbar input[type='search'],
+.admin-audit-toolbar input[type='text'],
+.admin-audit-toolbar select,
+.admin-audit-toolbar input[type='datetime-local'] {
+	padding: 7px 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--input-bg);
+	color: var(--text);
+	font-size: 13px;
+	outline: none;
+}
+
+.admin-audit-toolbar input[type='search'] {
+	flex: 1 1 240px;
+	min-width: 0;
+}
+
+.admin-audit-toolbar input[type='text'] {
+	flex: 0 1 160px;
+	min-width: 0;
+}
+
+.admin-audit-date {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.announcement-state-active {
+	color: var(--ok);
+	border-color: var(--ok);
+}
+
+.announcement-state-scheduled {
+	color: var(--warn);
+	border-color: var(--warn);
+}
+
+.announcement-state-draft {
+	color: var(--muted);
+}
+
+.announcement-state-expired {
+	color: var(--err);
+	border-color: var(--err);
+}
+
+.plugin-test-result {
+	margin-top: 8px;
+	padding: 8px 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.plugin-test-result.is-ok {
+	border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+	background: color-mix(in srgb, var(--ok) 10%, var(--bg-elev));
+	color: var(--text);
+}
+
+.plugin-test-result.is-ng {
+	border-color: color-mix(in srgb, var(--err) 45%, var(--border));
+	background: var(--danger-soft);
+	color: var(--err);
+}
+
+@media (max-width: 760px) {
+	.admin-audit-toolbar input[type='search'],
+	.admin-audit-toolbar input[type='text'],
+	.admin-audit-toolbar select,
+	.admin-audit-date {
+		flex: 1 1 100%;
+	}
+	.admin-audit-date input {
+		flex: 1;
+	}
+	.admin-audit-toolbar button {
+		flex: 1;
+	}
+}

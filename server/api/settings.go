@@ -58,6 +58,7 @@ func adminSettingDefs() []settingDef {
 		{Group: "連合・フィード", Key: "adapter_plugins", Env: "KNOTIA_ADAPTER_PLUGINS", Label: "アダプタプラグイン設定ファイル", Description: "外部 HTTP アダプタプラグインの設定ファイルパス。空欄時は var/adapter-plugins.json を使用します。通常は管理画面の「プラグイン」タブから編集・即時反映できます。", Type: "string", Runtime: false, Warning: "保存先パスの変更は再起動後に反映されます。"},
 		{Group: "連合・フィード", Key: "demo", Env: "KNOTIA_DEMO", Label: "デモデータを投入", Description: "起動時にシミュレートされたデモデータを投入します（開発用）。", Type: "bool", Runtime: false, Warning: "再起動後に反映されます。"},
 		// 認証・投稿
+		{Group: "認証・投稿", Key: "admin_reauth_required", Env: "KNOTIA_ADMIN_REAUTH_REQUIRED", Label: "危険操作の管理者再認証", Description: "有効にすると、バックアップ復元・アカウント匿名化・KNP 鍵ローテーション・メンテナンス切替・全設定リセット・孤立メディア削除の前に管理者パスワードでの再認証を要求します（再認証トークンは15分間有効）。", Type: "bool", Runtime: true},
 		{Group: "認証・投稿", Key: "registration_policy", Env: "KNOTIA_REGISTRATION_POLICY", Label: "新規登録ポリシー", Description: "open=オープン / approval=承認制 / invite=招待制 / closed=新規登録お断り。保存直後に反映されます。", Type: "select", Options: []string{"open", "approval", "invite", "closed"}, Runtime: true, Required: true},
 		{Group: "認証・投稿", Key: "rpid", Env: "KNOTIA_RPID", Label: "パスキー RP ID", Description: "WebAuthn の Relying Party ID。空欄でドメインを使用。", Type: "string", Runtime: true, Warning: "変更すると既存のパスキーが使えなくなる場合があります。"},
 		{Group: "認証・投稿", Key: "rp_origins", Env: "KNOTIA_RP_ORIGINS", Label: "パスキー許可 Origin", Description: "WebAuthn で許可する Origin（カンマ区切り）。空欄で公開ベース URL を使用。", Type: "string", Runtime: true},

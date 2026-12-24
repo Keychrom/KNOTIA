@@ -347,6 +347,9 @@ func (s *Server) handleAdminRotateKNPKey(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	if !s.requireAdminReauth(w, r, current) {
+		return
+	}
 	if s.knpKeys == nil {
 		s.writeError(w, newAPIError(http.StatusNotImplemented, "not_implemented", "KNP key rotation is not available"))
 		return

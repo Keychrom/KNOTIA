@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	pluginpkg "github.com/knotia-project/knotia/adapters/plugin"
 	"github.com/knotia-project/knotia/server/interop"
@@ -17,6 +19,12 @@ type PluginManager interface {
 	Save(configs []pluginpkg.Config) error
 	Statuses() map[string]pluginpkg.Status
 	Reset(protocol string) error
+}
+
+// PluginTester is an optional interface implemented by plugin managers that
+// support operator-triggered connectivity checks.
+type PluginTester interface {
+	Test(ctx context.Context, protocol string) (pluginpkg.TestResult, error)
 }
 
 // SetPluginManager enables admin management of external adapter plugins.
@@ -175,4 +183,41 @@ func (s *Server) handleAdminResetPlugin(w http.ResponseWriter, r *http.Request) 
 		status = &cp
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"protocol": protocol, "reset": true, "status": status})
+}
+
+// handleAdminTestPlugin performs a live connectivity probe against a
+// registered plugin and records the outcome in its sandbox health counters.
+func (s *Server) handleAdminTestPlugin(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if s.pluginManager == nil {
+		s.writeError(w, newAPIError(http.StatusNotImplemented, "not_implemented", "plugin manager is not configured"))
+		return
+	}
+	tester, ok := s.pluginManager.(PluginTester)
+	if !ok {
+		s.writeError(w, newAPIError(http.StatusNotImplemented, "not_implemented", "plugin manager does not support connectivity tests"))
+		return
+	}
+	protocol := strings.ToLower(strings.TrimSpace(r.PathValue("protocol")))
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	res, err := tester.Test(ctx, protocol)
+	if err != nil {
+		s.writeError(w, newAPIError(http.StatusNotFound, "not_found", err.Error()))
+		return
+	}
+	detail := "ok"
+	if res.OK {
+		detail = fmt.Sprintf("ok %dms", res.LatencyMS)
+	} else {
+		detail = "failed: " + res.Error
+	}
+	s.audit(current, "plugins.test", "plugins", protocol, detail)
+	s.hub.publish("refresh", map[string]any{"topic": "plugins"})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"protocol": protocol, "ok": res.OK, "result": res, "status": res.Status,
+	})
 }

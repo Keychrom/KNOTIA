@@ -47,6 +47,15 @@ func newTestServer(t *testing.T) (http.Handler, *store.Memory, *api.Server) {
 
 func doJSON(t *testing.T, h http.Handler, method, path string, body any, token ...string) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()
+	headers := map[string]string{}
+	if len(token) > 0 && token[0] != "" {
+		headers["Authorization"] = "Bearer " + token[0]
+	}
+	return doJSONHeaders(t, h, method, path, body, headers)
+}
+
+func doJSONHeaders(t *testing.T, h http.Handler, method, path string, body any, headers map[string]string) (*httptest.ResponseRecorder, map[string]any) {
+	t.Helper()
 	var reader io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -59,8 +68,8 @@ func doJSON(t *testing.T, h http.Handler, method, path string, body any, token .
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if len(token) > 0 && token[0] != "" {
-		req.Header.Set("Authorization", "Bearer "+token[0])
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -69,6 +78,30 @@ func doJSON(t *testing.T, h http.Handler, method, path string, body any, token .
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
 	}
 	return rec, out
+}
+
+// adminReauth fetches a step-up token for the signed-in admin account.
+func adminReauth(t *testing.T, h http.Handler, adminToken string) string {
+	t.Helper()
+	rec, out := doJSON(t, h, http.MethodPost, "/api/v1/admin/reauth", map[string]any{"password": testPassword}, adminToken)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin reauth: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	tok, _ := out["reauth_token"].(string)
+	if tok == "" {
+		t.Fatalf("admin reauth: missing token in %s", rec.Body.String())
+	}
+	return tok
+}
+
+// doAdminReauthJSON sends an admin request with Authorization and
+// X-Admin-Reauth headers.
+func doAdminReauthJSON(t *testing.T, h http.Handler, method, path string, body any, adminToken, reauthToken string) (*httptest.ResponseRecorder, map[string]any) {
+	t.Helper()
+	return doJSONHeaders(t, h, method, path, body, map[string]string{
+		"Authorization": "Bearer " + adminToken,
+		"X-Admin-Reauth": reauthToken,
+	})
 }
 
 func registerAccount(t *testing.T, h http.Handler, username string) (id, token string, account map[string]any) {

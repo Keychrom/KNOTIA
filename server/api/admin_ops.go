@@ -85,6 +85,9 @@ func (s *Server) handleAdminSetMaintenance(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
+	if !s.requireAdminReauth(w, r, current) {
+		return
+	}
 	var req struct {
 		Enabled *bool  `json:"enabled"`
 		Message string `json:"message"`
@@ -176,6 +179,9 @@ func (s *Server) handleAdminResetSettings(w http.ResponseWriter, r *http.Request
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
+		return
+	}
+	if (len(req.Keys) == 0 || len(req.Keys) > 1) && !s.requireAdminReauth(w, r, current) {
 		return
 	}
 	defs := adminSettingDefs()
@@ -384,6 +390,9 @@ func (s *Server) handleAdminBackupRestore(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	if !s.requireAdminReauth(w, r, current) {
+		return
+	}
 	restoreMu.Lock()
 	if restoreInFlight {
 		restoreMu.Unlock()
@@ -510,6 +519,9 @@ func (s *Server) handleAdminMediaStats(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAdminCleanupOrphanMedia(w http.ResponseWriter, r *http.Request) {
 	current, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	if !s.requireAdminReauth(w, r, current) {
 		return
 	}
 	var req struct {

@@ -289,6 +289,7 @@ func (s *Server) handlePublishDraft(w http.ResponseWriter, r *http.Request) {
 // Failed drafts are kept with status "failed" and the error message. It is
 // called periodically by the server process.
 func (s *Server) ProcessDueScheduled(ctx context.Context) {
+	s.ProcessDueAnnouncements()
 	now := s.clock().UTC()
 	for _, due := range s.store.ListDueScheduled(now) {
 		draft := due

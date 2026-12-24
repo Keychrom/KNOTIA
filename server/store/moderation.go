@@ -76,17 +76,93 @@ func (m *Memory) AppendAudit(entry model.AuditEntry) {
 	m.audit = append(m.audit, entry)
 }
 
+// AuditFilter narrows ListAuditFilter results. Empty fields match everything.
+type AuditFilter struct {
+	Query      string
+	Action     string
+	Actor      string
+	TargetType string
+	TargetID   string
+	From       time.Time
+	To         time.Time
+	Limit      int
+}
+
+func (f AuditFilter) matches(e model.AuditEntry) bool {
+	if !f.From.IsZero() && e.CreatedAt.Before(f.From) {
+		return false
+	}
+	if !f.To.IsZero() && e.CreatedAt.After(f.To) {
+		return false
+	}
+	if f.Action != "" && !strings.HasPrefix(strings.ToLower(e.Action), f.Action) {
+		return false
+	}
+	if f.TargetType != "" && strings.ToLower(e.TargetType) != f.TargetType {
+		return false
+	}
+	if f.TargetID != "" && !strings.Contains(strings.ToLower(e.TargetID), f.TargetID) {
+		return false
+	}
+	if f.Actor != "" &&
+		!strings.Contains(strings.ToLower(e.ActorID), f.Actor) &&
+		!strings.Contains(strings.ToLower(e.ActorHandle), f.Actor) {
+		return false
+	}
+	if f.Query != "" {
+		haystack := strings.ToLower(strings.Join([]string{
+			e.ID, e.Action, e.ActorID, e.ActorHandle, e.TargetType, e.TargetID, e.Detail,
+		}, "\n"))
+		for _, term := range strings.Fields(f.Query) {
+			if !strings.Contains(haystack, term) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // ListAudit returns audit entries newest first, up to limit.
 func (m *Memory) ListAudit(limit int) []model.AuditEntry {
+	return m.ListAuditFilter(AuditFilter{Limit: limit})
+}
+
+// ListAuditFilter returns audit entries newest first matching filter, up to
+// filter.Limit (0 or negative means no limit).
+func (m *Memory) ListAuditFilter(filter AuditFilter) []model.AuditEntry {
+	filter.Action = strings.ToLower(strings.TrimSpace(filter.Action))
+	filter.Actor = strings.ToLower(strings.TrimSpace(filter.Actor))
+	filter.TargetType = strings.ToLower(strings.TrimSpace(filter.TargetType))
+	filter.TargetID = strings.ToLower(strings.TrimSpace(filter.TargetID))
+	filter.Query = strings.ToLower(strings.TrimSpace(filter.Query))
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]model.AuditEntry, 0, len(m.audit))
 	for i := len(m.audit) - 1; i >= 0; i-- {
+		if !filter.matches(m.audit[i]) {
+			continue
+		}
 		out = append(out, m.audit[i])
-		if limit > 0 && len(out) >= limit {
+		if filter.Limit > 0 && len(out) >= filter.Limit {
 			break
 		}
 	}
+	return out
+}
+
+// ListAuditActions returns the distinct audit action names, sorted.
+func (m *Memory) ListAuditActions() []string {
+	m.mu.RLock()
+	seen := make(map[string]bool)
+	for _, e := range m.audit {
+		seen[e.Action] = true
+	}
+	m.mu.RUnlock()
+	out := make([]string, 0, len(seen))
+	for action := range seen {
+		out = append(out, action)
+	}
+	sort.Strings(out)
 	return out
 }
 

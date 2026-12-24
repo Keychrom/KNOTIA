@@ -56,7 +56,8 @@ func TestAdminKNPKeyRotationAndRemoteEndpoints(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("non-admin rotate status=%d, want 403", rec.Code)
 	}
-	rec, out := doJSON(t, h, http.MethodPost, "/api/v1/admin/knp/rotate-key", map[string]any{}, adminToken)
+	reauth := adminReauth(t, h, adminToken)
+	rec, out := doAdminReauthJSON(t, h, http.MethodPost, "/api/v1/admin/knp/rotate-key", map[string]any{}, adminToken, reauth)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin rotate: status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -67,12 +68,12 @@ func TestAdminKNPKeyRotationAndRemoteEndpoints(t *testing.T) {
 	if rot.grace != 7*24*time.Hour {
 		t.Errorf("default grace = %v, want 7 days", rot.grace)
 	}
-	rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/admin/knp/rotate-key", map[string]any{"grace_seconds": 3600}, adminToken)
+	rec, _ = doAdminReauthJSON(t, h, http.MethodPost, "/api/v1/admin/knp/rotate-key", map[string]any{"grace_seconds": 3600}, adminToken, reauth)
 	if rec.Code != http.StatusOK || rot.grace != time.Hour {
 		t.Errorf("grace rotation: status=%d grace=%v", rec.Code, rot.grace)
 	}
 	for _, bad := range []int{30, -1, 91 * 24 * 3600} {
-		rec, _ = doJSON(t, h, http.MethodPost, "/api/v1/admin/knp/rotate-key", map[string]any{"grace_seconds": bad}, adminToken)
+		rec, _ = doAdminReauthJSON(t, h, http.MethodPost, "/api/v1/admin/knp/rotate-key", map[string]any{"grace_seconds": bad}, adminToken, reauth)
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("grace_seconds=%d status=%d, want 400", bad, rec.Code)
 		}

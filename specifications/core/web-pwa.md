@@ -426,3 +426,19 @@ For viewports `<= 760px`:
   accounts not present in the backup are gone afterwards (the UI warns the user
   to sign in again). Backup files contain password hashes and OAuth tokens and
   must be stored securely.
+
+## 20. Audit log, scheduled announcements, plugin test & step-up re-auth UI (v0.8.61)
+
+- Admin → 監査ログ: search box (terms across action/actor/target/detail),
+  action select (populated from server `actions`), actor filter, from/to
+  `datetime-local` bounds, filter/clear buttons and CSV export download.
+- Admin → お知らせ: form includes a 予約公開 `datetime-local` input; rows show
+  a state badge (下書き / 予約公開 / 公開中 / 期限切れ) and scheduled time.
+- Admin → プラグイン: each registered plugin exposes a 疎通テスト button that
+  calls `POST /api/v1/admin/plugins/{protocol}/test` and displays latency,
+  display name, capabilities or the error, refreshing sandbox status.
+- Destructive admin actions (restore backup, anonymize user, rotate KNP key,
+  maintenance toggle, bulk settings reset, orphan media cleanup) first require
+  `POST /api/v1/admin/reauth`; the password dialog stays open until verification
+  succeeds and the token is reused for up to 15 minutes. When
+  `admin_reauth_required` is false the dialog is skipped.

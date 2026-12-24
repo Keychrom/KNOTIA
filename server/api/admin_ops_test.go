@@ -22,10 +22,15 @@ func TestAdminMaintenanceMode(t *testing.T) {
 	}
 	defaults := map[string]string{"maintenance_mode": "false", "maintenance_message": ""}
 	srv.SetSettings(settingsStore, defaults, nil)
+	reauth := adminReauth(t, h, adminToken)
 
-	rec, out := doJSON(t, h, http.MethodPost, "/api/v1/admin/maintenance", map[string]any{
+	// Without step-up confirmation enabling maintenance is refused.
+	if rec, out := doJSON(t, h, http.MethodPost, "/api/v1/admin/maintenance", map[string]any{"enabled": true}, adminToken); rec.Code != http.StatusForbidden || errorCode(t, out) != "reauth_required" {
+		t.Fatalf("maintenance without reauth: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec, out := doAdminReauthJSON(t, h, http.MethodPost, "/api/v1/admin/maintenance", map[string]any{
 		"enabled": true, "message": "定期メンテナンス中",
-	}, adminToken)
+	}, adminToken, reauth)
 	if rec.Code != http.StatusOK || out["maintenance_mode"] != true {
 		t.Fatalf("enable maintenance: status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -43,7 +48,7 @@ func TestAdminMaintenanceMode(t *testing.T) {
 	if rec.Code != http.StatusOK || out["maintenance_mode"] != true {
 		t.Errorf("registration info maintenance flag = %v", out)
 	}
-	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/admin/maintenance", map[string]any{"enabled": false}, adminToken)
+	rec, out = doAdminReauthJSON(t, h, http.MethodPost, "/api/v1/admin/maintenance", map[string]any{"enabled": false}, adminToken, reauth)
 	if rec.Code != http.StatusOK || out["maintenance_mode"] != false {
 		t.Fatalf("disable maintenance: status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -116,6 +121,7 @@ func TestAdminBackupRestoreAndOrphanCleanup(t *testing.T) {
 	h, st, srv := newTestServer(t)
 	_, adminToken, _ := registerAccount(t, h, "alice")
 	srv.SetMediaDir(t.TempDir())
+	reauth := adminReauth(t, h, adminToken)
 
 	png := append([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}, bytes.Repeat([]byte{0}, 64)...)
 	up1 := uploadFile(t, h, adminToken, "used.png", png)
@@ -150,9 +156,9 @@ func TestAdminBackupRestoreAndOrphanCleanup(t *testing.T) {
 	}
 
 	// Only orphans older than 1 hour are deleted; referenced media is kept.
-	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/admin/media/cleanup", map[string]any{
+	rec, out = doAdminReauthJSON(t, h, http.MethodPost, "/api/v1/admin/media/cleanup", map[string]any{
 		"confirm": true, "older_than_hours": 1,
-	}, adminToken)
+	}, adminToken, reauth)
 	if rec.Code != http.StatusOK || out["deleted"].(float64) != 1 {
 		t.Fatalf("cleanup: status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -174,10 +180,10 @@ func TestAdminBackupRestoreAndOrphanCleanup(t *testing.T) {
 	backupBytes := append([]byte(nil), backupRec.Body.Bytes()...)
 	registerAccount(t, h, "bob")
 
-	if rec, _ := doJSON(t, h, http.MethodPost, "/api/v1/admin/restore", map[string]any{"confirm": "no", "snapshot": json.RawMessage(backupBytes)}, adminToken); rec.Code != http.StatusBadRequest {
+	if rec, _ := doAdminReauthJSON(t, h, http.MethodPost, "/api/v1/admin/restore", map[string]any{"confirm": "no", "snapshot": json.RawMessage(backupBytes)}, adminToken, reauth); rec.Code != http.StatusBadRequest {
 		t.Errorf("restore without confirm status=%d, want 400", rec.Code)
 	}
-	rec, out = doJSON(t, h, http.MethodPost, "/api/v1/admin/restore", map[string]any{"confirm": "RESTORE", "snapshot": json.RawMessage(backupBytes)}, adminToken)
+	rec, out = doAdminReauthJSON(t, h, http.MethodPost, "/api/v1/admin/restore", map[string]any{"confirm": "RESTORE", "snapshot": json.RawMessage(backupBytes)}, adminToken, reauth)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("restore: status=%d body=%s", rec.Code, rec.Body.String())
 	}

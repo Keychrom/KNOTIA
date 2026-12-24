@@ -121,6 +121,7 @@
 		type PostView,
 		type PluginConfigInfo,
 		type PluginSandboxStatus,
+		type PluginTestResponse,
 		type RelayInfo,
 		type ReportItem,
 		type TimelineViewInfo,
@@ -776,7 +777,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.60');
+	let currentVersion = $state('0.8.61');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1049,6 +1050,13 @@
 	let adminNotice = $state('');
 	let adminReports = $state<ReportItem[]>([]);
 	let adminAudit = $state<AuditEntry[]>([]);
+	let adminAuditQuery = $state('');
+	let adminAuditAction = $state('');
+	let adminAuditActor = $state('');
+	let adminAuditFrom = $state('');
+	let adminAuditTo = $state('');
+	let adminAuditActions = $state<string[]>([]);
+	let adminAuditBusy = $state(false);
 	let adminReportFilter = $state('all');
 	let adminRelays = $state<RelayInfo[]>([]);
 	let adminPlugins = $state<PluginConfigInfo[]>([]);
@@ -1068,6 +1076,8 @@
 		}[]
 	>([]);
 	let adminPluginsBusy = $state(false);
+	let pluginTestResults = $state<Record<string, PluginTestResponse>>({});
+	let pluginTesting = $state<string | null>(null);
 	let adminSettings = $state<AdminSettingGroup[]>([]);
 	let adminSettingsConfigFile = $state('');
 	let adminSettingDraft = $state<Record<string, string>>({});
@@ -1106,7 +1116,15 @@
 	let announcementBody = $state('');
 	let announcementExpires = $state('');
 	let announcementActive = $state(true);
+	let announcementPublishAt = $state('');
 	let announcementBusy = $state(false);
+	let adminReauthOpen = $state(false);
+	let adminReauthPassword = $state('');
+	let adminReauthError = $state('');
+	let adminReauthBusy = $state(false);
+	let adminReauthToken = $state('');
+	let adminReauthExpiresAt = $state(0);
+	let adminReauthResolve: ((ok: boolean) => void) | null = null;
 	let adminSettingItemByKey = $derived.by(() => {
 		const map: Record<string, { label: string; type: string; default: string; env: string }> = {};
 		for (const g of adminSettings) {
@@ -6734,6 +6752,7 @@
 		adminTab = tab;
 		mobileAdminDetail = true;
 		if (tab === 'settings' && !adminMediaStats) void loadAdminMediaStats();
+		if (tab === 'audit') void loadAdminAudit();
 	}
 
 	function adminUpdatedLabel(): string {
@@ -6991,6 +7010,126 @@
 		}
 	}
 
+	function auditTimeParam(raw: string): string | undefined {
+		if (!raw) return undefined;
+		const d = new Date(raw);
+		return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+	}
+
+	function adminAuditQueryString(includeFormat = ''): string {
+		const query = new URLSearchParams();
+		if (adminAuditQuery.trim()) query.set('q', adminAuditQuery.trim());
+		if (adminAuditAction) query.set('action', adminAuditAction);
+		if (adminAuditActor.trim()) query.set('actor', adminAuditActor.trim());
+		const from = auditTimeParam(adminAuditFrom);
+		const to = auditTimeParam(adminAuditTo);
+		if (from) query.set('from', from);
+		if (to) query.set('to', to);
+		if (includeFormat) {
+			query.set('format', includeFormat);
+			query.set('limit', '5000');
+		} else {
+			query.set('limit', '200');
+		}
+		return query.toString();
+	}
+
+	function adminAuditParams() {
+		return {
+			q: adminAuditQuery.trim() || undefined,
+			action: adminAuditAction || undefined,
+			actor: adminAuditActor.trim() || undefined,
+			from: auditTimeParam(adminAuditFrom),
+			to: auditTimeParam(adminAuditTo),
+			limit: 200
+		};
+	}
+
+	async function loadAdminAudit() {
+		if (adminAuditBusy) return;
+		adminAuditBusy = true;
+		error = '';
+		try {
+			const res = await api.adminAudit(adminAuditParams());
+			adminAudit = res.entries ?? [];
+			adminAuditActions = res.actions ?? adminAuditActions;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminAuditBusy = false;
+		}
+	}
+
+	function resetAdminAuditFilters() {
+		adminAuditQuery = '';
+		adminAuditAction = '';
+		adminAuditActor = '';
+		adminAuditFrom = '';
+		adminAuditTo = '';
+		void loadAdminAudit();
+	}
+
+	async function downloadAdminAuditCsv() {
+		adminAuditBusy = true;
+		error = '';
+		try {
+			const qs = adminAuditQueryString('csv');
+			const res = await fetch(`${API_BASE}/api/v1/admin/audit?${qs}`, { credentials: 'include' });
+			if (!res.ok) {
+				let message = `HTTP ${res.status}`;
+				try {
+					const body = await res.json();
+					if (body?.error?.message) message = body.error.message;
+				} catch {
+					// ignore non-JSON error bodies
+				}
+				throw new Error(message);
+			}
+			const blob = await res.blob();
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+			a.href = url;
+			a.download = `knotia-audit-${stamp}.csv`;
+			document.body.appendChild(a);
+			a.click();
+			a.remove();
+			URL.revokeObjectURL(url);
+			adminNotice = '監査ログを CSV でエクスポートしました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminAuditBusy = false;
+		}
+	}
+
+	function adminPluginTestFor(protocol: string): PluginTestResponse | null {
+		const key = protocol.trim().toLowerCase();
+		if (!key) return null;
+		return pluginTestResults[key] ?? null;
+	}
+
+	async function testAdminPlugin(protocol: string) {
+		const key = protocol.trim().toLowerCase();
+		if (!key || pluginTesting) return;
+		pluginTesting = key;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminTestPlugin(key);
+			pluginTestResults = { ...pluginTestResults, [key]: res };
+			const latest = await api.adminPlugins();
+			applyAdminPluginsResponse(latest);
+			adminNotice = res.ok
+				? `プラグイン ${key} の疎通テストに成功しました（${res.result.latency_ms}ms）`
+				: `プラグイン ${key} の疎通テストに失敗しました: ${res.result.error || '接続できませんでした'}`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			pluginTesting = null;
+		}
+	}
+
 	async function loadAdmin() {
 		const [ov, users, fed, reports, audit, relaysRes, feedbackRes, announcementsRes, settingsRes, pluginsRes, registrationRes] =
 			await Promise.all([
@@ -6998,7 +7137,7 @@
 				api.adminUsers(),
 				api.adminFederation(),
 				api.adminReports(adminReportFilter),
-				api.adminAudit(100),
+				api.adminAudit(adminAuditParams()),
 				api.adminRelays(),
 				api.adminFeedback(),
 				api.adminAnnouncements(),
@@ -7015,6 +7154,7 @@
 		applyFederationPolicy(fed);
 		adminReports = reports.reports ?? [];
 		adminAudit = audit.entries ?? [];
+		adminAuditActions = audit.actions ?? adminAuditActions;
 		adminRelays = relaysRes.relays ?? [];
 		applyAdminPluginsResponse(pluginsRes);
 		adminFeedback = feedbackRes.feedback ?? [];
@@ -7182,6 +7322,61 @@
 		}
 	}
 
+	function adminReauthEnabled(): boolean {
+		const v = adminSettingOriginal['admin_reauth_required'];
+		return v !== 'false' && v !== '0';
+	}
+
+	function adminReauthValid(): boolean {
+		return !!adminReauthToken && Date.now() < adminReauthExpiresAt;
+	}
+
+	function requestAdminReauth(): Promise<boolean> {
+		if (!adminReauthEnabled() || adminReauthValid()) return Promise.resolve(true);
+		adminReauthPassword = '';
+		adminReauthError = '';
+		adminReauthOpen = true;
+		return new Promise((resolve) => {
+			adminReauthResolve = resolve;
+		});
+	}
+
+	function closeAdminReauth(ok: boolean) {
+		adminReauthOpen = false;
+		adminReauthPassword = '';
+		adminReauthError = '';
+		const resolve = adminReauthResolve;
+		adminReauthResolve = null;
+		if (resolve) resolve(ok);
+	}
+
+	async function submitAdminReauth() {
+		if (adminReauthBusy) return;
+		if (!adminReauthPassword) {
+			adminReauthError = 'パスワードを入力してください。';
+			return;
+		}
+		adminReauthBusy = true;
+		adminReauthError = '';
+		try {
+			const res = await api.adminReauth(adminReauthPassword);
+			adminReauthToken = res.reauth_token;
+			adminReauthExpiresAt = new Date(res.expires_at).getTime();
+			closeAdminReauth(true);
+		} catch (e) {
+			adminReauthError = describeError(e);
+		} finally {
+			adminReauthBusy = false;
+		}
+	}
+
+	function clearAdminReauthOnError(e: unknown) {
+		if ((e as { code?: string })?.code === 'reauth_required') {
+			adminReauthToken = '';
+			adminReauthExpiresAt = 0;
+		}
+	}
+
 	function resetSingleAdminSetting(key: string) {
 		const def = adminSettingItemByKey[key]?.default ?? '';
 		adminSettingDraft = { ...adminSettingDraft, [key]: def };
@@ -7207,14 +7402,19 @@
 
 	async function applyAdminSettingResetsServerSide(keys: string[]) {
 		if (keys.length === 0 || adminSettingsBusy) return;
+		if (keys.length !== 1) {
+			const ok = await requestAdminReauth();
+			if (!ok) return;
+		}
 		adminSettingsBusy = true;
 		error = '';
 		try {
-			const res = await api.adminResetSettings(keys);
+			const res = await api.adminResetSettings(keys, adminReauthToken);
 			applyAdminSettingsResponse(res);
 			adminOverview = await api.adminOverview();
 			adminNotice = '選択した項目を既定値に戻しました';
 		} catch (e) {
+			clearAdminReauthOnError(e);
 			error = describeError(e);
 		} finally {
 			adminSettingsBusy = false;
@@ -7278,11 +7478,13 @@
 		if (enable && !window.confirm('メンテナンスモードを有効にしますか？\n一般ユーザーの投稿・編集・DMなどの書き込み操作が一時停止されます（閲覧とログインは可能です）。')) {
 			return;
 		}
+		const reauthOk = await requestAdminReauth();
+		if (!reauthOk) return;
 		maintenanceBusy = true;
 		error = '';
 		adminNotice = '';
 		try {
-			const res = await api.adminSetMaintenance(enable, maintenanceDraftMessage.trim());
+			const res = await api.adminSetMaintenance(enable, maintenanceDraftMessage.trim(), adminReauthToken);
 			maintenanceBannerMode = res.maintenance_mode;
 			adminSettingOriginal = { ...adminSettingOriginal, maintenance_mode: res.maintenance_mode ? 'true' : 'false' };
 			adminSettingDraft = { ...adminSettingDraft, maintenance_mode: res.maintenance_mode ? 'true' : 'false' };
@@ -7291,6 +7493,7 @@
 				: 'メンテナンスモードを解除しました。';
 			await loadAnnouncements();
 		} catch (e) {
+			clearAdminReauthOnError(e);
 			error = describeError(e);
 		} finally {
 			maintenanceBusy = false;
@@ -7341,17 +7544,20 @@
 	async function confirmAdminRestore() {
 		if (!adminRestorePending || adminBackupBusy) return;
 		if (adminRestoreConfirmText !== 'RESTORE') return;
+		const reauthOk = await requestAdminReauth();
+		if (!reauthOk) return;
 		adminBackupBusy = true;
 		error = '';
 		adminNotice = '';
 		try {
-			const res = await api.adminRestoreBackup(adminRestorePending.data);
+			const res = await api.adminRestoreBackup(adminRestorePending.data, adminReauthToken);
 			adminRestorePending = null;
 			adminRestoreConfirmText = '';
 			adminNotice = `スナップショットを復元しました（アカウント ${res.accounts} 件・投稿 ${res.posts} 件）。セッションが変わった場合は再ログインしてください。`;
 			await loadAdmin();
 			me = await api.me().catch(() => me);
 		} catch (e) {
+			clearAdminReauthOnError(e);
 			error = describeError(e);
 		} finally {
 			adminBackupBusy = false;
@@ -7381,14 +7587,17 @@
 		if (!window.confirm(`${scope}を削除しますか？\nストレージ上のファイルとメタデータを削除します。この操作は取り消せません。`)) {
 			return;
 		}
+		const reauthOk = await requestAdminReauth();
+		if (!reauthOk) return;
 		adminMediaCleanupBusy = true;
 		error = '';
 		adminNotice = '';
 		try {
-			const res = await api.adminCleanupMedia(hours);
+			const res = await api.adminCleanupMedia(hours, adminReauthToken);
 			adminMediaStats = res.stats;
 			adminNotice = `孤立メディアを ${res.deleted} 件削除し、${formatMediaSize(res.bytes_freed)} を解放しました`;
 		} catch (e) {
+			clearAdminReauthOnError(e);
 			error = describeError(e);
 		} finally {
 			adminMediaCleanupBusy = false;
@@ -7850,14 +8059,17 @@
 		if (!window.confirm('KNP インスタンス鍵をローテーションします。旧鍵は猶予期間中も検証に使われます。続けますか？')) {
 			return;
 		}
+		const reauthOk = await requestAdminReauth();
+		if (!reauthOk) return;
 		adminBusy = true;
 		error = '';
 		adminNotice = '';
 		try {
-			const res = await api.adminRotateKNPKey();
+			const res = await api.adminRotateKNPKey(undefined, adminReauthToken);
 			const rotation = res.rotation;
 			adminNotice = `KNP 鍵をローテーションしました（新公開鍵: ${rotation.publicKey.slice(0, 16)}… / 旧鍵の猶予期限: ${new Date(rotation.grace_until).toLocaleString('ja-JP')}）`;
 		} catch (e) {
+			clearAdminReauthOnError(e);
 			error = describeError(e);
 		} finally {
 			adminBusy = false;
@@ -8136,16 +8348,19 @@
 		) {
 			return;
 		}
+		const reauthOk = await requestAdminReauth();
+		if (!reauthOk) return;
 		adminUserActionBusy = true;
 		error = '';
 		adminNotice = '';
 		try {
-			await api.adminAnonymizeUser(detail.id, adminAnonymizeConfirm.trim());
+			await api.adminAnonymizeUser(detail.id, adminAnonymizeConfirm.trim(), adminReauthToken);
 			adminAnonymizeOpen = false;
 			adminAnonymizeConfirm = '';
 			await refreshAdminUserAfterAction(detail.id);
 			adminNotice = `${detail.handle} を匿名化して無効化しました`;
 		} catch (e) {
+			clearAdminReauthOnError(e);
 			error = describeError(e);
 		} finally {
 			adminUserActionBusy = false;
@@ -8947,6 +9162,7 @@
 		announcementEditingId = null;
 		announcementTitle = '';
 		announcementBody = '';
+		announcementPublishAt = '';
 		announcementExpires = '';
 		announcementActive = true;
 		announcementFormOpen = true;
@@ -8957,6 +9173,7 @@
 		announcementEditingId = a.id;
 		announcementTitle = a.title;
 		announcementBody = a.body;
+		announcementPublishAt = a.publish_at ? toDatetimeLocal(a.publish_at) : '';
 		announcementExpires = a.expires_at ? toDatetimeLocal(a.expires_at) : '';
 		announcementActive = a.active;
 		announcementFormOpen = true;
@@ -8969,8 +9186,30 @@
 		announcementEditingId = null;
 		announcementTitle = '';
 		announcementBody = '';
+		announcementPublishAt = '';
 		announcementExpires = '';
 		announcementActive = true;
+	}
+
+	function announcementState(a: AnnouncementInfo): 'draft' | 'scheduled' | 'expired' | 'active' {
+		const now = Date.now();
+		if (!a.active) return 'draft';
+		if (a.expires_at && new Date(a.expires_at).getTime() <= now) return 'expired';
+		if (a.publish_at && new Date(a.publish_at).getTime() > now) return 'scheduled';
+		return 'active';
+	}
+
+	function announcementStateLabel(a: AnnouncementInfo): string {
+		switch (announcementState(a)) {
+			case 'draft':
+				return '下書き';
+			case 'scheduled':
+				return '予約公開';
+			case 'expired':
+				return '期限切れ';
+			default:
+				return '公開中';
+		}
 	}
 
 	async function saveAnnouncement() {
@@ -8981,6 +9220,15 @@
 			error = 'タイトルと本文を入力してください。';
 			return;
 		}
+		let publishAt = '';
+		if (announcementPublishAt) {
+			const d = new Date(announcementPublishAt);
+			if (Number.isNaN(d.getTime())) {
+				error = '予約公開の日時が正しくありません。';
+				return;
+			}
+			publishAt = d.toISOString();
+		}
 		let expiresAt = '';
 		if (announcementExpires) {
 			const d = new Date(announcementExpires);
@@ -8989,6 +9237,10 @@
 				return;
 			}
 			expiresAt = d.toISOString();
+		}
+		if (publishAt && expiresAt && new Date(expiresAt).getTime() <= new Date(publishAt).getTime()) {
+			error = '有効期限は予約公開日時より後にしてください。';
+			return;
 		}
 		announcementBusy = true;
 		error = '';
@@ -8999,6 +9251,7 @@
 					title,
 					body,
 					active: announcementActive,
+					publish_at: publishAt,
 					expires_at: expiresAt
 				});
 				adminNotice = 'お知らせを更新しました';
@@ -9007,6 +9260,7 @@
 					title,
 					body,
 					active: announcementActive,
+					publish_at: publishAt,
 					expires_at: expiresAt
 				});
 				adminNotice = 'お知らせを作成しました';
@@ -13409,6 +13663,55 @@
 			</button>
 		{/if}
 	</div>
+	{#if adminReauthOpen}
+		<div
+			class="modal-backdrop"
+			role="presentation"
+			onclick={(e) => {
+				if (e.target === e.currentTarget) closeAdminReauth(false);
+			}}>
+			<div
+				class="modal-card"
+				role="dialog"
+				aria-modal="true"
+				aria-label="管理者パスワードで再認証">
+				<h2>管理者パスワードで再認証</h2>
+				<p class="muted small">
+					この操作はインスタンスに大きな影響を与えるため、続行するには管理者アカウントのパスワードを入力してください。
+					再認証は15分間有効です。
+				</p>
+				{#if adminReauthError}
+					<div class="muted small" style="color: var(--err)">{adminReauthError}</div>
+				{/if}
+				<label class="field">
+					パスワード
+					<input
+						type="password"
+						bind:value={adminReauthPassword}
+						autocomplete="current-password"
+						onkeydown={(e) => {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								void submitAdminReauth();
+							}
+						}} />
+				</label>
+				<div class="composer-row">
+					<div class="spacer"></div>
+					<button class="ghost sm" type="button" onclick={() => closeAdminReauth(false)} disabled={adminReauthBusy}>
+						キャンセル
+					</button>
+					<button
+						class="primary sm"
+						type="button"
+						onclick={() => void submitAdminReauth()}
+						disabled={adminReauthBusy || !adminReauthPassword}>
+						{adminReauthBusy ? '確認中…' : '認証して続行'}
+					</button>
+				</div>
+			</div>
+		</div>
+	{/if}
 	{#if profileQrOpen}
 		<div
 			class="modal-backdrop"
@@ -16663,7 +16966,13 @@
 											{#if adminPluginStatusFor(plugin.protocol)?.last_success_at}
 												<div class="muted small">最終成功: {new Date(adminPluginStatusFor(plugin.protocol)?.last_success_at ?? '').toLocaleString('ja-JP')}</div>
 											{/if}
-											<div class="composer-row" style="margin-top: 6px">
+											<div class="composer-row" style="margin-top: 6px; flex-wrap: wrap; gap: 6px">
+												<button
+													class="ghost sm"
+													onclick={() => void testAdminPlugin(plugin.protocol)}
+													disabled={adminPluginsBusy || pluginTesting === plugin.protocol.trim().toLowerCase()}>
+													{pluginTesting === plugin.protocol.trim().toLowerCase() ? 'テスト中…' : '疎通テスト'}
+												</button>
 												<button
 													class="ghost sm"
 													onclick={() => void resetAdminPlugin(plugin.protocol.trim().toLowerCase())}
@@ -16671,6 +16980,19 @@
 													サンドボックス状態をリセット
 												</button>
 											</div>
+											{#if adminPluginTestFor(plugin.protocol)}
+												<div class="plugin-test-result {adminPluginTestFor(plugin.protocol)?.ok ? 'is-ok' : 'is-ng'}">
+													{#if adminPluginTestFor(plugin.protocol)?.ok}
+														疎通テスト成功 · {adminPluginTestFor(plugin.protocol)?.result.latency_ms}ms
+														{#if adminPluginTestFor(plugin.protocol)?.result.display_name} · {adminPluginTestFor(plugin.protocol)?.result.display_name}{/if}
+														{#if adminPluginTestFor(plugin.protocol)?.result.capabilities?.length}
+															· 対応: {adminPluginTestFor(plugin.protocol)?.result.capabilities?.join(', ')}
+														{/if}
+													{:else}
+														疎通テスト失敗: {adminPluginTestFor(plugin.protocol)?.result.error || '接続できませんでした'}
+													{/if}
+												</div>
+											{/if}
 										</div>
 									{/if}
 								</div>
@@ -17317,7 +17639,7 @@
 						<div class="settings-card">
 							<h2>お知らせ管理</h2>
 							<div class="composer-row" style="margin-bottom: 12px">
-								<span class="muted small">有効なお知らせはログインユーザーの画面にバナー表示されます（ユーザーごとに閉じる可能）。</span>
+								<span class="muted small">公開中のお知らせはログインユーザーの画面にバナー表示されます。下書き（無効）と予約公開（指定日時以降に自動公開）に対応しています。</span>
 								<span class="spacer"></span>
 								<button class="primary sm" onclick={openAnnouncementCreate} disabled={adminBusy}>+ 新しいお知らせ</button>
 							</div>
@@ -17334,6 +17656,10 @@
 											rows="3"
 											maxlength="1000"
 											placeholder="お知らせの内容（1000文字まで）"></textarea>
+									</label>
+									<label class="field">
+										予約公開（任意・空なら即時公開。指定日時までは下書き同様に非表示）
+										<input type="datetime-local" bind:value={announcementPublishAt} />
 									</label>
 									<label class="field">
 										有効期限（任意・空なら無期限）
@@ -17359,10 +17685,11 @@
 									<div class="admin-row-main">
 										<div>
 											<strong>{a.title}</strong>
-											<span class="vis-tag" style="margin-left: 6px">{a.active ? '有効' : '無効'}</span>
+											<span class="vis-tag announcement-state-{announcementState(a)}" style="margin-left: 6px">{announcementStateLabel(a)}</span>
 										</div>
 										<div class="muted small">
-											{new Date(a.created_at).toLocaleString('ja-JP')}
+											作成 {new Date(a.created_at).toLocaleString('ja-JP')}
+											{#if a.publish_at} · 予約公開 {new Date(a.publish_at).toLocaleString('ja-JP')}{/if}
 											{#if a.expires_at} · 期限 {new Date(a.expires_at).toLocaleString('ja-JP')}{/if}
 										</div>
 										<div class="small announcement-body-preview">{a.body}</div>
@@ -17380,7 +17707,35 @@
 						</div>
 					{:else if adminTab === 'audit'}
 						<div class="settings-card">
-							<h2>監査ログ（{adminAudit.length}）</h2>
+							<h2>監査ログ（{adminAudit.length}{adminAuditBusy ? '・読込中…' : ''}）</h2>
+							<div class="admin-audit-toolbar">
+								<input
+									type="search"
+									placeholder="検索（操作・実行者・対象・詳細）"
+									bind:value={adminAuditQuery}
+									onkeydown={(e) => {
+										if (e.key === 'Enter') void loadAdminAudit();
+									}} />
+								<select bind:value={adminAuditAction} onchange={() => void loadAdminAudit()} aria-label="操作で絞り込み">
+									<option value="">すべての操作</option>
+									{#each adminAuditActions as action (action)}
+										<option value={action}>{action}</option>
+									{/each}
+								</select>
+								<input type="text" placeholder="実行者" bind:value={adminAuditActor} aria-label="実行者で絞り込み" />
+								<label class="admin-audit-date">
+									<span class="muted small">開始</span>
+									<input type="datetime-local" bind:value={adminAuditFrom} />
+								</label>
+								<label class="admin-audit-date">
+									<span class="muted small">終了</span>
+									<input type="datetime-local" bind:value={adminAuditTo} />
+								</label>
+								<button class="primary sm" onclick={() => void loadAdminAudit()} disabled={adminAuditBusy}>絞り込み</button>
+								<button class="ghost sm" onclick={resetAdminAuditFilters} disabled={adminAuditBusy}>条件をクリア</button>
+								<span class="spacer"></span>
+								<button class="ghost sm" onclick={() => void downloadAdminAuditCsv()} disabled={adminAuditBusy}>CSV エクスポート</button>
+							</div>
 							<div class="delivery-log">
 								{#each adminAudit as a (a.id)}
 									<div class="log-item">
@@ -17395,7 +17750,7 @@
 									</div>
 								{/each}
 								{#if adminAudit.length === 0}
-									<p class="muted small">監査ログはまだありません。</p>
+									<p class="muted small">{adminAuditBusy ? '読み込み中…' : '該当する監査ログはありません。'}</p>
 								{/if}
 							</div>
 						</div>

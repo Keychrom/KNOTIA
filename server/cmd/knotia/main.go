@@ -107,6 +107,7 @@ func main() {
 		"demo":                     boolString(*demoFlag),
 		"maintenance_mode":         boolString(envOr("KNOTIA_MAINTENANCE_MODE", "0") == "1" || envOr("KNOTIA_MAINTENANCE_MODE", "") == "true"),
 		"maintenance_message":      envOr("KNOTIA_MAINTENANCE_MESSAGE", ""),
+		"admin_reauth_required":    boolString(boolSetting(envOr("KNOTIA_ADMIN_REAUTH_REQUIRED", "1"))),
 		"registration_policy":      model.NormalizeRegistrationPolicy(envOr("KNOTIA_REGISTRATION_POLICY", model.RegistrationPolicyOpen)),
 		"rpid":                     envOr("KNOTIA_RPID", defaultDomain),
 		"rp_origins":               envOr("KNOTIA_RP_ORIGINS", defaultInstanceURL),

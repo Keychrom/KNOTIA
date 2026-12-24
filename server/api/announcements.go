@@ -37,26 +37,38 @@ func validateAnnouncementBody(raw string) (string, error) {
 	return body, nil
 }
 
-func parseAnnouncementExpiry(raw string) (*time.Time, error) {
+func parseAnnouncementTime(raw, field string) (*time.Time, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, nil
 	}
 	t, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
-		return nil, newInvalidInput("expires_at must be an RFC 3339 timestamp")
+		return nil, newInvalidInput(field + " must be an RFC 3339 timestamp")
 	}
 	t = t.UTC()
 	return &t, nil
 }
 
-// handleListActiveAnnouncements returns announcements that are active and not
-// expired for logged-in users (banner display).
+func parseAnnouncementExpiry(raw string) (*time.Time, error) {
+	return parseAnnouncementTime(raw, "expires_at")
+}
+
+func validateAnnouncementWindow(publishAt, expiresAt *time.Time) error {
+	if publishAt != nil && expiresAt != nil && !expiresAt.After(*publishAt) {
+		return newInvalidInput("expires_at must be after publish_at")
+	}
+	return nil
+}
+
+// handleListActiveAnnouncements returns announcements that are active and
+// published (publish_at reached) and not expired for logged-in users.
 func (s *Server) handleListActiveAnnouncements(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireAccount(w, r); !ok {
 		return
 	}
 	now := s.clock().UTC()
+	s.ProcessDueAnnouncements()
 	all := s.store.ListAnnouncements()
 	out := make([]model.Announcement, 0)
 	for _, a := range all {
@@ -67,12 +79,27 @@ func (s *Server) handleListActiveAnnouncements(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, map[string]any{"announcements": out, "count": len(out)})
 }
 
+// ProcessDueAnnouncements marks scheduled announcements whose publish time has
+// arrived as announced and notifies connected clients. It is called at
+// startup, periodically by the server process and when announcement lists are
+// requested.
+func (s *Server) ProcessDueAnnouncements() {
+	now := s.clock().UTC()
+	due := s.store.PublishDueAnnouncements(now, s.announcedScheduled())
+	if len(due) == 0 {
+		return
+	}
+	s.markAnnouncementsAnnounced(due)
+	s.hub.publish("refresh", map[string]any{"topic": "announcements"})
+}
+
 func (s *Server) handleAdminListAnnouncements(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireAdmin(w, r); !ok {
 		return
 	}
+	now := s.clock().UTC()
 	all := s.store.ListAnnouncements()
-	writeJSON(w, http.StatusOK, map[string]any{"announcements": all, "count": len(all)})
+	writeJSON(w, http.StatusOK, map[string]any{"announcements": all, "count": len(all), "now": now})
 }
 
 func (s *Server) handleAdminCreateAnnouncement(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +111,7 @@ func (s *Server) handleAdminCreateAnnouncement(w http.ResponseWriter, r *http.Re
 		Title     string `json:"title"`
 		Body      string `json:"body"`
 		Active    *bool  `json:"active"`
+		PublishAt string `json:"publish_at"`
 		ExpiresAt string `json:"expires_at"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
@@ -100,8 +128,17 @@ func (s *Server) handleAdminCreateAnnouncement(w http.ResponseWriter, r *http.Re
 		s.writeError(w, err)
 		return
 	}
+	publishAt, err := parseAnnouncementTime(req.PublishAt, "publish_at")
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
 	expires, err := parseAnnouncementExpiry(req.ExpiresAt)
 	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if err := validateAnnouncementWindow(publishAt, expires); err != nil {
 		s.writeError(w, err)
 		return
 	}
@@ -118,13 +155,18 @@ func (s *Server) handleAdminCreateAnnouncement(w http.ResponseWriter, r *http.Re
 		CreatedBy: current.ID,
 		CreatedAt: now,
 		UpdatedAt: now,
+		PublishAt: publishAt,
 		ExpiresAt: expires,
 	}
 	if err := s.store.AddAnnouncement(a); err != nil {
 		s.writeError(w, err)
 		return
 	}
-	s.audit(current, "announcement.create", "announcement", a.ID, title)
+	detail := title
+	if state := a.StateAt(now); state != "active" {
+		detail += " (" + state + ")"
+	}
+	s.audit(current, "announcement.create", "announcement", a.ID, detail)
 	s.hub.publish("refresh", map[string]any{"topic": "announcements"})
 	writeJSON(w, http.StatusCreated, map[string]any{"announcement": a})
 }
@@ -143,13 +185,14 @@ func (s *Server) handleAdminUpdateAnnouncement(w http.ResponseWriter, r *http.Re
 		Title     *string `json:"title"`
 		Body      *string `json:"body"`
 		Active    *bool   `json:"active"`
+		PublishAt *string `json:"publish_at"`
 		ExpiresAt *string `json:"expires_at"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
 		return
 	}
-	if req.Title == nil && req.Body == nil && req.Active == nil && req.ExpiresAt == nil {
+	if req.Title == nil && req.Body == nil && req.Active == nil && req.PublishAt == nil && req.ExpiresAt == nil {
 		s.writeError(w, newInvalidInput("no announcement fields to update"))
 		return
 	}
@@ -176,6 +219,15 @@ func (s *Server) handleAdminUpdateAnnouncement(w http.ResponseWriter, r *http.Re
 		a.Active = *req.Active
 		changed = true
 	}
+	if req.PublishAt != nil {
+		publishAt, err := parseAnnouncementTime(*req.PublishAt, "publish_at")
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		a.PublishAt = publishAt
+		changed = true
+	}
 	if req.ExpiresAt != nil {
 		expires, err := parseAnnouncementExpiry(*req.ExpiresAt)
 		if err != nil {
@@ -185,13 +237,22 @@ func (s *Server) handleAdminUpdateAnnouncement(w http.ResponseWriter, r *http.Re
 		a.ExpiresAt = expires
 		changed = true
 	}
+	if err := validateAnnouncementWindow(a.PublishAt, a.ExpiresAt); err != nil {
+		s.writeError(w, err)
+		return
+	}
 	if changed {
-		a.UpdatedAt = s.clock().UTC()
+		now := s.clock().UTC()
+		a.UpdatedAt = now
 		if err := s.store.SaveAnnouncement(a); err != nil {
 			s.writeError(w, err)
 			return
 		}
-		s.audit(current, "announcement.update", "announcement", a.ID, a.Title)
+		detail := a.Title
+		if state := a.StateAt(now); state != "active" {
+			detail += " (" + state + ")"
+		}
+		s.audit(current, "announcement.update", "announcement", a.ID, detail)
 		s.hub.publish("refresh", map[string]any{"topic": "announcements"})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"announcement": a})
@@ -207,6 +268,7 @@ func (s *Server) handleAdminDeleteAnnouncement(w http.ResponseWriter, r *http.Re
 		s.writeError(w, err)
 		return
 	}
+	s.forgetAnnouncementAnnounced(id)
 	s.audit(current, "announcement.delete", "announcement", id, "")
 	s.hub.publish("refresh", map[string]any{"topic": "announcements"})
 	w.WriteHeader(http.StatusNoContent)

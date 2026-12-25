@@ -503,3 +503,18 @@ For viewports `<= 760px`:
   notifications view.
 - The notifications view header includes a 通知設定 button that opens the
   settings section.
+
+## 25. Content warnings (CW) in composer, replies and timelines (v0.8.66)
+
+- Composer toolbar includes a CW toggle; enabling it shows a 300-character
+  warning input and a hint that CW applies to KNOTIA and ActivityPub. Local
+  auto-draft saves `cw_enabled` and `cw` and restores them.
+- The inline reply box offers a CW checkbox and input, and passes
+  `content_warning` to the reply API.
+- Post cards render a warning row (警告文 + 「内容を表示」/「内容を隠す」). While
+  hidden, the content, attachments, quoted card and poll are not rendered;
+  revealing shares state by post ID across timeline/thread/search views.
+- Quote cards collapse quoted posts with their own CW independently using the
+  key `quote:<post id>`.
+- Editing a post accepts CW up to 300 characters; revision history displays
+  the CW of previous versions.

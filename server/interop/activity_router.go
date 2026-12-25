@@ -104,6 +104,18 @@ func (r *Router) isLocalPost(p *model.Post) bool {
 }
 
 // PublishInput describes a new native post.
+// MaxContentWarningRunes is the maximum length of a post content warning.
+const MaxContentWarningRunes = 300
+
+// NormalizeContentWarning trims and validates a content warning (CW) label.
+func NormalizeContentWarning(raw string) (string, error) {
+	cw := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(cw) > MaxContentWarningRunes {
+		return "", fmt.Errorf("%w: content warning is too long (max %d characters)", ErrInvalidInput, MaxContentWarningRunes)
+	}
+	return cw, nil
+}
+
 type PublishInput struct {
 	Content        string
 	ContentWarning string
@@ -258,6 +270,10 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 	if strings.TrimSpace(in.Content) == "" && len(in.Attachments) == 0 && in.Poll == nil && in.QuotedPostID == "" {
 		return nil, fmt.Errorf("%w: post content is empty", ErrInvalidInput)
 	}
+	contentWarning, err := NormalizeContentWarning(in.ContentWarning)
+	if err != nil {
+		return nil, err
+	}
 	attachments, err := r.normalizeAttachments(account.ID, in.Attachments)
 	if err != nil {
 		return nil, err
@@ -273,7 +289,7 @@ func (r *Router) CreatePost(ctx context.Context, accountID string, in PublishInp
 		ID:             id,
 		Author:         r.mapper.AuthorFromAccount(account),
 		Content:        in.Content,
-		ContentWarning: in.ContentWarning,
+		ContentWarning: contentWarning,
 		Visibility:     in.Visibility,
 		CreatedAt:      now,
 		Attachments:    attachments,
@@ -337,7 +353,11 @@ func (r *Router) EditPost(ctx context.Context, accountID, postID string, in Edit
 	}
 	contentWarning := existing.ContentWarning
 	if in.ContentWarning != nil {
-		contentWarning = strings.TrimSpace(*in.ContentWarning)
+		normalized, err := NormalizeContentWarning(*in.ContentWarning)
+		if err != nil {
+			return nil, err
+		}
+		contentWarning = normalized
 	}
 	attachments := existing.Attachments
 	if in.Attachments != nil {
@@ -507,6 +527,11 @@ func (r *Router) deliverPost(ctx context.Context, accountID string, p model.Prot
 // and inherit the narrower visibility; replies to remote posts are delivered
 // through the target's protocol adapter.
 func (r *Router) Reply(ctx context.Context, accountID, targetPostID, content, visibility string) (*PublishResult, error) {
+	return r.ReplyWithWarning(ctx, accountID, targetPostID, content, visibility, "")
+}
+
+// ReplyWithWarning creates a native reply with an optional content warning.
+func (r *Router) ReplyWithWarning(ctx context.Context, accountID, targetPostID, content, visibility, contentWarning string) (*PublishResult, error) {
 	account, err := r.account(accountID)
 	if err != nil {
 		return nil, err
@@ -514,6 +539,11 @@ func (r *Router) Reply(ctx context.Context, accountID, targetPostID, content, vi
 	if strings.TrimSpace(content) == "" {
 		return nil, fmt.Errorf("%w: reply content is empty", ErrInvalidInput)
 	}
+	normalizedCW, err := NormalizeContentWarning(contentWarning)
+	if err != nil {
+		return nil, err
+	}
+	contentWarning = normalizedCW
 	target, err := r.store.GetPost(targetPostID)
 	if err != nil {
 		return nil, mapStoreErr(err)
@@ -537,12 +567,13 @@ func (r *Router) Reply(ctx context.Context, accountID, targetPostID, content, vi
 
 	if r.isLocalPost(target) {
 		post := model.Post{
-			ID:         id,
-			Author:     author,
-			Content:    content,
-			Visibility: effectiveVis,
-			CreatedAt:  now,
-			InReplyTo:  target.ID,
+			ID:             id,
+			Author:         author,
+			Content:        content,
+			ContentWarning: contentWarning,
+			Visibility:     effectiveVis,
+			CreatedAt:      now,
+			InReplyTo:      target.ID,
 			Source: model.Source{
 				Protocol:          model.ProtocolKnotia,
 				CanonicalObjectID: id,
@@ -580,12 +611,13 @@ func (r *Router) Reply(ctx context.Context, accountID, targetPostID, content, vi
 	// Reply to a post hosted on another KNOTIA instance: deliver over KNP.
 	if target.Source.Protocol == model.ProtocolKnotia && r.native != nil {
 		post := model.Post{
-			ID:         id,
-			Author:     author,
-			Content:    content,
-			Visibility: effectiveVis,
-			CreatedAt:  now,
-			InReplyTo:  target.ID,
+			ID:             id,
+			Author:         author,
+			Content:        content,
+			ContentWarning: contentWarning,
+			Visibility:     effectiveVis,
+			CreatedAt:      now,
+			InReplyTo:      target.ID,
 			Source: model.Source{
 				Protocol:          model.ProtocolKnotia,
 				CanonicalObjectID: id,
@@ -606,12 +638,13 @@ func (r *Router) Reply(ctx context.Context, accountID, targetPostID, content, vi
 	// Reply to a post hosted on another ActivityPub server.
 	if target.Source.Protocol == model.ProtocolActivityPub && r.apub != nil {
 		post := model.Post{
-			ID:         id,
-			Author:     author,
-			Content:    content,
-			Visibility: effectiveVis,
-			CreatedAt:  now,
-			InReplyTo:  target.ID,
+			ID:             id,
+			Author:         author,
+			Content:        content,
+			ContentWarning: contentWarning,
+			Visibility:     effectiveVis,
+			CreatedAt:      now,
+			InReplyTo:      target.ID,
 			Source: model.Source{
 				Protocol:          model.ProtocolKnotia,
 				CanonicalObjectID: id,
@@ -659,6 +692,7 @@ func (r *Router) Reply(ctx context.Context, accountID, targetPostID, content, vi
 	res, err := a.Publish(ctx, adapter.PublishRequest{
 		Actor:          author,
 		Content:        content,
+		ContentWarning: contentWarning,
 		Visibility:     effectiveVis,
 		InReplyTo:      &ref,
 		IdempotencyKey: id,

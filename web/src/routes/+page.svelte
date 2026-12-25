@@ -794,7 +794,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.65');
+	let currentVersion = $state('0.8.66');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -859,6 +859,7 @@
 	let pullRefreshing = $state(false);
 	let pullTracking = false;
 	let expandedPosts = $state<Record<string, boolean>>({});
+	let cwRevealed = $state<Record<string, boolean>>({});
 	let concrntCommunities = $state<CommunityInfo[]>([]);
 	let concrntLoading = $state(false);
 	let concrntSelected = $state<CommunityInfo | null>(null);
@@ -1458,6 +1459,8 @@
 	let composerPollOptions = $state<string[]>(['', '']);
 	let composerPollMultiple = $state(false);
 	let composerPollDuration = $state(0);
+	let composerCwEnabled = $state(false);
+	let composerContentWarning = $state('');
 	let quotedPost = $state<PostView | null>(null);
 	let pollSelections = $state<Record<string, string[]>>({});
 
@@ -1487,6 +1490,8 @@
 	let replyingTo = $state<string | null>(null);
 	let replyText = $state('');
 	let replyVisibility = $state('public');
+	let replyCwEnabled = $state(false);
+	let replyContentWarning = $state('');
 	let emojiPickerFor = $state<string | null>(null);
 	let lastDeliveries = $state<Delivery[]>([]);
 
@@ -2522,12 +2527,14 @@
 
 	async function mirrorToNostr(
 		content: string,
-		target?: PostView
+		target?: PostView,
+		contentWarning?: string
 	): Promise<{ message: string; eventId: string; pubkey: string } | null> {
 		if (!me || !nostrReady || !linkedNostr || !nostrPubkey) return null;
 		const linkedPub = npubToHex(linkedNostr.identifier);
 		if (!linkedPub || linkedPub !== nostrPubkey.toLowerCase()) return null;
 		const tags: string[][] = [];
+		if (contentWarning) tags.push(['content-warning', contentWarning]);
 		for (const m of content.matchAll(/#([\p{L}\p{N}_]+)/gu)) tags.push(['t', m[1].toLowerCase()]);
 		if (target && target.source.protocol === 'nostr' && target.source.source_object_id) {
 			tags.push(['e', target.source.source_object_id, '', 'reply']);
@@ -8925,10 +8932,12 @@
 		try {
 			const raw = localStorage.getItem('knotia-composer-autodraft');
 			if (!raw) return;
-			const draft = JSON.parse(raw) as { text?: string; visibility?: string; attachments?: Attachment[]; saved_at?: string };
+			const draft = JSON.parse(raw) as { text?: string; visibility?: string; attachments?: Attachment[]; saved_at?: string; cw_enabled?: boolean; cw?: string };
 			if (!draft || typeof draft.text !== 'string') return;
 			composerDraftRestoring = true;
 			composerText = draft.text;
+			composerCwEnabled = !!draft.cw_enabled;
+			composerContentWarning = typeof draft.cw === 'string' ? draft.cw : '';
 			if (draft.visibility && VISIBILITIES.includes(draft.visibility)) composerVisibility = draft.visibility;
 			if (Array.isArray(draft.attachments)) composerAttachments = draft.attachments;
 			composerDraftSavedAt = draft.saved_at
@@ -8975,6 +8984,8 @@
 		composerPollOptions = ['', ''];
 		composerPollMultiple = false;
 		composerPollDuration = 0;
+		composerCwEnabled = false;
+		composerContentWarning = '';
 		quotedPost = null;
 		editingDraftId = null;
 		scheduleAt = '';
@@ -8999,8 +9010,10 @@
 
 	function composerDraftPayload(scheduledAt?: string) {
 		const pollOptions = composerPollOptions.map((o) => o.trim()).filter(Boolean);
+		const contentWarning = composerCwEnabled ? composerContentWarning.trim() : '';
 		return {
 			content: composerText.trim(),
+			content_warning: contentWarning || undefined,
 			visibility: composerVisibility,
 			attachments: composerAttachments.length > 0 ? composerAttachments : undefined,
 			quoted_post_id: quotedPost?.id,
@@ -9082,6 +9095,8 @@
 	async function editDraft(draft: DraftInfo) {
 		editingDraftId = draft.id;
 		composerText = draft.content;
+		composerCwEnabled = !!draft.content_warning;
+		composerContentWarning = draft.content_warning ?? '';
 		composerVisibility = draft.visibility;
 		composerAttachments = draft.attachments ?? [];
 		composerPollEnabled = !!draft.poll;
@@ -10083,6 +10098,7 @@
 	async function createPost() {
 		if (!me || busy || composerUploading) return;
 		const content = composerText.trim();
+		const contentWarning = composerCwEnabled ? composerContentWarning.trim() : '';
 		const pollEnabled = composerPollEnabled;
 		const pollOptions = composerPollOptions.map((o) => o.trim()).filter(Boolean);
 		const quoted = quotedPost;
@@ -10103,6 +10119,10 @@
 				error = '投票の選択肢は80文字以内にしてください。';
 				return;
 			}
+		}
+		if ([...contentWarning].length > 300) {
+			error = 'コンテンツ警告は300文字以内にしてください。';
+			return;
 		}
 		if (!content && attachments.length === 0 && !pollEnabled && !quoted) return;
 		busy = true;
@@ -10126,6 +10146,7 @@
 				try {
 					const res = await api.createPost({
 						content,
+						content_warning: contentWarning || undefined,
 						visibility,
 						attachments: attachments.length > 0 ? attachments : undefined,
 						quoted_post_id: quoted?.id,
@@ -10206,7 +10227,7 @@
 					);
 				} else if (nostrReady && linkedNostr) {
 					try {
-						const mirror = await mirrorToNostr(content);
+						const mirror = await mirrorToNostr(content, undefined, contentWarning);
 						if (mirror) {
 							anySuccess = true;
 							const registerNote = await registerCrosspostForPost(
@@ -10345,11 +10366,18 @@
 		emojiPickerFor = null;
 		replyText = '';
 		replyVisibility = post.visibility;
+		replyCwEnabled = false;
+		replyContentWarning = '';
 	}
 
 	async function submitReply(post: PostView) {
 		if (!me || !replyText.trim() || busy) return;
 		const content = replyText.trim();
+		const contentWarning = replyCwEnabled ? replyContentWarning.trim() : '';
+		if ([...contentWarning].length > 300) {
+			error = 'コンテンツ警告は300文字以内にしてください。';
+			return;
+		}
 		busy = true;
 		error = '';
 		notice = '';
@@ -10362,21 +10390,27 @@
 					throw new Error('Nostr への返信には、設定でリンク済みの Nostr 署名鍵が必要です');
 				}
 				const tags: string[][] = [['e', targetEventID, '', 'reply'], ['p', post.author.id]];
+				if (contentWarning) tags.push(['content-warning', contentWarning]);
 				for (const m of content.matchAll(/#([\p{L}\p{N}_]+)/gu)) tags.push(['t', m[1].toLowerCase()]);
 				const signed = await signNostrEvent(1, content, tags);
 				if (!signed) throw new Error('Nostr イベントに署名できませんでした');
 				await api.publishNostrEvent(signed as unknown as Record<string, unknown>);
 				replyingTo = null;
 				replyText = '';
+				replyCwEnabled = false;
+				replyContentWarning = '';
 				return;
 			}
 			const res = await api.reply(post.id, {
 				content,
+				content_warning: contentWarning || undefined,
 				visibility: replyVisibility
 			});
 			lastDeliveries = res.deliveries ?? [];
 			replyingTo = null;
 			replyText = '';
+			replyCwEnabled = false;
+			replyContentWarning = '';
 			await loadTimeline();
 			if (view === 'profile') await loadProfilePosts();
 			if (view === 'thread' && threadPost) {
@@ -10842,6 +10876,10 @@
 		expandedPosts = { ...expandedPosts, [key]: !expandedPosts[key] };
 	}
 
+	function toggleCwReveal(key: string) {
+		cwRevealed = { ...cwRevealed, [key]: !cwRevealed[key] };
+	}
+
 	function timeAgo(iso: string): string {
 		const diff = Date.now() - new Date(iso).getTime();
 		const mins = Math.floor(diff / 60000);
@@ -10897,6 +10935,8 @@
 		const text = composerText;
 		const visibility = composerVisibility;
 		const attachments = composerAttachments;
+		const cwEnabled = composerCwEnabled;
+		const cw = composerContentWarning;
 		if (!open || composerDraftRestoring) return;
 		if (composerAutoSaveTimer) clearTimeout(composerAutoSaveTimer);
 		composerAutoSaveTimer = setTimeout(() => {
@@ -10905,7 +10945,7 @@
 					const savedAt = new Date().toISOString();
 					localStorage.setItem(
 						'knotia-composer-autodraft',
-						JSON.stringify({ text, visibility, attachments, saved_at: savedAt })
+						JSON.stringify({ text, visibility, attachments, saved_at: savedAt, cw_enabled: cwEnabled, cw })
 					);
 					composerDraftSavedAt = new Date(savedAt).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
 				} else {
@@ -11057,7 +11097,7 @@
 			{/if}
 			{#if editingPostId === post.id}
 				<div class="edit-box">
-					<input class="cw-input" bind:value={editCw} placeholder="コンテンツ警告（任意）" maxlength="120" />
+					<input class="cw-input" bind:value={editCw} placeholder="コンテンツ警告（任意・300文字まで）" maxlength="300" />
 					<textarea bind:value={editText} rows="3" placeholder="内容"></textarea>
 					{#if post.attachments && post.attachments.length > 0}
 						<div class="media-grid">
@@ -11081,8 +11121,14 @@
 				</div>
 			{:else}
 				{#if post.content_warning}
-					<div class="cw">CW: {post.content_warning}</div>
+					<div class="cw-row">
+						<div class="cw">CW: {post.content_warning}</div>
+						<button class="ghost sm cw-toggle" type="button" onclick={() => toggleCwReveal(post.id)}>
+							{cwRevealed[post.id] ? '内容を隠す' : '内容を表示'}
+						</button>
+					</div>
 				{/if}
+				{#if !post.content_warning || cwRevealed[post.id]}
 				{#if post.content}
 					<p class="post-content">
 						{#if shouldCollapsePost(post.content, post.source.protocol) && !expandedPosts[post.id]}
@@ -11135,8 +11181,17 @@
 								<span class="post-handle">{post.quoted_post.author.handle || ''}</span>
 							</div>
 							{#if post.quoted_post.content_warning}
-								<div class="cw">CW: {post.quoted_post.content_warning}</div>
+								<div class="cw-row">
+									<div class="cw">CW: {post.quoted_post.content_warning}</div>
+									<button
+										class="ghost sm cw-toggle"
+										type="button"
+										onclick={() => toggleCwReveal(`quote:${post.quoted_post?.id ?? ''}`)}>
+										{cwRevealed[`quote:${post.quoted_post?.id ?? ''}`] ? '内容を隠す' : '内容を表示'}
+									</button>
+								</div>
 							{/if}
+							{#if !post.quoted_post.content_warning || cwRevealed[`quote:${post.quoted_post?.id ?? ''}`]}
 							{#if post.quoted_post.content}
 								<p class="quote-content">
 									{#if shouldCollapsePost(post.quoted_post.content, post.quoted_post.source.protocol) && !expandedPosts[`quote:${post.quoted_post.id}`]}
@@ -11153,9 +11208,12 @@
 									</button>
 								{/if}
 							{/if}
+							{/if}
 						</div>
 					{/if}
 				{/if}
+				{/if}
+				{#if !post.content_warning || cwRevealed[post.id]}
 				{#if post.poll}
 					<div class="poll-box">
 						{#if !pollExpired(post) && pollMyVotes(post).length === 0}
@@ -11205,6 +11263,7 @@
 							{/if}
 						</div>
 					</div>
+				{/if}
 				{/if}
 				{#if post.tags && post.tags.length > 0}
 				<div class="tags">
@@ -11416,6 +11475,17 @@
 						rows="2"
 						placeholder="{post.author.display_name || post.author.handle || '投稿者'} への返信…">
 					</textarea>
+					<label class="check-label">
+						<input type="checkbox" bind:checked={replyCwEnabled} /> コンテンツ警告 (CW) を付ける
+					</label>
+					{#if replyCwEnabled}
+						<input
+							class="cw-input"
+							bind:value={replyContentWarning}
+							maxlength="300"
+							placeholder="コンテンツ警告（例: ネタバレ）"
+							aria-label="コンテンツ警告" />
+					{/if}
 					<div class="composer-row">
 						<label class="vis">
 							公開範囲
@@ -14461,6 +14531,16 @@
 							onpaste={onComposerPaste}>
 						</textarea>
 					</div>
+					{#if composerCwEnabled}
+						<div class="cw-editor">
+							<input
+								bind:value={composerContentWarning}
+								maxlength="300"
+								placeholder="コンテンツ警告（例: ネタバレ、センシティブな内容）"
+								aria-label="コンテンツ警告" />
+							<span class="muted tiny">CW は KNOTIA と ActivityPub に反映されます（他のプロトコルは未対応）</span>
+						</div>
+					{/if}
 					{#if composerEmojiOpen}
 						<div class="composer-emoji-panel">
 							<div class="composer-emoji-tabs">
@@ -14688,6 +14768,13 @@
 					{/each}
 					<div class="composer-actions">
 						<div class="spacer"></div>
+						<button
+							class="ghost sm {composerCwEnabled ? 'active' : ''}"
+							type="button"
+							onclick={() => (composerCwEnabled = !composerCwEnabled)}
+							title="コンテンツ警告 (CW) を付ける">
+							CW
+						</button>
 						<button
 							class="ghost sm {composerEmojiOpen ? 'active' : ''}"
 							type="button"

@@ -963,9 +963,10 @@ func (s *Server) handleReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		AccountID  string `json:"account_id"`
-		Content    string `json:"content"`
-		Visibility string `json:"visibility"`
+		AccountID      string `json:"account_id"`
+		Content        string `json:"content"`
+		ContentWarning string `json:"content_warning"`
+		Visibility     string `json:"visibility"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
@@ -982,7 +983,7 @@ func (s *Server) handleReply(w http.ResponseWriter, r *http.Request) {
 		s.writeBlockedError(w)
 		return
 	}
-	res, err := s.router.Reply(r.Context(), req.AccountID, r.PathValue("id"), req.Content, req.Visibility)
+	res, err := s.router.ReplyWithWarning(r.Context(), req.AccountID, r.PathValue("id"), req.Content, req.Visibility, req.ContentWarning)
 	if err != nil {
 		s.writeError(w, err)
 		return

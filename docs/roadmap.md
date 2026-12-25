@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.65 — Web Push notifications & notification preferences (current)
+## v0.8.66 — Content warnings (CW), spoiler collapse & reply CW (current)
+
+- [x] Backend: `interop.NormalizeContentWarning` / `MaxContentWarningRunes=300`; `CreatePost`, `EditPost`, `ReplyWithWarning` (Reply wrapper kept) validate/trim CW and set it on local/remote/AP replies and adapter publish requests; `POST /posts/{id}/reply` accepts `content_warning`; drafts validate CW length
+- [x] Federation: ActivityPub Note `summary` ↔ CW (Create/Update already wired, covered by tests); KNP post JSON/updates carry CW; personal Nostr signing adds NIP-36 `content-warning` tag
+- [x] Frontend: composer CW toggle + input (max 300, hint, auto-draft persistence), reply CW checkbox/input, edit box 300-char CW, post card CW row with 内容を表示/内容を隠す hiding body/media/quote/poll, independent quote-post CW collapse, reveal state shared by post ID
+- [x] Tests: `server/api/content_warning_test.go` (create/reply/edit/revisions/drafts/length), `server/apub/content_warning_test.go` (outbound/inbound summary); spec `core/content-warnings.md`, web-pwa §25, SDK reply type, READMEs/roadmap, release `0.8.66.json`
+
+## v0.8.65 — Web Push notifications & notification preferences
 
 - [x] Stdlib Web Push (`server/push`): VAPID ES256 JWT + RFC 8291 aes128gcm encryption, 404/410 gone detection, 10s timeout; unit tests decrypt the payload and verify the VAPID signature
 - [x] Store: `PushSubscription`, `PushPreference`, VAPID key pair; snapshot persistence; notification hook invoked outside the store lock; 20-subscription cap; dedupe by account+endpoint

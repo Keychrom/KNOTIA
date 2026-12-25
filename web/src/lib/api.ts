@@ -2102,6 +2102,7 @@ export const api = {
 		request<UpdateInfo>(`/api/v1/updates/${encodeURIComponent(version)}`),
 	createPost: (body: {
 		content: string;
+		content_warning?: string;
 		visibility: string;
 		attachments?: Attachment[];
 		quoted_post_id?: string;
@@ -2130,7 +2131,7 @@ export const api = {
 			`/api/v1/posts/${encodeURIComponent(postId)}`,
 			{ method: 'PATCH', body: JSON.stringify(body) }
 		),
-	reply: (postId: string, body: { content: string; visibility: string }) =>
+	reply: (postId: string, body: { content: string; content_warning?: string; visibility: string }) =>
 		request<{ post: PostView; deliveries: Delivery[] }>(
 			`/api/v1/posts/${encodeURIComponent(postId)}/reply`,
 			{ method: 'POST', body: JSON.stringify(body) }

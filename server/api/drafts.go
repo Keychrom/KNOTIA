@@ -47,6 +47,9 @@ func (s *Server) buildDraft(current *model.Account, existing *model.Draft, req d
 		return nil, newInvalidInput(fmt.Sprintf("content is too long (max %d characters)", maxDraftContentRunes))
 	}
 	contentWarning := strings.TrimSpace(req.ContentWarning)
+	if utf8.RuneCountInString(contentWarning) > interop.MaxContentWarningRunes {
+		return nil, newInvalidInput(fmt.Sprintf("content_warning is too long (max %d characters)", interop.MaxContentWarningRunes))
+	}
 	attachments, err := s.validateDMAttachments(req.Attachments)
 	if err != nil {
 		return nil, err

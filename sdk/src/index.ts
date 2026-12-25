@@ -626,7 +626,12 @@ export class KnotiaClient {
 
 	reply(
 		postId: string,
-		input: { account_id?: string; content: string; visibility?: Visibility }
+		input: {
+			account_id?: string;
+			content: string;
+			content_warning?: string;
+			visibility?: Visibility;
+		}
 	): Promise<PublishResult> {
 		return this.request(`/api/v1/posts/${encodeURIComponent(postId)}/reply`, {
 			method: 'POST',

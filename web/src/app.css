@@ -7891,3 +7891,59 @@ body {
 		flex: 1 1 100%;
 	}
 }
+
+/* ---------- v0.8.66: content warnings (CW) collapse & composer ---------- */
+
+.cw-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-top: 6px;
+	padding: 6px 10px;
+	border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border));
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--warn) 8%, var(--bg-elev-2));
+}
+
+.cw-row .cw {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.cw-toggle {
+	flex: none;
+	font-size: 12px;
+	padding: 4px 10px;
+}
+
+.cw-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 8px 0 4px;
+}
+
+.cw-editor input,
+.reply-box .cw-input {
+	width: 100%;
+	background: var(--input-bg);
+	border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+	border-radius: 10px;
+	padding: 7px 10px;
+	color: var(--text);
+	outline: none;
+	font-size: 13px;
+}
+
+.cw-editor input:focus,
+.reply-box .cw-input:focus {
+	border-color: var(--warn);
+}
+
+.reply-box .cw-input {
+	margin: 4px 0;
+}

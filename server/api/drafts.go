@@ -272,11 +272,15 @@ func (s *Server) handlePublishDraft(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.enforcePostingPolicy(w, current, draft.Content, draft.ContentWarning) {
+		return
+	}
 	res, err := s.publishDraft(r.Context(), draft)
 	if err != nil {
 		s.writeError(w, err)
 		return
 	}
+	s.recordPosting(current.ID, s.clock().UTC())
 	if derr := s.store.DeleteDraft(current.ID, draft.ID); derr != nil && !errors.Is(derr, interop.ErrNotFound) {
 		s.logger.Warn("could not delete published draft", "draft", draft.ID, "err", derr)
 	}

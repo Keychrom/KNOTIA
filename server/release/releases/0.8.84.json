@@ -1,0 +1,42 @@
+{
+  "version": "0.8.84",
+  "released_at": "2026-12-27T08:00:00+09:00",
+  "title": "アップデート: スパム・乱用対策（投稿制限と重複検知）",
+  "summary": "投稿レート制限、重複投稿の検知、新規アカウントのリンク制限を追加しました。管理画面のインスタンス設定からしきい値を変更でき、管理者ロールは対象外です。",
+  "sections": [
+    {
+      "title": "投稿ポリシー",
+      "items": [
+        "投稿レート制限（post_rate_limit_per_hour、既定60、0で無効）を追加しました。1アカウントが1時間に作成できる投稿・返信の上限で、超過すると 429 rate_limited と Retry-After を返します。",
+        "重複投稿の検知（duplicate_post_window_minutes、既定10分、0で無効）を追加しました。直近の同じ本文・コンテンツ警告の投稿や返信を 409 duplicate_post で拒否します。大文字小文字と空白の違いは同一とみなします。",
+        "新規アカウントのリンク制限（new_account_link_days、既定0で無効）を追加しました。作成から指定日数未満のアカウントが http://、https://、www. を含む投稿・返信をしようとすると 403 new_account_link_restricted を返します。",
+        "対象は POST /api/v1/posts、POST /api/v1/posts/{id}/reply、POST /api/v1/drafts/{id}/publish です。管理者ロール（admin / moderator / operator）は対象外です。"
+      ]
+    },
+    {
+      "title": "管理設定",
+      "items": [
+        "管理画面のインスタンス設定に「スパム対策」グループを追加しました。3項目を日本語ラベル・説明付きで編集でき、0〜上限の整数バリデーションがあります。",
+        "環境変数 KNOTIA_POST_RATE_LIMIT_HOUR / KNOTIA_DUPLICATE_POST_WINDOW_MINUTES / KNOTIA_NEW_ACCOUNT_LINK_DAYS でも初期値を設定できます。",
+        "設定は保存直後に反映され、再起動は不要です（次回起動時にも引き継がれます）。"
+      ]
+    },
+    {
+      "title": "確認",
+      "items": [
+        "TestPostRateLimit / TestDuplicatePostPolicy / TestNewAccountLinkRestriction を追加（レート制限と Retry-After・時間経過後の解除・管理者除外、重複投稿と返信・CW・ウィンドウ経過、新規アカウントのリンク制限と経過後の解除、設定バリデーションと無効化）。",
+        "Go テスト全体、Svelte チェック、本番ビルドを実行。",
+        "一時サーバー＋ブラウザーで管理設定の「スパム対策」グループと投稿制限の動作を確認しました。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "管理者ロール（admin / moderator / operator）はレート制限・重複検知・リンク制限の対象外です。",
+        "レート制限のカウンターはサーバーのメモリ内で管理されるため、再起動するとリセットされます。重複検知は保存済みの投稿、リンク制限はアカウントの作成日時に基づきます。",
+        "予約投稿の自動公開はレート制限の対象外です（手動での下書き公開は対象になります）。",
+        "しきい値はインスタンスの運用に合わせて管理画面から調整してください。"
+      ]
+    }
+  ]
+}

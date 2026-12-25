@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,7 +19,7 @@ type settingDef struct {
 	Env         string
 	Label       string
 	Description string
-	Type        string // string | password | bool | duration | select
+	Type        string // string | password | bool | duration | int | select
 	Options     []string
 	Runtime     bool
 	Required    bool
@@ -65,6 +66,10 @@ func adminSettingDefs() []settingDef {
 		{Group: "認証・投稿", Key: "rpid", Env: "KNOTIA_RPID", Label: "パスキー RP ID", Description: "WebAuthn の Relying Party ID。空欄でドメインを使用。", Type: "string", Runtime: true, Warning: "変更すると既存のパスキーが使えなくなる場合があります。"},
 		{Group: "認証・投稿", Key: "rp_origins", Env: "KNOTIA_RP_ORIGINS", Label: "パスキー許可 Origin", Description: "WebAuthn で許可する Origin（カンマ区切り）。空欄で公開ベース URL を使用。", Type: "string", Runtime: true},
 		{Group: "認証・投稿", Key: "edit_window", Env: "KNOTIA_EDIT_WINDOW", Label: "投稿編集期限", Description: "Go duration 形式（例: 24h, 1h30m）。空欄または 0 で無制限。", Type: "duration", Runtime: true},
+		// スパム対策
+		{Group: "スパム対策", Key: "post_rate_limit_per_hour", Env: "KNOTIA_POST_RATE_LIMIT_HOUR", Label: "投稿レート制限（1時間あたり）", Description: "1アカウントが1時間に作成できる投稿・返信の上限です（0で無効、既定60）。上限を超えると 429 rate_limited と Retry-After を返します。管理者ロールは対象外です。", Type: "int", Runtime: true},
+		{Group: "スパム対策", Key: "duplicate_post_window_minutes", Env: "KNOTIA_DUPLICATE_POST_WINDOW_MINUTES", Label: "重複投稿の検知時間（分）", Description: "同じ本文・コンテンツ警告の投稿を連続で拒否する期間です（0で無効、既定10分）。大文字小文字と空白の違いは同一とみなします。管理者ロールは対象外です。", Type: "int", Runtime: true},
+		{Group: "スパム対策", Key: "new_account_link_days", Env: "KNOTIA_NEW_ACCOUNT_LINK_DAYS", Label: "新規アカウントのリンク禁止期間（日）", Description: "作成から指定日数未満のアカウントが投稿・返信にリンク（http://、https://、www.）を含めることを禁止します（0で無効、既定0）。管理者ロールは対象外です。", Type: "int", Runtime: true},
 		// 外部サービス連携
 		{Group: "外部サービス連携", Key: "linoa_client_id", Env: "KNOTIA_LINOA_CLIENT_ID", Label: "Linoa OAuth クライアント ID", Description: "Linoa の Developer apps で発行した public クライアントの client_id。ユーザーが接続画面で個別指定することもできます。", Type: "string", Runtime: true},
 		{Group: "外部サービス連携", Key: "linoa_default_server", Env: "KNOTIA_LINOA_DEFAULT_SERVER", Label: "Linoa 既定サーバー URL", Description: "接続画面に初期表示する Linoa サーバー URL（例: https://linoa.example）。", Type: "string", Runtime: true},
@@ -183,6 +188,24 @@ func normalizeSettingValue(def settingDef, raw string) (string, error) {
 			return "", newInvalidInput(fmt.Sprintf("%s must be a non-negative Go duration (for example 24h)", def.Key))
 		}
 		return v, nil
+	case "int":
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return "", newInvalidInput(fmt.Sprintf("%s must be a non-negative integer", def.Key))
+		}
+		max := 1000000
+		switch def.Key {
+		case "post_rate_limit_per_hour":
+			max = maxPostRateLimitPerHour
+		case "duplicate_post_window_minutes":
+			max = maxDuplicatePostWindowMinutes
+		case "new_account_link_days":
+			max = maxNewAccountLinkRestrictionDays
+		}
+		if n > max {
+			return "", newInvalidInput(fmt.Sprintf("%s must be between 0 and %d", def.Key, max))
+		}
+		return strconv.Itoa(n), nil
 	case "select":
 		if v == "" {
 			return "", newInvalidInput(fmt.Sprintf("%s is required", def.Key))

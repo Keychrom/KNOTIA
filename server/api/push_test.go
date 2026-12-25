@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -237,8 +238,10 @@ func TestWebPushSubscriptionPreferencesAndDelivery(t *testing.T) {
 
 	// Notification push respects preferences: like is disabled, so liking Bob's
 	// post produces no push; enabling it delivers a decrypted like message.
+	postSeq := 0
 	createPost := func() string {
-		rec, out := doJSON(t, h, http.MethodPost, "/api/v1/posts", map[string]any{"content": "push target"}, bobToken)
+		postSeq++
+		rec, out := doJSON(t, h, http.MethodPost, "/api/v1/posts", map[string]any{"content": fmt.Sprintf("push target %d", postSeq)}, bobToken)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("create post: %d %s", rec.Code, rec.Body.String())
 		}

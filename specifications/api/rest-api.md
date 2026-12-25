@@ -75,7 +75,9 @@ Errors use JSON:
 
 Status codes follow HTTP semantics (`400`, `401`, `403`, `404`, `409`, `429`,
 `502`, `503`). Common codes include `invalid_input`, `forbidden`,
-`account_moved`, `invalid_password`, `too_many_requests`.
+`account_moved`, `invalid_password`, `too_many_requests`, `rate_limited`
+(`429` + `Retry-After`), `duplicate_post` (`409`) and
+`new_account_link_restricted` (`403`); see `core/spam-protection.md`.
 
 ## 4. Posting and targets
 
@@ -83,7 +85,10 @@ Status codes follow HTTP semantics (`400`, `401`, `403`, `404`, `409`, `429`,
 with `targets` (`knotia`, `activitypub`, `nostr`, `atproto`, `concrnt`,
 `matrix`). Omitted/empty targets preserve legacy fan-out. Request fields:
 `content`, `visibility`, `content_warning`, `attachments`, `tags`, `mentions`,
-`quoted_post_id`, `poll`, `targets`.
+`quoted_post_id`, `poll`, `targets`. New posts, replies and manual draft
+publishing are subject to the instance's spam protections (posting rate limit,
+duplicate detection, new-account link restriction); admin roles are exempt.
+See `core/spam-protection.md`.
 
 Deleting a post (`DELETE /api/v1/posts/{id}`) propagates deletion to KNP,
 ActivityPub, AT Protocol and the Nostr bridge; add `?results=1` to receive

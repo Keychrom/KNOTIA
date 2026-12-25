@@ -141,6 +141,8 @@ type Server struct {
 	webhookDispatcher *webhooks.Dispatcher
 	totpMu            sync.Mutex
 	totpChallenges    map[string]totpChallenge
+	postRateMu        sync.Mutex
+	postRateTimes     map[string][]time.Time
 }
 
 // SetCORSOrigin changes the allowed browser origin at runtime.
@@ -307,6 +309,7 @@ func New(
 		twoFactorLimiter:  newRateLimiter(10, 5*time.Minute),
 		registerLimiter:   newRateLimiter(10, time.Hour),
 		feedbackLimiter:   newRateLimiter(10, time.Hour),
+		postRateTimes:     make(map[string][]time.Time),
 	}
 	if st != nil {
 		st.SetNotificationHook(srv.handleNotificationPush)
@@ -884,6 +887,9 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, interop.ErrForbidden)
 		return
 	}
+	if !s.enforcePostingPolicy(w, current, req.Content, req.ContentWarning) {
+		return
+	}
 	var poll *model.Poll
 	if req.Poll != nil {
 		built, buildErr := buildPoll(req.Poll, s.clock().UTC())
@@ -908,6 +914,7 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	s.recordPosting(current.ID, s.clock().UTC())
 	s.emitWebhookEvent(model.WebhookEventPostCreated, map[string]any{
 		"post_id": res.Post.ID, "account_id": res.Post.Author.LocalAccountID,
 		"author_handle": res.Post.Author.Handle, "author_display_name": res.Post.Author.DisplayName,
@@ -1014,11 +1021,15 @@ func (s *Server) handleReply(w http.ResponseWriter, r *http.Request) {
 		s.writeBlockedError(w)
 		return
 	}
+	if !s.enforcePostingPolicy(w, current, req.Content, req.ContentWarning) {
+		return
+	}
 	res, err := s.router.ReplyWithWarning(r.Context(), req.AccountID, r.PathValue("id"), req.Content, req.Visibility, req.ContentWarning)
 	if err != nil {
 		s.writeError(w, err)
 		return
 	}
+	s.recordPosting(current.ID, s.clock().UTC())
 	s.emitWebhookEvent(model.WebhookEventPostCreated, map[string]any{
 		"post_id": res.Post.ID, "account_id": res.Post.Author.LocalAccountID,
 		"author_handle": res.Post.Author.Handle, "author_display_name": res.Post.Author.DisplayName,

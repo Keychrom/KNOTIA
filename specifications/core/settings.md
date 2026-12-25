@@ -213,3 +213,13 @@ localStorage `knotia-chat-unread-v1`.
   claim (`mailto:` / `https://`). Empty defaults to `mailto:admin@<domain>`.
 - VAPID P-256 keys are generated on first use and stored in the state snapshot;
   see `core/notifications-webpush.md`.
+
+### Spam protection settings (v0.8.84)
+
+Admin settings group **スパム対策** exposes three runtime integer settings:
+`post_rate_limit_per_hour` (default `60`, `0` disables), 
+`duplicate_post_window_minutes` (default `10`, `0` disables) and
+`new_account_link_days` (default `0`, disabled). Values are validated as
+non-negative integers within bounds (`0`–`10000`, `0`–`1440`, `0`–`365`);
+invalid values return `400 invalid_input`. Admin roles are exempt. See
+`core/spam-protection.md`.

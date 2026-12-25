@@ -707,3 +707,15 @@ For viewports `<= 760px`:
 - Muted conversations disappear from the timeline, search, feeds, bookmarks and
   notifications immediately after the safety reload; a notice confirms the
   mute/unmute.
+
+## 42. Spam protection settings (v0.8.84)
+
+- Admin console → インスタンス設定 automatically renders the **スパム対策**
+  group with three integer fields: 投稿レート制限（1時間あたり）,
+  重複投稿の検知時間（分）, 新規アカウントのリンク禁止期間（日）.
+- Each field shows its default, description and unsaved-change state; saving
+  applies the runtime limits immediately with validation errors shown in the
+  settings panel.
+- Rejected posting actions surface the API error message (`rate_limited`,
+  `duplicate_post`, `new_account_link_restricted`) through the composer notice
+  without clearing the draft.

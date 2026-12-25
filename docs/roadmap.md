@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.83 — Conversation (thread) mutes (current)
+## v0.8.84 — Spam & abuse protection: posting limits, duplicate detection & new-account link restriction (current)
+
+- [x] Settings: `post_rate_limit_per_hour` (default 60, 0 disables, max 10000), `duplicate_post_window_minutes` (default 10, max 1440), `new_account_link_days` (default 0, max 365) with `int` validation and env vars `KNOTIA_POST_RATE_LIMIT_HOUR` / `KNOTIA_DUPLICATE_POST_WINDOW_MINUTES` / `KNOTIA_NEW_ACCOUNT_LINK_DAYS`
+- [x] Enforcement: `server/api/spam.go` applies sliding-window per-account rate limiting (429 `rate_limited` + `Retry-After`), normalized duplicate content/CW detection (409 `duplicate_post`), and link restrictions for young accounts (403 `new_account_link_restricted`) on posts, replies and manual draft publishes; admin roles exempt
+- [x] Admin settings group スパム対策 rendered in instance settings; runtime updates apply immediately
+- [x] Tests `server/api/spam_protection_test.go`; spec `core/spam-protection.md`, settings/rest-api/web-pwa §42/READMEs/roadmap; release `0.8.84.json`; svelte-check + build
+
+## v0.8.83 — Conversation (thread) mutes
 
 - [x] Backend: `MuteKindThread` + `Mute.PostID`/`PostPreview`; `threadRootID` walks `in_reply_to` ancestors (cycle/missing-ancestor safe); `POST /api/v1/mutes` accepts `{kind:"thread", post_id}` (root normalisation, idempotent, max 200, 404/400 validation); `GET /api/v1/mutes` returns `threads` with previews
 - [x] Hiding: thread mutes hide the root and all replies from timelines, search, trends, feeds, lists, profile listings, bookmarks and notifications; Web Push is suppressed for muted conversations; post views expose `thread_root_id`, `viewer_thread_muted`, `viewer_thread_mute_id`

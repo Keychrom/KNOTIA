@@ -6,6 +6,7 @@ import "time"
 const (
 	MuteKindAccount = "account"
 	MuteKindKeyword = "keyword"
+	MuteKindThread  = "thread"
 )
 
 // Mute hides an account's posts or posts containing a keyword from the
@@ -14,7 +15,9 @@ const (
 type Mute struct {
 	ID             string    `json:"id"`
 	AccountID      string    `json:"account_id"`
-	Kind           string    `json:"kind"` // account | keyword
+	Kind           string    `json:"kind"` // account | keyword | thread
+	PostID         string    `json:"post_id,omitempty"`
+	PostPreview    string    `json:"post_preview,omitempty"`
 	TargetID       string    `json:"target_id,omitempty"`
 	LocalAccountID string    `json:"local_account_id,omitempty"`
 	Handle         string    `json:"handle,omitempty"`

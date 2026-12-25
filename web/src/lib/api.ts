@@ -127,6 +127,9 @@ export interface PostView extends Post {
 	viewer_poll?: ViewerPoll;
 	bookmarked?: boolean;
 	bookmark_folder?: string;
+	thread_root_id?: string;
+	viewer_thread_muted?: boolean;
+	viewer_thread_mute_id?: string;
 }
 
 export interface DMParticipant {
@@ -407,7 +410,9 @@ export interface AnnouncementInfo {
 export interface MuteInfo {
 	id: string;
 	account_id: string;
-	kind: 'account' | 'keyword' | string;
+	kind: 'account' | 'keyword' | 'thread' | string;
+	post_id?: string;
+	post_preview?: string;
 	target_id?: string;
 	local_account_id?: string;
 	handle?: string;
@@ -2276,11 +2281,16 @@ export const api = {
 			{ method: 'DELETE' }
 		),
 	mutes: () =>
-		request<{ mutes: MuteInfo[]; accounts: MuteInfo[]; keywords: MuteInfo[]; count: number }>(
-			'/api/v1/mutes'
-		),
+		request<{
+			mutes: MuteInfo[];
+			accounts: MuteInfo[];
+			keywords: MuteInfo[];
+			threads: MuteInfo[];
+			count: number;
+		}>('/api/v1/mutes'),
 	createMute: (body: {
 		kind?: string;
+		post_id?: string;
 		target?: string;
 		actor_id?: string;
 		local_account_id?: string;

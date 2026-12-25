@@ -128,6 +128,11 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
   `folder` on `POST /api/v1/posts/{id}/bookmark`, `PATCH
   /api/v1/bookmarks/{postId}` to move, and `GET /api/v1/bookmarks?folder=`
   filtering with `folders`/`unfiled_count` counts (see `core/safety.md`).
+  Mutes cover accounts, keywords and conversations: `POST /api/v1/mutes` with
+  `{kind: "thread", post_id}` mutes a whole thread (root resolved from
+  `in_reply_to`), `GET /api/v1/mutes` returns `accounts`/`keywords`/`threads`,
+  and post views expose `thread_root_id`, `viewer_thread_muted` and
+  `viewer_thread_mute_id`.
 - **Media:** multipart upload (`file`, max 25 MiB, JPEG/PNG/GIF/WebP,
   MP4/WebM, MP3), owner library list/delete, public `/media/{id}` serving.
 - **Social:** search, trends, hashtag pages (`GET /api/v1/tags/{tag}?sort=`),

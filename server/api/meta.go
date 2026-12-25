@@ -109,6 +109,12 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"POST", "/api/v1/posts/{id}/bookmark", "Social", "required", "Bookmark a post (optional body {folder})."},
 	{"PATCH", "/api/v1/bookmarks/{postId}", "Social", "required", "Move a bookmark to a folder (empty folder clears it)."},
 	{"DELETE", "/api/v1/posts/{id}/bookmark", "Social", "required", "Remove a bookmark."},
+	{"GET", "/api/v1/mutes", "Social", "required", "List account, keyword and thread mutes for the current account."},
+	{"POST", "/api/v1/mutes", "Social", "required", "Create a mute (account, keyword, or thread with {kind:\"thread\", post_id})."},
+	{"DELETE", "/api/v1/mutes/{id}", "Social", "required", "Remove one of the current account's mutes."},
+	{"GET", "/api/v1/blocks", "Social", "required", "List blocked accounts for the current account."},
+	{"POST", "/api/v1/blocks", "Social", "required", "Block an account."},
+	{"DELETE", "/api/v1/blocks/{id}", "Social", "required", "Remove one of the current account's blocks."},
 	// DMs
 	{"GET", "/api/v1/dm/conversations", "Direct Messages", "required", "List local DM conversations with unread counts."},
 	{"POST", "/api/v1/dm/conversations", "Direct Messages", "required", "Create or find a direct/group conversation."},

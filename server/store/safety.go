@@ -53,6 +53,12 @@ func (m *Memory) AddMute(mute *model.Mute) error {
 			}
 			continue
 		}
+		if mute.Kind == model.MuteKindThread {
+			if strings.TrimSpace(existing.PostID) == strings.TrimSpace(mute.PostID) {
+				return ErrConflict
+			}
+			continue
+		}
 		if sameTarget(existing, mute) {
 			return ErrConflict
 		}

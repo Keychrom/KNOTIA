@@ -177,8 +177,8 @@ func (s *Server) handleSubscribePush(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Endpoint  string `json:"endpoint"`
-		Keys      struct {
+		Endpoint string `json:"endpoint"`
+		Keys     struct {
 			P256DH string `json:"p256dh"`
 			Auth   string `json:"auth"`
 		} `json:"keys"`
@@ -422,6 +422,14 @@ func (s *Server) handleNotificationPush(n model.Notification) {
 	}
 	if !s.webPushEnabled() {
 		return
+	}
+	if n.PostID != "" {
+		f := s.buildViewerFilter(n.AccountID)
+		if len(f.threadRoots) > 0 {
+			if root := s.threadRootID(n.PostID); root != "" && f.threadRoots[root] {
+				return
+			}
+		}
 	}
 	prefs := s.store.GetPushPreferences(n.AccountID)
 	if enabled, ok := prefs.Types[n.Type]; ok && !enabled {

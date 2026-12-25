@@ -235,6 +235,7 @@
 		],
 		safety: [
 			{ key: 'mute-keywords', label: 'キーワードミュート' },
+			{ key: 'mute-threads', label: '会話ミュート' },
 			{ key: 'mute-accounts', label: 'アカウントミュート' },
 			{ key: 'blocks', label: 'ブロック' }
 		],
@@ -806,6 +807,7 @@
 	let bookmarkFolderBusy = $state(false);
 	let mutedAccounts = $state<MuteInfo[]>([]);
 	let mutedKeywords = $state<MuteInfo[]>([]);
+	let mutedThreads = $state<MuteInfo[]>([]);
 	let blockedAccounts = $state<BlockInfo[]>([]);
 	let safetyBusy = $state(false);
 	let muteKeywordInput = $state('');
@@ -813,7 +815,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.82');
+	let currentVersion = $state('0.8.83');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -3880,6 +3882,28 @@
 		}
 	}
 
+	async function toggleThreadMute(post: PostView) {
+		if (!me || safetyBusy) return;
+		safetyBusy = true;
+		error = '';
+		notice = '';
+		try {
+			if (post.viewer_thread_muted && post.viewer_thread_mute_id) {
+				await api.deleteMute(post.viewer_thread_mute_id);
+				notice = '会話のミュートを解除しました';
+			} else {
+				await api.createMute({ kind: 'thread', post_id: post.id });
+				notice = 'この会話をミュートしました';
+			}
+			await loadSafety();
+			await reloadAfterSafetyChange();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			safetyBusy = false;
+		}
+	}
+
 	async function muteAuthor(post: PostView) {
 		if (!me || busy) return;
 		busy = true;
@@ -3986,6 +4010,15 @@
 			if (view === 'bookmarks') tasks.push(loadBookmarks());
 			if (view === 'feeds') tasks.push(loadFeeds());
 			if (view === 'search' && searchQuery.trim()) tasks.push(reloadSearchResults());
+			if (view === 'thread' && threadPost) {
+				tasks.push(
+					api.thread(threadPost.id).then((threadRes) => {
+						threadPost = threadRes.post;
+						threadAncestors = threadRes.ancestors ?? [];
+						threadReplies = threadRes.replies ?? [];
+					})
+				);
+			}
 			await Promise.all(tasks);
 		} catch (e) {
 			error = describeError(e);
@@ -4340,6 +4373,7 @@
 		followListItems = [];
 		mutedAccounts = [];
 		mutedKeywords = [];
+		mutedThreads = [];
 		blockedAccounts = [];
 		searchResults = null;
 		searchAccounts = [];
@@ -6623,10 +6657,12 @@
 			const [m, b] = await Promise.all([api.mutes(), api.blocks()]);
 			mutedAccounts = m.accounts ?? [];
 			mutedKeywords = m.keywords ?? [];
+			mutedThreads = m.threads ?? [];
 			blockedAccounts = b.blocks ?? [];
 		} catch {
 			mutedAccounts = [];
 			mutedKeywords = [];
+			mutedThreads = [];
 			blockedAccounts = [];
 		}
 	}
@@ -6661,7 +6697,9 @@
 			notice =
 				m.kind === 'keyword'
 					? `キーワード「${m.keyword}」のミュートを解除しました`
-					: 'アカウントのミュートを解除しました';
+					: m.kind === 'thread'
+						? '会話のミュートを解除しました'
+						: 'アカウントのミュートを解除しました';
 			await reloadAfterSafetyChange();
 		} catch (e) {
 			error = describeError(e);
@@ -12578,6 +12616,14 @@
 						<Icon name="plus" size={18} />
 					</button>
 				{/if}
+				<button
+					class="icon-btn {post.viewer_thread_muted ? 'active' : ''}"
+					onclick={() => toggleThreadMute(post)}
+					title={post.viewer_thread_muted ? 'この会話のミュートを解除' : 'この会話をミュート'}
+					aria-label={post.viewer_thread_muted ? '会話のミュートを解除' : '会話をミュート'}
+					aria-pressed={post.viewer_thread_muted ? 'true' : 'false'}>
+					<Icon name="threadMute" size={18} />
+				</button>
 				{#if post.author.local_account_id !== me?.id}
 					<button class="icon-btn" onclick={() => muteAuthor(post)} title="このアカウントをミュート" aria-label="ミュート">
 						<Icon name="bellOff" size={18} />
@@ -18118,6 +18164,24 @@
 								{/each}
 								{#if mutedKeywords.length === 0}
 									<p class="muted small">ミュートしたキーワードはありません。</p>
+								{/if}
+							</div>
+							<div class="settings-card {settingsSub === 'mute-threads' ? '' : 'subpage-hidden'}">
+								<h2><Icon name="threadMute" size={16} /> ミュートした会話</h2>
+								<p class="muted small">
+									投稿の会話ミュートボタンから追加できます。会話のルート投稿と返信は、タイムライン・検索・通知・ブックマークから非表示になります（ローカル設定）。
+								</p>
+								{#each mutedThreads as m (m.id)}
+									<div class="identity-row">
+										<span>
+											<strong>{m.post_preview || m.post_id}</strong>
+											<span class="muted small">会話 ID: {m.post_id}</span>
+										</span>
+										<button class="ghost sm" onclick={() => removeMute(m)} disabled={safetyBusy}>解除</button>
+									</div>
+								{/each}
+								{#if mutedThreads.length === 0}
+									<p class="muted small">ミュートした会話はありません。</p>
 								{/if}
 							</div>
 							<div class="settings-card {settingsSub === 'mute-accounts' ? '' : 'subpage-hidden'}">

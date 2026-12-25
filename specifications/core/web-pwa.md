@@ -695,3 +695,15 @@ For viewports `<= 760px`:
   folders / ＋ 新しいフォルダを作成…). Changing it calls
   `PATCH /api/v1/bookmarks/{postId}`; choosing the new-folder option prompts for
   a name (max 50 characters) and moves the bookmark there.
+
+## 41. Conversation (thread) mutes (v0.8.83)
+
+- Post action bars include a 会話をミュート button (`threadMute` icon). It calls
+  `POST /api/v1/mutes` with `{kind: "thread", post_id}`; when the post view has
+  `viewer_thread_muted`, the same control unmutes via
+  `DELETE /api/v1/mutes/{viewer_thread_mute_id}` and shows an active state.
+- 設定 → 安全 adds a 会話ミュート subpage listing muted conversations with
+  `post_preview` excerpts and 解除 buttons.
+- Muted conversations disappear from the timeline, search, feeds, bookmarks and
+  notifications immediately after the safety reload; a notice confirms the
+  mute/unmute.

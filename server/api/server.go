@@ -558,11 +558,14 @@ type pollView struct {
 
 type postView struct {
 	model.Post
-	Reactions      model.ReactionSummary `json:"reactions"`
-	QuotedPost     *postView             `json:"quoted_post,omitempty"`
-	ViewerPoll     *pollView             `json:"viewer_poll,omitempty"`
-	Bookmarked     bool                  `json:"bookmarked,omitempty"`
-	BookmarkFolder string                `json:"bookmark_folder,omitempty"`
+	Reactions          model.ReactionSummary `json:"reactions"`
+	QuotedPost         *postView             `json:"quoted_post,omitempty"`
+	ViewerPoll         *pollView             `json:"viewer_poll,omitempty"`
+	Bookmarked         bool                  `json:"bookmarked,omitempty"`
+	BookmarkFolder     string                `json:"bookmark_folder,omitempty"`
+	ThreadRootID       string                `json:"thread_root_id,omitempty"`
+	ViewerThreadMuted  bool                  `json:"viewer_thread_muted,omitempty"`
+	ViewerThreadMuteID string                `json:"viewer_thread_mute_id,omitempty"`
 }
 
 // ---- Handlers ----
@@ -1551,6 +1554,16 @@ func (s *Server) postViewFor(p model.Post, viewerID string) postView {
 		Post:       p,
 		Reactions:  s.reactionSummaryFor(p.ID, viewerID),
 		Bookmarked: viewerID != "" && s.store.IsBookmarked(viewerID, p.ID),
+	}
+	v.ThreadRootID = s.threadRootID(p.ID)
+	if viewerID != "" && v.ThreadRootID != "" {
+		for _, m := range s.store.ListMutes(viewerID) {
+			if m.Kind == model.MuteKindThread && strings.TrimSpace(m.PostID) == v.ThreadRootID {
+				v.ViewerThreadMuted = true
+				v.ViewerThreadMuteID = m.ID
+				break
+			}
+		}
 	}
 	if p.QuotedPostID != "" {
 		if qp, err := s.store.GetPost(p.QuotedPostID); err == nil && !qp.Deleted {

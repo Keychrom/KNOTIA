@@ -16,16 +16,18 @@ import (
 const (
 	maxMuteKeywordRunes    = 100
 	maxMutedKeywords       = 100
+	maxMutedThreads        = 200
 	maxBookmarkFolderRunes = 50
 )
 
 type viewerFilter struct {
-	actorKeys map[string]bool
-	keywords  []string
+	actorKeys   map[string]bool
+	keywords    []string
+	threadRoots map[string]bool
 }
 
 func (f viewerFilter) active() bool {
-	return len(f.actorKeys) > 0 || len(f.keywords) > 0
+	return len(f.actorKeys) > 0 || len(f.keywords) > 0 || len(f.threadRoots) > 0
 }
 
 func normalizeActorKey(s string) string {
@@ -55,14 +57,20 @@ func authorMatchesKeys(a model.Author, keys map[string]bool) bool {
 // buildViewerFilter collects the account's muted/blocked actors and muted
 // keywords for hiding content in listings.
 func (s *Server) buildViewerFilter(accountID string) viewerFilter {
-	f := viewerFilter{actorKeys: make(map[string]bool)}
+	f := viewerFilter{actorKeys: make(map[string]bool), threadRoots: make(map[string]bool)}
 	if accountID == "" {
 		return f
 	}
 	for _, m := range s.store.ListMutes(accountID) {
-		if m.Kind == model.MuteKindKeyword {
+		switch m.Kind {
+		case model.MuteKindKeyword:
 			if kw := strings.ToLower(strings.TrimSpace(m.Keyword)); kw != "" {
 				f.keywords = append(f.keywords, kw)
+			}
+			continue
+		case model.MuteKindThread:
+			if id := strings.TrimSpace(m.PostID); id != "" {
+				f.threadRoots[id] = true
 			}
 			continue
 		}
@@ -88,11 +96,54 @@ func (s *Server) buildViewerFilter(accountID string) viewerFilter {
 	return f
 }
 
+// threadRootID walks InReplyTo links and returns the earliest locally stored
+// post in the conversation. Cycles and missing ancestors stop the walk.
+func (s *Server) threadRootID(postID string) string {
+	current := strings.TrimSpace(postID)
+	if current == "" {
+		return ""
+	}
+	visited := map[string]bool{}
+	for i := 0; i < 64; i++ {
+		if current == "" || visited[current] {
+			return current
+		}
+		visited[current] = true
+		p, err := s.store.GetPost(current)
+		if err != nil {
+			return current
+		}
+		parent := strings.TrimSpace(p.InReplyTo)
+		if parent == "" || parent == current {
+			return current
+		}
+		if _, err := s.store.GetPost(parent); err != nil {
+			return current
+		}
+		current = parent
+	}
+	return current
+}
+
+func (s *Server) postInMutedThread(f viewerFilter, p model.Post) bool {
+	if len(f.threadRoots) == 0 {
+		return false
+	}
+	root := s.threadRootID(p.ID)
+	if root == "" {
+		return false
+	}
+	return f.threadRoots[root]
+}
+
 func (s *Server) postHiddenForViewer(f viewerFilter, p model.Post) bool {
 	if !f.active() {
 		return false
 	}
 	if authorMatchesKeys(p.Author, f.actorKeys) {
+		return true
+	}
+	if s.postInMutedThread(f, p) {
 		return true
 	}
 	if len(f.keywords) > 0 {
@@ -136,6 +187,11 @@ func (s *Server) filterNotificationsForViewer(notifications []model.Notification
 	for _, n := range notifications {
 		if authorMatchesKeys(n.Actor, f.actorKeys) {
 			continue
+		}
+		if n.PostID != "" && len(f.threadRoots) > 0 {
+			if root := s.threadRootID(n.PostID); root != "" && f.threadRoots[root] {
+				continue
+			}
 		}
 		out = append(out, n)
 	}
@@ -283,6 +339,7 @@ func (s *Server) resolveSafetyActor(req safetyTargetRequest) (model.Mute, bool) 
 
 type safetyTargetRequest struct {
 	Kind           string `json:"kind"`
+	PostID         string `json:"post_id"`
 	Target         string `json:"target"`
 	ActorID        string `json:"actor_id"`
 	LocalAccountID string `json:"local_account_id"`
@@ -316,10 +373,29 @@ func (s *Server) handleListMutes(w http.ResponseWriter, r *http.Request) {
 	mutes := s.store.ListMutes(current.ID)
 	accounts := make([]model.Mute, 0, len(mutes))
 	keywords := make([]model.Mute, 0)
+	threads := make([]model.Mute, 0)
 	for _, m := range mutes {
-		if m.Kind == model.MuteKindKeyword {
+		switch m.Kind {
+		case model.MuteKindKeyword:
 			keywords = append(keywords, m)
-		} else {
+		case model.MuteKindThread:
+			if p, err := s.store.GetPost(m.PostID); err == nil {
+				preview := strings.TrimSpace(p.Content)
+				if preview == "" {
+					preview = strings.TrimSpace(p.ContentWarning)
+				}
+				if preview == "" {
+					preview = "（本文なし）"
+				}
+				if runes := []rune(preview); len(runes) > 80 {
+					preview = string(runes[:80]) + "…"
+				}
+				m.PostPreview = preview
+			} else {
+				m.PostPreview = "（投稿は削除されました）"
+			}
+			threads = append(threads, m)
+		default:
 			accounts = append(accounts, m)
 		}
 	}
@@ -327,6 +403,7 @@ func (s *Server) handleListMutes(w http.ResponseWriter, r *http.Request) {
 		"mutes":    mutes,
 		"accounts": accounts,
 		"keywords": keywords,
+		"threads":  threads,
 		"count":    len(mutes),
 	})
 }
@@ -389,8 +466,60 @@ func (s *Server) handleCreateMute(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusCreated, map[string]any{"mute": mute, "created": true})
 		return
 	}
+	if kind == model.MuteKindThread {
+		postID := strings.TrimSpace(req.PostID)
+		if postID == "" {
+			postID = strings.TrimSpace(req.Target)
+		}
+		if postID == "" {
+			s.writeError(w, newInvalidInput("post_id is required"))
+			return
+		}
+		post, err := s.store.GetPost(postID)
+		if err != nil || post.Deleted {
+			s.writeError(w, interop.ErrNotFound)
+			return
+		}
+		rootID := s.threadRootID(post.ID)
+		if rootID == "" {
+			rootID = post.ID
+		}
+		threadCount := 0
+		for _, existing := range s.store.ListMutes(current.ID) {
+			if existing.Kind != model.MuteKindThread {
+				continue
+			}
+			if strings.TrimSpace(existing.PostID) == rootID {
+				writeJSON(w, http.StatusOK, map[string]any{"mute": existing, "created": false})
+				return
+			}
+			threadCount++
+		}
+		if threadCount >= maxMutedThreads {
+			s.writeError(w, newAPIError(http.StatusConflict, "conflict", fmt.Sprintf("too many muted conversations (max %d)", maxMutedThreads)))
+			return
+		}
+		mute := &model.Mute{
+			ID:        model.NewID("mute"),
+			AccountID: current.ID,
+			Kind:      model.MuteKindThread,
+			PostID:    rootID,
+			CreatedAt: s.clock().UTC(),
+		}
+		if err := s.store.AddMute(mute); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				writeJSON(w, http.StatusOK, map[string]any{"mute": mute, "created": false})
+				return
+			}
+			s.writeError(w, err)
+			return
+		}
+		s.hub.publish("refresh", map[string]any{"topic": "mutes", "account_id": current.ID})
+		writeJSON(w, http.StatusCreated, map[string]any{"mute": mute, "created": true})
+		return
+	}
 	if kind != model.MuteKindAccount {
-		s.writeError(w, newInvalidInput("kind must be account or keyword"))
+		s.writeError(w, newInvalidInput("kind must be account, keyword or thread"))
 		return
 	}
 	actor, ok := s.resolveSafetyActor(req)

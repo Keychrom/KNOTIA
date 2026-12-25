@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.82 — Bookmark folders (current)
+## v0.8.83 — Conversation (thread) mutes (current)
+
+- [x] Backend: `MuteKindThread` + `Mute.PostID`/`PostPreview`; `threadRootID` walks `in_reply_to` ancestors (cycle/missing-ancestor safe); `POST /api/v1/mutes` accepts `{kind:"thread", post_id}` (root normalisation, idempotent, max 200, 404/400 validation); `GET /api/v1/mutes` returns `threads` with previews
+- [x] Hiding: thread mutes hide the root and all replies from timelines, search, trends, feeds, lists, profile listings, bookmarks and notifications; Web Push is suppressed for muted conversations; post views expose `thread_root_id`, `viewer_thread_muted`, `viewer_thread_mute_id`
+- [x] Frontend: post action bar 会話をミュート toggle button; 設定 → 安全 → 会話ミュート list with previews and 解除; safety reload refreshes thread view
+- [x] Tests `server/api/thread_mute_test.go`; spec `core/safety.md` v0.3, web-pwa §41, rest-api/meta/READMEs/roadmap; release `0.8.83.json`; svelte-check + build
+
+## v0.8.82 — Bookmark folders
 
 - [x] Backend: `Bookmark.Folder` (max 50 chars, trimmed); `POST /api/v1/posts/{id}/bookmark` optional `{folder}`; `PATCH /api/v1/bookmarks/{postId}` move/clear; `GET /api/v1/bookmarks` `folder` filter (`folder=` unfiled) with `folders` counts, `unfiled_count`, `total`, and `bookmark_folder` on post views; store `GetBookmark`/`SetBookmarkFolder`
 - [x] Frontend: bookmarks view folder chips (すべて/未分類/folders with counts), per-post folder selector with new-folder prompt; bookmarking under active folder filter assigns that folder; CSS

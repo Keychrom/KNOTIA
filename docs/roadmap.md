@@ -467,7 +467,16 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.74 — TOTP two-factor authentication: enrollment, login challenge & recovery codes (current)
+## v0.8.75 — Sessions/device management & scoped API tokens (current)
+
+- [x] Session metadata: `Session` gains `user_agent`, `ip`, `last_used_at` (30s throttled touch); recorded on register/login/2FA/passkey login via `CreateSessionWithMeta`; snapshot persisted
+- [x] Session API: GET `/api/v1/auth/sessions` (current flag, newest first), DELETE `/api/v1/auth/sessions/{id}` (clears cookie for current; 403 cross-account), POST `/api/v1/auth/sessions/revoke-others`; `store.ListSessions`/`RevokeSessionByID`/`RevokeOtherSessions`
+- [x] Scoped tokens: `APIToken` gains `scopes` (`read`/`write`/`admin`) and `expires_at`; POST `/api/v1/auth/tokens` validates scopes/expires_in_days (1–3650); admin scope restricted to admin roles; legacy empty scopes keep full access
+- [x] Enforcement: `authenticate` rejects expired tokens, enforces admin/write/read scope by path+method (`403 insufficient_token_scope`), and blocks token/passkey/2FA/session management prefixes for API tokens (`403 session_required`)
+- [x] Frontend: セッション・端末 card (device label, badges, IP/times/UA, revoke/revoke-others); token creation scope/expiry selectors and enriched token rows; CSS
+- [x] Tests `server/api/security_v0875_test.go` (session management + scoped token enforcement), `server/store/sessions_test.go`; spec `core/sessions-tokens.md`, web-pwa §33, rest-api/meta/READMEs/roadmap; release `0.8.75.json`; svelte-check + build
+
+## v0.8.74 — TOTP two-factor authentication: enrollment, login challenge & recovery codes
 
 - [x] `server/auth/totp.go`: RFC 6238 SHA-1 6-digit/30s TOTP (20-byte Base32 secret, ±1 step skew), otpauth URL, 8 recovery codes (`XXXXX-XXXXX`) with SHA-256 hashes and normalization
 - [x] Store: pending setup, enabled secrets, recovery hashes, step replay protection; snapshot persistence `totp_secrets` / `totp_recovery_codes`; clear on disable/anonymize

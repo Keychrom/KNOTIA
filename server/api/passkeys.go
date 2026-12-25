@@ -299,7 +299,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		_ = s.store.UpdatePasskeyCredential(account.ID, id, raw, now)
 	}
 	s.store.RecordLogin(account.ID, now)
-	token, _ := s.store.CreateSession(account.ID, now, sessionTTL)
+	token, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, s.sessionMetaForRequest(r))
 	s.setSessionCookie(w, r, token)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account": s.accountView(account),

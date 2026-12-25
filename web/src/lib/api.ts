@@ -651,7 +651,19 @@ export interface APITokenInfo {
 	account_id: string;
 	name: string;
 	prefix: string;
+	scopes?: string[];
+	expires_at?: string;
 	created_at: string;
+	last_used_at?: string;
+}
+
+export interface SessionInfo {
+	id: string;
+	current: boolean;
+	user_agent?: string;
+	ip?: string;
+	created_at: string;
+	expires_at: string;
 	last_used_at?: string;
 }
 
@@ -1403,13 +1415,20 @@ export const api = {
 	logout: () => request<void>('/api/v1/auth/logout', { method: 'POST' }),
 	me: () => request<Account>('/api/v1/auth/me'),
 	listTokens: () => request<{ tokens: APITokenInfo[]; count: number }>('/api/v1/auth/tokens'),
-	createToken: (name: string) =>
+	createToken: (body: { name: string; scopes?: string[]; expires_in_days?: number }) =>
 		request<{ token: string; token_info: APITokenInfo; note: string }>('/api/v1/auth/tokens', {
 			method: 'POST',
-			body: JSON.stringify({ name })
+			body: JSON.stringify(body)
 		}),
 	revokeToken: (id: string) =>
 		request<void>(`/api/v1/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	sessions: () => request<{ sessions: SessionInfo[]; count: number }>('/api/v1/auth/sessions'),
+	revokeSession: (id: string) =>
+		request<void>(`/api/v1/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	revokeOtherSessions: () =>
+		request<{ revoked: number; count: number }>('/api/v1/auth/sessions/revoke-others', {
+			method: 'POST'
+		}),
 	listPasskeys: () =>
 		request<{ passkeys: PasskeyInfo[]; count: number; enabled: boolean }>('/api/v1/auth/passkeys'),
 	passkeyRegisterBegin: () =>

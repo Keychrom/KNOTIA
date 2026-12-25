@@ -608,3 +608,14 @@ For viewports `<= 760px`:
   (copy buttons) and 6-digit confirm; recovery codes are shown once with
   copy-all; enabled state shows remaining codes and a disable form requiring
   password + TOTP/recovery code.
+
+## 33. Sessions and scoped API tokens (v0.8.75)
+
+- Settings → セキュリティ → セッション・端末 shows active sessions with a
+  browser/OS label, current-session badge, IP, created/last-used/expiry times
+  and raw User-Agent, plus 更新, individual 失効 (non-current) and
+  他のセッションをすべて失効.
+- Settings → セキュリティ → API トークン adds scope (読み取り専用 / 読み書き /
+  フルアクセス for admin roles) and expiry (30日/90日/1年/無期限) selectors
+  (default read-only + 90 days), and shows scope, expiry/expired badge and last
+  used on each token row.

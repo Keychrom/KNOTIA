@@ -1,6 +1,8 @@
 package store
 
 import (
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/knotia-project/knotia/server/auth"
@@ -32,10 +34,26 @@ func (m *Memory) GetPasswordHash(accountID string) (string, error) {
 // CreateSession creates a session for accountID and returns the plaintext
 // token (only stored hashed).
 func (m *Memory) CreateSession(accountID string, now time.Time, ttl time.Duration) (string, *model.Session) {
+	return m.CreateSessionWithMeta(accountID, now, ttl, model.SessionMeta{})
+}
+
+// CreateSessionWithMeta creates a session recording client metadata (user
+// agent and IP) for device management.
+func (m *Memory) CreateSessionWithMeta(accountID string, now time.Time, ttl time.Duration, meta model.SessionMeta) (string, *model.Session) {
 	token := auth.NewToken("ks_")
+	ua := strings.TrimSpace(meta.UserAgent)
+	if len(ua) > 300 {
+		ua = ua[:300]
+	}
+	ip := strings.TrimSpace(meta.IP)
+	if len(ip) > 64 {
+		ip = ip[:64]
+	}
 	sess := &model.Session{
 		ID:        model.NewID("session"),
 		AccountID: accountID,
+		UserAgent: ua,
+		IP:        ip,
 		CreatedAt: now.UTC(),
 		ExpiresAt: now.UTC().Add(ttl),
 	}
@@ -47,7 +65,7 @@ func (m *Memory) CreateSession(accountID string, now time.Time, ttl time.Duratio
 }
 
 // GetSession returns the session for a plaintext token if it exists and has
-// not expired.
+// not expired, updating LastUsedAt (throttled to once per 30 seconds).
 func (m *Memory) GetSession(token string) (*model.Session, error) {
 	hash := auth.HashToken(token)
 	m.mu.Lock()
@@ -56,12 +74,87 @@ func (m *Memory) GetSession(token string) (*model.Session, error) {
 	if !ok {
 		return nil, ErrNotFound
 	}
-	if !s.ExpiresAt.After(time.Now().UTC()) {
+	now := time.Now().UTC()
+	if !s.ExpiresAt.After(now) {
 		delete(m.sessions, hash)
 		return nil, ErrNotFound
 	}
+	if s.LastUsedAt == nil || now.Sub(*s.LastUsedAt) >= 30*time.Second {
+		t := now
+		s.LastUsedAt = &t
+	}
 	cp := *s
+	if s.LastUsedAt != nil {
+		t := *s.LastUsedAt
+		cp.LastUsedAt = &t
+	}
 	return &cp, nil
+}
+
+// ListSessions returns active sessions for accountID, newest first.
+func (m *Memory) ListSessions(accountID string) []model.Session {
+	now := time.Now().UTC()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]model.Session, 0)
+	for hash, s := range m.sessions {
+		if s == nil {
+			continue
+		}
+		if !s.ExpiresAt.After(now) {
+			delete(m.sessions, hash)
+			continue
+		}
+		if s.AccountID != accountID {
+			continue
+		}
+		cp := *s
+		if s.LastUsedAt != nil {
+			t := *s.LastUsedAt
+			cp.LastUsedAt = &t
+		}
+		out = append(out, cp)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		}
+		return out[i].ID > out[j].ID
+	})
+	return out
+}
+
+// RevokeSessionByID removes a session owned by accountID.
+func (m *Memory) RevokeSessionByID(accountID, sessionID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for hash, s := range m.sessions {
+		if s == nil || s.ID != sessionID {
+			continue
+		}
+		if s.AccountID != accountID {
+			return ErrForbidden
+		}
+		delete(m.sessions, hash)
+		return nil
+	}
+	return ErrNotFound
+}
+
+// RevokeOtherSessions deletes every session of accountID except keepSessionID
+// and returns the number removed.
+func (m *Memory) RevokeOtherSessions(accountID, keepSessionID string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	removed := 0
+	for hash, s := range m.sessions {
+		if s == nil || s.AccountID != accountID || s.ID == keepSessionID {
+			continue
+		}
+		delete(m.sessions, hash)
+		removed++
+	}
+	return removed
 }
 
 // DeleteSession removes a session by plaintext token.
@@ -75,6 +168,12 @@ func (m *Memory) DeleteSession(token string) {
 // CreateAPIToken creates an API token for accountID and returns the plaintext
 // token (only stored hashed).
 func (m *Memory) CreateAPIToken(accountID, name string, now time.Time) (string, *model.APIToken) {
+	return m.CreateAPITokenWithOptions(accountID, name, now, nil, nil)
+}
+
+// CreateAPITokenWithOptions creates a scoped and optionally expiring API
+// token. Empty scopes keep legacy full access.
+func (m *Memory) CreateAPITokenWithOptions(accountID, name string, now time.Time, scopes []string, expiresAt *time.Time) (string, *model.APIToken) {
 	token := auth.NewToken("knotia_")
 	prefix := token[:12]
 	meta := &model.APIToken{
@@ -82,15 +181,34 @@ func (m *Memory) CreateAPIToken(accountID, name string, now time.Time) (string, 
 		AccountID: accountID,
 		Name:      name,
 		Prefix:    prefix,
+		Scopes:    append([]string(nil), scopes...),
 		CreatedAt: now.UTC(),
+	}
+	if expiresAt != nil {
+		t := expiresAt.UTC()
+		meta.ExpiresAt = &t
 	}
 	hash := auth.HashToken(token)
 	m.mu.Lock()
 	m.tokens[hash] = meta
 	m.tokenOrder = append(m.tokenOrder, hash)
 	m.mu.Unlock()
-	cp := *meta
+	cp := cloneAPIToken(meta)
 	return token, &cp
+}
+
+func cloneAPIToken(t *model.APIToken) model.APIToken {
+	cp := *t
+	cp.Scopes = append([]string(nil), t.Scopes...)
+	if t.ExpiresAt != nil {
+		e := *t.ExpiresAt
+		cp.ExpiresAt = &e
+	}
+	if t.LastUsedAt != nil {
+		l := *t.LastUsedAt
+		cp.LastUsedAt = &l
+	}
+	return cp
 }
 
 // ListAPITokens returns the API tokens of an account (metadata only).
@@ -101,7 +219,7 @@ func (m *Memory) ListAPITokens(accountID string) []model.APIToken {
 	for _, hash := range m.tokenOrder {
 		t := m.tokens[hash]
 		if t != nil && t.AccountID == accountID {
-			out = append(out, *t)
+			out = append(out, cloneAPIToken(t))
 		}
 	}
 	return out
@@ -117,8 +235,18 @@ func (m *Memory) FindAPIToken(token string) (*model.APIToken, bool) {
 		return nil, false
 	}
 	now := time.Now().UTC()
+	if t.ExpiresAt != nil && !t.ExpiresAt.After(now) {
+		delete(m.tokens, hash)
+		for i, h := range m.tokenOrder {
+			if h == hash {
+				m.tokenOrder = append(m.tokenOrder[:i], m.tokenOrder[i+1:]...)
+				break
+			}
+		}
+		return nil, false
+	}
 	t.LastUsedAt = &now
-	cp := *t
+	cp := cloneAPIToken(t)
 	return &cp, true
 }
 

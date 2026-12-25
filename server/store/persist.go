@@ -288,7 +288,7 @@ func (m *Memory) SaveToFile(path string) error {
 	snap.Tokens = make(map[string]model.APIToken, len(m.tokens))
 	for k, v := range m.tokens {
 		if v != nil {
-			snap.Tokens[k] = *v
+			snap.Tokens[k] = cloneAPIToken(v)
 		}
 	}
 	snap.TokenOrder = append([]string(nil), m.tokenOrder...)
@@ -657,7 +657,7 @@ func (m *Memory) LoadFromJSON(data []byte) error {
 	}
 	m.tokens = make(map[string]*model.APIToken, len(snap.Tokens))
 	for k, v := range snap.Tokens {
-		t := v
+		t := cloneAPIToken(&v)
 		m.tokens[k] = &t
 	}
 	m.tokenOrder = append(m.tokenOrder[:0], snap.TokenOrder...)

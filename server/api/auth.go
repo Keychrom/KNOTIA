@@ -104,6 +104,9 @@ func (s *Server) authenticate(r *http.Request) (*model.Account, error) {
 		return nil, errUnauthenticated
 	}
 	if meta, ok := s.store.FindAPIToken(token); ok {
+		if err := s.enforceAPITokenAccess(meta, r); err != nil {
+			return nil, err
+		}
 		if acct, err := s.activeAccount(meta.AccountID); err == nil && !acct.Disabled {
 			return acct, nil
 		}
@@ -243,7 +246,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
-	token, _ := s.store.CreateSession(account.ID, now, sessionTTL)
+	token, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, s.sessionMetaForRequest(r))
 	s.setSessionCookie(w, r, token)
 	s.emitWebhookEvent(model.WebhookEventAccountCreated, map[string]any{
 		"account_id": account.ID, "username": account.Username,
@@ -309,7 +312,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.RecordLogin(account.ID, now)
-	token, _ := s.store.CreateSession(account.ID, now, sessionTTL)
+	token, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, s.sessionMetaForRequest(r))
 	s.setSessionCookie(w, r, token)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account": s.accountView(account),
@@ -399,7 +402,9 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
+		Name          string    `json:"name"`
+		Scopes        *[]string `json:"scopes"`
+		ExpiresInDays *int      `json:"expires_in_days"`
 	}
 	if r.ContentLength != 0 {
 		if err := s.decodeJSON(r, &req); err != nil {
@@ -411,7 +416,48 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "API token"
 	}
-	token, meta := s.store.CreateAPIToken(account.ID, name, s.clock().UTC())
+	if len([]rune(name)) > 100 {
+		s.writeError(w, newInvalidInput("token name is too long (max 100 characters)"))
+		return
+	}
+	var scopes []string
+	if req.Scopes != nil {
+		seen := map[string]bool{}
+		for _, raw := range *req.Scopes {
+			scope := strings.ToLower(strings.TrimSpace(raw))
+			if scope == "" {
+				continue
+			}
+			if !model.IsValidAPITokenScope(scope) {
+				s.writeError(w, newInvalidInput("scopes may only contain read, write and admin"))
+				return
+			}
+			if scope == model.APITokenScopeAdmin && !isAdminRoleName(account.Role) {
+				s.writeError(w, newInvalidInput("admin scope requires an admin role"))
+				return
+			}
+			if seen[scope] {
+				continue
+			}
+			seen[scope] = true
+			scopes = append(scopes, scope)
+		}
+		if len(scopes) == 0 {
+			s.writeError(w, newInvalidInput("scopes must include at least one scope"))
+			return
+		}
+	}
+	var expiresAt *time.Time
+	if req.ExpiresInDays != nil {
+		days := *req.ExpiresInDays
+		if days < 1 || days > 3650 {
+			s.writeError(w, newInvalidInput("expires_in_days must be between 1 and 3650"))
+			return
+		}
+		t := s.clock().UTC().Add(time.Duration(days) * 24 * time.Hour)
+		expiresAt = &t
+	}
+	token, meta := s.store.CreateAPITokenWithOptions(account.ID, name, s.clock().UTC(), scopes, expiresAt)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"token":      token,
 		"token_info": meta,

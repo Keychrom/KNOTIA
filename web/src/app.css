@@ -8789,3 +8789,96 @@ textarea {
 		grid-template-columns: minmax(0, 1fr);
 	}
 }
+
+/* ---------- v0.8.75: sessions & scoped API tokens ---------- */
+
+.token-form-extended {
+	flex-wrap: wrap;
+	align-items: center;
+}
+
+.token-form-extended input {
+	min-width: 160px;
+	flex: 1 1 180px;
+}
+
+.token-form-extended select {
+	background: var(--input-bg);
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	padding: 7px 10px;
+	font-size: 12.5px;
+	color: var(--text);
+}
+
+.token-row {
+	align-items: flex-start;
+}
+
+.token-row-main {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.session-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 8px 0 10px;
+}
+
+.session-row {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 10px 0;
+	border-bottom: 1px solid var(--border);
+}
+
+.session-row:last-child {
+	border-bottom: none;
+}
+
+.session-row.current {
+	padding: 10px 8px;
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.session-row-main {
+	min-width: 0;
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.session-title {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.session-meta {
+	overflow-wrap: anywhere;
+}
+
+.session-ua {
+	overflow-wrap: anywhere;
+	word-break: break-word;
+}
+
+@media (max-width: 640px) {
+	.token-form-extended {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	.token-form-extended select,
+	.token-form-extended button {
+		width: 100%;
+	}
+}

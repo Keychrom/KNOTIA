@@ -40,8 +40,11 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"POST", "/api/v1/auth/password-reset", "Authentication", "public", "Reset a password with an administrator-issued one-time reset code."},
 	{"POST", "/api/v1/auth/logout", "Authentication", "optional", "Revoke the current session."},
 	{"GET", "/api/v1/auth/me", "Authentication", "required", "Current account with linked identities, stats and admin_scopes for admin roles."},
-	{"GET", "/api/v1/auth/tokens", "Authentication", "required", "List API tokens for the current account."},
-	{"POST", "/api/v1/auth/tokens", "Authentication", "required", "Create an API token (Bearer authentication for third-party clients)."},
+	{"GET", "/api/v1/auth/tokens", "Authentication", "required", "List API tokens for the current account (scopes and expiry included)."},
+	{"GET", "/api/v1/auth/sessions", "Authentication", "required", "List active login sessions with device/user-agent, IP and last-used metadata."},
+	{"DELETE", "/api/v1/auth/sessions/{id}", "Authentication", "required", "Revoke one of the current account's login sessions."},
+	{"POST", "/api/v1/auth/sessions/revoke-others", "Authentication", "required", "Revoke all login sessions of the current account except the current session."},
+	{"POST", "/api/v1/auth/tokens", "Authentication", "required", "Create an API token (optional scopes read/write/admin and expires_in_days; Bearer authentication for third-party clients)."},
 	{"DELETE", "/api/v1/auth/tokens/{id}", "Authentication", "required", "Revoke an API token."},
 	// Accounts
 	{"GET", "/api/v1/accounts", "Accounts", "public", "List local accounts."},

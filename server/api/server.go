@@ -341,6 +341,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/auth/registration", s.handleRegistrationInfo)
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	s.registerTwoFactorRoutes(mux)
+	s.registerSessionRoutes(mux)
 	mux.HandleFunc("POST /api/v1/auth/password-reset", s.handlePasswordReset)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)

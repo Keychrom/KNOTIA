@@ -28,9 +28,15 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
 ## 2. Authentication
 
 - **API tokens (recommended for scripts and third-party clients):**
-  `POST /api/v1/auth/tokens` (authenticated) creates a token; send it as
-  `Authorization: Bearer <token>`. `GET /api/v1/auth/tokens` lists tokens and
-  `DELETE /api/v1/auth/tokens/{id}` revokes one.
+  `POST /api/v1/auth/tokens` (authenticated browser session) creates a token
+  with optional `scopes` (`read`/`write`/`admin`) and `expires_in_days`; send
+  it as `Authorization: Bearer <token>`. `GET /api/v1/auth/tokens` lists tokens
+  and `DELETE /api/v1/auth/tokens/{id}` revokes one. Tokens cannot manage
+  credentials/sessions and legacy tokens without scopes retain full access.
+  See `core/sessions-tokens.md`.
+- **Sessions:** `GET /api/v1/auth/sessions` lists active login sessions with
+  device/IP/last-used metadata; `DELETE /api/v1/auth/sessions/{id}` revokes one
+  and `POST /api/v1/auth/sessions/revoke-others` revokes all but the current.
 - **Session cookies:** `POST /api/v1/auth/login` (or register) sets an HttpOnly
   session cookie; browser clients use `credentials: 'include'`. Accounts with
   TOTP enabled receive `{ totp_required, challenge_token, expires_at }` and

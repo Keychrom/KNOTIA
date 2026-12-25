@@ -87,6 +87,7 @@
 		type AdminOverview,
 		type AdminSystemStatus,
 		type TwoFactorStatus,
+		type SessionInfo,
 		type AdminCustomEmoji,
 		type CustomEmojiInfo,
 		type AdminWebhook,
@@ -227,6 +228,7 @@
 		],
 		security: [
 			{ key: 'twofactor', label: '2段階認証（TOTP）' },
+			{ key: 'sessions', label: 'セッション・端末' },
 			{ key: 'passkeys', label: 'パスキー（WebAuthn）' },
 			{ key: 'tokens', label: 'API トークン' }
 		],
@@ -805,7 +807,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.74');
+	let currentVersion = $state('0.8.75');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1005,6 +1007,10 @@
 	let tokens = $state<APITokenInfo[]>([]);
 	let tokenName = $state('');
 	let newToken = $state('');
+	let tokenScopesPreset = $state('read');
+	let tokenExpiryDays = $state('90');
+	let sessions = $state<SessionInfo[]>([]);
+	let sessionsBusy = $state(false);
 	let passkeys = $state<PasskeyInfo[]>([]);
 	let passkeysEnabled = $state(false);
 	let passkeyBusy = $state(false);
@@ -7132,6 +7138,86 @@
 		}
 	}
 
+	async function loadSessions() {
+		try {
+			const res = await api.sessions();
+			sessions = res.sessions ?? [];
+		} catch {
+			sessions = [];
+		}
+	}
+
+	async function revokeSessionById(id: string) {
+		if (sessionsBusy) return;
+		if (!window.confirm('このセッションを失効させますか？')) return;
+		sessionsBusy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.revokeSession(id);
+			notice = 'セッションを失効させました';
+			await loadSessions();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			sessionsBusy = false;
+		}
+	}
+
+	async function revokeOtherSessions() {
+		if (sessionsBusy) return;
+		const others = sessions.filter((sess) => !sess.current).length;
+		if (others === 0) return;
+		if (!window.confirm(`現在のセッション以外の ${others} 件を失効させますか？`)) return;
+		sessionsBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.revokeOtherSessions();
+			notice = `${res.revoked} 件のセッションを失効させました`;
+			await loadSessions();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			sessionsBusy = false;
+		}
+	}
+
+	function sessionDeviceLabel(ua?: string): string {
+		if (!ua) return '不明なデバイス';
+		const browser = /Edg\//.test(ua)
+			? 'Edge'
+			: /Chrome\//.test(ua)
+				? 'Chrome'
+				: /Firefox\//.test(ua)
+					? 'Firefox'
+					: /Safari\//.test(ua)
+						? 'Safari'
+						: 'ブラウザー';
+		const os = /Windows/.test(ua)
+			? 'Windows'
+			: /Android/.test(ua)
+				? 'Android'
+				: /iPhone|iPad/.test(ua)
+					? 'iOS'
+					: /Mac OS X/.test(ua)
+						? 'macOS'
+						: /Linux/.test(ua)
+							? 'Linux'
+							: '不明なOS';
+		return `${browser}（${os}）`;
+	}
+
+	function tokenScopeLabel(scopes?: string[]): string {
+		if (!scopes || scopes.length === 0) return 'フルアクセス（旧形式）';
+		const labels: Record<string, string> = { read: '読み取り', write: '書き込み', admin: '管理API' };
+		return scopes.map((scope) => labels[scope] ?? scope).join(' + ');
+	}
+
+	function tokenIsExpired(token: APITokenInfo): boolean {
+		return !!token.expires_at && new Date(token.expires_at).getTime() <= Date.now();
+	}
+
 	async function switchView(
 		target:
 			| 'home'
@@ -7381,7 +7467,10 @@
 	function selectSettingsSection(section: SettingsSection, sub?: string) {
 		settingsSection = section;
 		mobileSettingsDetail = true;
-		if (section === 'security') void loadTwoFactorStatus();
+		if (section === 'security') {
+			void loadTwoFactorStatus();
+			void loadSessions();
+		}
 		const items = settingsSubItems(section);
 		if (items.length === 0) {
 			settingsSub = '';
@@ -7423,6 +7512,7 @@
 		try {
 			await Promise.all([
 				loadTokens(),
+				loadSessions(),
 				loadPasskeys(),
 				loadTwoFactorStatus(),
 				loadSafety(),
@@ -11609,7 +11699,19 @@
 		error = '';
 		newToken = '';
 		try {
-			const res = await api.createToken(tokenName.trim() || 'API token');
+			const scopes =
+				tokenScopesPreset === 'read'
+					? ['read']
+					: tokenScopesPreset === 'write'
+						? ['read', 'write']
+						: ['read', 'write', 'admin'];
+			const days = Number(tokenExpiryDays);
+			const body: { name: string; scopes: string[]; expires_in_days?: number } = {
+				name: tokenName.trim() || 'API token',
+				scopes
+			};
+			if (days > 0) body.expires_in_days = days;
+			const res = await api.createToken(body);
 			newToken = res.token;
 			tokenName = '';
 			await loadTokens();
@@ -17226,6 +17328,58 @@
 										</button>
 									{/if}
 								</div>
+								<div class="settings-card {settingsSub === 'sessions' ? '' : 'subpage-hidden'}">
+									<h2><Icon name="shield" size={16} /> セッション・端末</h2>
+									<p class="muted small">
+										このアカウントでログイン中のセッション一覧です。見覚えのないセッションは失効させてください。
+									</p>
+									<div class="session-toolbar">
+										<button class="ghost sm" type="button" onclick={() => void loadSessions()} disabled={sessionsBusy}>
+											更新
+										</button>
+										<button
+											class="ghost sm"
+											type="button"
+											onclick={() => void revokeOtherSessions()}
+											disabled={sessionsBusy || sessions.filter((sess) => !sess.current).length === 0}>
+											他のセッションをすべて失効
+										</button>
+									</div>
+									{#if sessions.length === 0}
+										<p class="muted small">セッション情報を取得できませんでした。</p>
+									{/if}
+									{#each sessions as sess (sess.id)}
+										<div class="session-row {sess.current ? 'current' : ''}">
+											<div class="session-row-main">
+												<div class="session-title">
+													<strong>{sessionDeviceLabel(sess.user_agent)}</strong>
+													{#if sess.current}
+														<span class="vis-tag webhook-enabled">現在のセッション</span>
+													{/if}
+												</div>
+												<div class="muted small session-meta">
+													IP: {sess.ip || '不明'} · 作成: {new Date(sess.created_at).toLocaleString('ja-JP')}
+													{#if sess.last_used_at}
+														· 最終利用: {new Date(sess.last_used_at).toLocaleString('ja-JP')}
+													{/if}
+													· 期限: {new Date(sess.expires_at).toLocaleString('ja-JP')}
+												</div>
+												{#if sess.user_agent}
+													<div class="muted tiny session-ua">{sess.user_agent}</div>
+												{/if}
+											</div>
+											{#if !sess.current}
+												<button
+													class="ghost sm"
+													type="button"
+													onclick={() => void revokeSessionById(sess.id)}
+													disabled={sessionsBusy}>
+													失効
+												</button>
+											{/if}
+										</div>
+									{/each}
+								</div>
 								<div class="settings-card {settingsSub === 'passkeys' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="lock" size={16} /> パスキー（WebAuthn）</h2>
 									{#if !passkeysEnabled}
@@ -17255,8 +17409,25 @@
 								</div>
 								<div class="settings-card {settingsSub === 'tokens' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="key" size={16} /> API トークン</h2>
-									<div class="token-form">
+									<p class="muted small">
+										トークンには読み取り専用・読み書き・フルアクセス（管理API含む）の権限と有効期限を設定できます。
+										トークンからは認証情報の管理（トークン・パスキー・2段階認証・セッション）は行えません。
+									</p>
+									<div class="token-form token-form-extended">
 										<input bind:value={tokenName} placeholder="トークン名（例: cli）" />
+										<select bind:value={tokenScopesPreset} aria-label="トークン権限">
+											<option value="read">読み取り専用 (read)</option>
+											<option value="write">読み書き (read + write)</option>
+											{#if me?.role === 'admin' || me?.role === 'moderator' || me?.role === 'operator'}
+												<option value="admin">フルアクセス（管理API含む）</option>
+											{/if}
+										</select>
+										<select bind:value={tokenExpiryDays} aria-label="トークン有効期限">
+											<option value="30">30日</option>
+											<option value="90">90日</option>
+											<option value="365">1年</option>
+											<option value="0">無期限</option>
+										</select>
 										<button class="primary sm" onclick={createToken} disabled={busy}>作成</button>
 									</div>
 									{#if newToken}
@@ -17266,8 +17437,22 @@
 										</div>
 									{/if}
 									{#each tokens as t (t.id)}
-										<div class="identity-row">
-											<span>{t.name} <span class="muted small">{t.prefix}…</span></span>
+										<div class="identity-row token-row">
+											<div class="token-row-main">
+												<span>
+													<strong>{t.name}</strong>
+													<span class="muted small">{t.prefix}…</span>
+												</span>
+												<span class="muted small">
+													権限: {tokenScopeLabel(t.scopes)}
+													{#if t.expires_at}
+														· 期限: {new Date(t.expires_at).toLocaleString('ja-JP')}{#if tokenIsExpired(t)}（期限切れ）{/if}
+													{/if}
+													{#if t.last_used_at}
+														· 最終利用: {timeAgo(t.last_used_at)}
+													{/if}
+												</span>
+											</div>
 											<button class="ghost sm" onclick={() => revokeToken(t.id)} disabled={busy}>失効</button>
 										</div>
 									{/each}

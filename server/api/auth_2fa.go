@@ -278,7 +278,7 @@ func (s *Server) handleLoginTwoFactor(w http.ResponseWriter, r *http.Request) {
 	}
 	s.deleteTOTPChallenge(token)
 	s.store.RecordLogin(account.ID, now)
-	sessionToken, _ := s.store.CreateSession(account.ID, now, sessionTTL)
+	sessionToken, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, s.sessionMetaForRequest(r))
 	s.setSessionCookie(w, r, sessionToken)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account":                  s.accountView(account),

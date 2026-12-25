@@ -35,6 +35,21 @@ type accountEmailView struct {
 	VerifiedAt    *time.Time      `json:"verified_at,omitempty"`
 	CodeExpiresAt *time.Time      `json:"code_expires_at,omitempty"`
 	NotifyTypes   map[string]bool `json:"notify_types"`
+	Frequency     string          `json:"frequency"`
+}
+
+const (
+	emailFrequencyInstant = model.EmailFrequencyInstant
+	emailFrequencyHourly  = model.EmailFrequencyHourly
+	emailFrequencyDaily   = model.EmailFrequencyDaily
+
+	emailDigestRetryDelay = 5 * time.Minute
+)
+
+var emailFrequencyOptions = []map[string]string{
+	{"value": emailFrequencyInstant, "label": "即時"},
+	{"value": emailFrequencyHourly, "label": "1時間ごとにまとめる"},
+	{"value": emailFrequencyDaily, "label": "1日ごとにまとめる"},
 }
 
 var defaultEmailNotifyTypes = map[string]bool{
@@ -79,8 +94,47 @@ func emailNotifyTypeEnabled(rec *model.AccountEmail, typ string) bool {
 	return defaultEmailNotifyTypes[typ]
 }
 
+// normalizeEmailFrequency validates a stored or submitted delivery frequency.
+// The bool reports whether raw is one of the supported values.
+func normalizeEmailFrequency(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case emailFrequencyInstant:
+		return emailFrequencyInstant, true
+	case emailFrequencyHourly:
+		return emailFrequencyHourly, true
+	case emailFrequencyDaily:
+		return emailFrequencyDaily, true
+	default:
+		return "", false
+	}
+}
+
+func resolvedEmailFrequency(rec *model.AccountEmail) string {
+	if rec == nil {
+		return emailFrequencyInstant
+	}
+	if freq, ok := normalizeEmailFrequency(rec.Frequency); ok {
+		return freq
+	}
+	return emailFrequencyInstant
+}
+
+func emailFrequencyInterval(frequency string) time.Duration {
+	switch frequency {
+	case emailFrequencyHourly:
+		return time.Hour
+	case emailFrequencyDaily:
+		return 24 * time.Hour
+	default:
+		return 0
+	}
+}
+
 func accountEmailViewFor(rec *model.AccountEmail) accountEmailView {
-	view := accountEmailView{NotifyTypes: resolvedEmailNotifyTypes(rec)}
+	view := accountEmailView{
+		NotifyTypes: resolvedEmailNotifyTypes(rec),
+		Frequency:   resolvedEmailFrequency(rec),
+	}
 	if rec == nil {
 		return view
 	}
@@ -312,8 +366,10 @@ func (s *Server) handleGetEmailPreferences(w http.ResponseWriter, r *http.Reques
 	}
 	rec, _ := s.store.GetAccountEmail(current.ID)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"types":    resolvedEmailNotifyTypes(rec),
-		"defaults": defaultEmailNotifyTypes,
+		"types":     resolvedEmailNotifyTypes(rec),
+		"defaults":  defaultEmailNotifyTypes,
+		"frequency": resolvedEmailFrequency(rec),
+		"options":   emailFrequencyOptions,
 	})
 }
 
@@ -323,14 +379,15 @@ func (s *Server) handleUpdateEmailPreferences(w http.ResponseWriter, r *http.Req
 		return
 	}
 	var req struct {
-		Types map[string]bool `json:"types"`
+		Types     map[string]bool `json:"types"`
+		Frequency *string         `json:"frequency"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
 		return
 	}
-	if len(req.Types) == 0 {
-		s.writeError(w, newInvalidInput("types is required"))
+	if len(req.Types) == 0 && req.Frequency == nil {
+		s.writeError(w, newInvalidInput("types or frequency is required"))
 		return
 	}
 	for typ := range req.Types {
@@ -339,14 +396,94 @@ func (s *Server) handleUpdateEmailPreferences(w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
-	rec, err := s.store.SetAccountEmailNotifyTypes(current.ID, req.Types, s.clock().UTC())
-	if err != nil {
-		s.writeError(w, err)
+	var frequency string
+	if req.Frequency != nil {
+		freq, valid := normalizeEmailFrequency(*req.Frequency)
+		if !valid {
+			s.writeError(w, newInvalidInput("frequency must be instant, hourly or daily"))
+			return
+		}
+		frequency = freq
+	}
+	now := s.clock().UTC()
+	rec, _ := s.store.GetAccountEmail(current.ID)
+	if len(req.Types) > 0 {
+		var err error
+		rec, err = s.store.SetAccountEmailNotifyTypes(current.ID, req.Types, now)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+	}
+	if frequency != "" {
+		var err error
+		rec, err = s.store.SetAccountEmailFrequency(current.ID, frequency, now)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"types":     resolvedEmailNotifyTypes(rec),
+		"defaults":  defaultEmailNotifyTypes,
+		"frequency": resolvedEmailFrequency(rec),
+		"options":   emailFrequencyOptions,
+	})
+}
+
+// handleSendTestEmail sends a test message to the account's verified email
+// address so users can confirm delivery and SMTP configuration.
+func (s *Server) handleSendTestEmail(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	rec, exists := s.store.GetAccountEmail(current.ID)
+	if !exists || rec == nil || !rec.Verified || rec.Email == "" {
+		s.writeError(w, newAPIError(http.StatusBadRequest, "email_not_verified", "a verified email address is required"))
+		return
+	}
+	if !s.emailLimiter.allow("email-test|"+current.ID, s.clock()) {
+		w.Header().Set("Retry-After", "3600")
+		s.writeError(w, newAPIError(http.StatusTooManyRequests, "rate_limited", "too many test emails; try again later"))
+		return
+	}
+	cfg, cfgErr := s.smtpConfig()
+	if cfgErr != nil {
+		s.writeError(w, newAPIError(http.StatusServiceUnavailable, "mail_not_configured", "SMTP is not enabled or not configured"))
+		return
+	}
+	now := s.clock().UTC()
+	label := current.Handle
+	if label == "" {
+		label = "@" + current.Username
+	}
+	var body strings.Builder
+	fmt.Fprintf(&body, "KNOTIA アカウント %s へのテストメールです。\n\n", label)
+	body.WriteString("このメールが届いていれば、SMTP 設定とメールアドレスの確認は正常に完了しています。\n")
+	fmt.Fprintf(&body, "送信日時: %s（UTC）\n", now.Format(time.RFC3339))
+	base := strings.TrimRight(strings.TrimSpace(s.instanceURL), "/")
+	if base == "" {
+		base = strings.TrimRight(strings.TrimSpace(s.effectiveSettings()["instance_url"]), "/")
+	}
+	if base != "" {
+		fmt.Fprintf(&body, "\nメール通知設定: %s/\n", base)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := mailpkg.Send(ctx, cfg, mailpkg.Message{
+		To:      rec.Email,
+		Subject: "KNOTIA テストメール",
+		Text:    body.String(),
+	}); err != nil {
+		s.logger.Warn("test email failed", "account", current.ID, "err", err)
+		s.writeError(w, newAPIError(http.StatusBadGateway, "mail_send_failed", "failed to send test email"))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"types":    resolvedEmailNotifyTypes(rec),
-		"defaults": defaultEmailNotifyTypes,
+		"status":  "sent",
+		"to":      rec.Email,
+		"sent_at": now,
 	})
 }
 
@@ -551,6 +688,15 @@ func (s *Server) handleNotificationEmail(n model.Notification) {
 	if err != nil {
 		return
 	}
+	if resolvedEmailFrequency(rec) != emailFrequencyInstant {
+		now := s.clock().UTC()
+		_, _ = s.store.QueueAccountEmailDigest(rec.AccountID, model.EmailDigestEntry{
+			Type:      n.Type,
+			Summary:   notificationSummaryText(n),
+			CreatedAt: now,
+		}, model.MaxEmailDigestEntries, now)
+		return
+	}
 	account, _ := s.store.GetAccount(n.AccountID)
 	label := ""
 	if account != nil {
@@ -587,4 +733,88 @@ func (s *Server) handleNotificationEmail(n model.Notification) {
 			s.logger.Warn("notification email failed", "account", n.AccountID, "type", n.Type, "err", err)
 		}
 	}()
+}
+
+// ProcessDueEmailDigests sends one combined notification email for accounts
+// whose selected frequency window (hourly or daily) has elapsed. Accounts
+// switched back to instant flush any queued entries on the next run. It is
+// called from the periodic maintenance loop and is safe to call concurrently.
+func (s *Server) ProcessDueEmailDigests(ctx context.Context) {
+	if s == nil || s.store == nil {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.emailDigestMu.Lock()
+	defer s.emailDigestMu.Unlock()
+	now := s.clock().UTC()
+	for _, rec := range s.store.ListAccountEmails() {
+		if rec == nil || !rec.Verified || rec.Email == "" || len(rec.DigestQueue) == 0 {
+			continue
+		}
+		if rec.DigestRetryAt != nil && now.Before(rec.DigestRetryAt.UTC()) {
+			continue
+		}
+		frequency := resolvedEmailFrequency(rec)
+		if interval := emailFrequencyInterval(frequency); interval > 0 {
+			if rec.DigestSince != nil && now.Before(rec.DigestSince.Add(interval)) {
+				continue
+			}
+		}
+		account, err := s.store.GetAccount(rec.AccountID)
+		if err != nil || account == nil || account.Disabled {
+			continue
+		}
+		cfg, cfgErr := s.smtpConfig()
+		if cfgErr != nil {
+			_ = s.store.DeferAccountEmailDigest(rec.AccountID, now.Add(emailDigestRetryDelay), now)
+			continue
+		}
+		entries := append([]model.EmailDigestEntry(nil), rec.DigestQueue...)
+		overflow := rec.DigestOverflow
+		total := len(entries) + overflow
+		label := account.Handle
+		if label == "" {
+			label = "@" + account.Username
+		}
+		body := s.emailDigestBody(label, entries, overflow)
+		msg := mailpkg.Message{
+			To:      rec.Email,
+			Subject: fmt.Sprintf("KNOTIA 通知まとめ（%d件）", total),
+			Text:    body,
+		}
+		sendCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		sendErr := mailpkg.Send(sendCtx, cfg, msg)
+		cancel()
+		if sendErr != nil {
+			s.logger.Warn("digest notification email failed", "account", rec.AccountID, "err", sendErr)
+			_ = s.store.DeferAccountEmailDigest(rec.AccountID, s.clock().UTC().Add(emailDigestRetryDelay), s.clock().UTC())
+			continue
+		}
+		if err := s.store.CompleteAccountEmailDigest(rec.AccountID, len(entries), overflow, s.clock().UTC()); err != nil {
+			s.logger.Warn("digest notification email state update failed", "account", rec.AccountID, "err", err)
+		}
+	}
+}
+
+func (s *Server) emailDigestBody(label string, entries []model.EmailDigestEntry, overflow int) string {
+	var body strings.Builder
+	fmt.Fprintf(&body, "KNOTIA アカウント %s に新しい通知があります（まとめ配信）。\n\n", label)
+	for _, entry := range entries {
+		fmt.Fprintf(&body, "・%s\n", entry.Summary)
+	}
+	if overflow > 0 {
+		fmt.Fprintf(&body, "ほか %d 件の通知があります。\n", overflow)
+	}
+	base := strings.TrimRight(strings.TrimSpace(s.instanceURL), "/")
+	if base == "" {
+		base = strings.TrimRight(strings.TrimSpace(s.effectiveSettings()["instance_url"]), "/")
+	}
+	if base != "" {
+		fmt.Fprintf(&body, "\n通知一覧: %s/?view=notifications\n", base)
+	}
+	body.WriteString("\nメール通知の頻度と種類は 設定 → 認証・API → メールアドレス から変更できます。\n")
+	body.WriteString("ログイン通知メールは配信頻度にかかわらず常に即時送信されます。\n")
+	return body.String()
 }

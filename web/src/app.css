@@ -9432,8 +9432,28 @@ textarea {
 	gap: 1px;
 }
 
+.email-frequency-field {
+	gap: 4px;
+	margin: 0;
+}
+
+.email-frequency-field select {
+	max-width: 320px;
+}
+
+.email-notify-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+
 @media (max-width: 640px) {
 	.email-notify-grid {
 		grid-template-columns: 1fr;
+	}
+
+	.email-notify-actions > button {
+		flex: 1 1 auto;
 	}
 }

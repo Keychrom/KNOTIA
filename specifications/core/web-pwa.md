@@ -815,3 +815,16 @@ For viewports `<= 760px`:
   `PUT /api/v1/accounts/me/email/preferences` with the full map and shows a
   saved notice or API error in the card banners.
 - Removing the email address clears the preferences along with the record.
+
+## 51. Email notification digests & test email (v0.8.93)
+
+- 設定 → 認証・API → メールアドレス (verified state) adds a 配信頻度 select
+  (即時 / 1時間ごとにまとめる / 1日ごとにまとめる) above the event checklist;
+  saving sends both `types` and `frequency` to
+  `PUT /api/v1/accounts/me/email/preferences` and updates the local state from
+  the response.
+- A 「テストメールを送信」 button next to the save button calls
+  `POST /api/v1/accounts/me/email/test` and shows the destination address in
+  the success notice (or the API error banner on failure).
+- The current `frequency` is loaded from `GET /api/v1/accounts/me/email` when
+  the settings card opens and reset on logout.

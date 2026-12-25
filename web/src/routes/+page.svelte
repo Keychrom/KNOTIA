@@ -835,7 +835,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.92');
+	let currentVersion = $state('0.8.93');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1718,7 +1718,9 @@
 	let emailNotice = $state('');
 	let emailError = $state('');
 	let emailNotifyTypes = $state<Record<string, boolean>>({});
+	let emailFrequency = $state('instant');
 	let emailPrefsBusy = $state(false);
+	let emailTestBusy = $state(false);
 	let moveTarget = $state('');
 	let movePassword = $state('');
 	let moveBusy = $state(false);
@@ -3666,6 +3668,7 @@
 		try {
 			emailStatus = await api.accountEmail();
 			emailNotifyTypes = { ...(emailStatus.notify_types ?? {}) };
+			emailFrequency = emailStatus.frequency || 'instant';
 			if (!emailInput && emailStatus.email) emailInput = emailStatus.email;
 		} catch {
 			emailStatus = null;
@@ -3678,13 +3681,32 @@
 		emailError = '';
 		emailNotice = '';
 		try {
-			const res = await api.updateAccountEmailPreferences(emailNotifyTypes);
+			const res = await api.updateAccountEmailPreferences({
+				types: emailNotifyTypes,
+				frequency: emailFrequency
+			});
 			emailNotifyTypes = { ...(res.types ?? emailNotifyTypes) };
+			emailFrequency = res.frequency || emailFrequency;
 			emailNotice = 'メール通知の設定を保存しました';
 		} catch (e) {
 			emailError = describeError(e);
 		} finally {
 			emailPrefsBusy = false;
+		}
+	}
+
+	async function sendEmailTest() {
+		if (!me || emailTestBusy) return;
+		emailTestBusy = true;
+		emailError = '';
+		emailNotice = '';
+		try {
+			const res = await api.sendEmailTest();
+			emailNotice = `テストメールを ${res.to} に送信しました。受信箱をご確認ください。`;
+		} catch (e) {
+			emailError = describeError(e);
+		} finally {
+			emailTestBusy = false;
 		}
 	}
 
@@ -4680,7 +4702,9 @@
 		emailNotice = '';
 		emailError = '';
 		emailNotifyTypes = {};
+		emailFrequency = 'instant';
 		emailPrefsBusy = false;
+		emailTestBusy = false;
 		timelineViews = [];
 		activeViewId = null;
 		viewFormOpen = false;
@@ -18595,6 +18619,18 @@
 											<p class="muted small">
 												確認済みメールアドレスに、選択したイベントの通知メールを送信します。ログイン通知メールもここで切り替えられます。
 											</p>
+											<label class="field email-frequency-field">
+												配信頻度
+												<select bind:value={emailFrequency}>
+													<option value="instant">即時（通知ごとに送信）</option>
+													<option value="hourly">1時間ごとにまとめる</option>
+													<option value="daily">1日ごとにまとめる</option>
+												</select>
+												<span class="muted small">
+													まとめ配信では、最初の通知から設定時間が経過したときに一覧を1通で送信します。ログイン通知は常に即時送信されます。
+												</span>
+											</label>
+											<h3>メール通知するイベント</h3>
 											<div class="email-notify-grid">
 												{#each PUSH_PREF_TYPES as pref (pref.key)}
 													<label class="check-label email-notify-item">
@@ -18613,13 +18649,22 @@
 													</label>
 												{/each}
 											</div>
-											<button
-												class="primary sm"
-												type="button"
-												onclick={() => void saveEmailNotifyPreferences()}
-												disabled={emailPrefsBusy}>
-												{emailPrefsBusy ? '保存中…' : 'メール通知設定を保存'}
-											</button>
+											<div class="email-notify-actions">
+												<button
+													class="primary sm"
+													type="button"
+													onclick={() => void saveEmailNotifyPreferences()}
+													disabled={emailPrefsBusy}>
+													{emailPrefsBusy ? '保存中…' : 'メール通知設定を保存'}
+												</button>
+												<button
+													class="ghost sm"
+													type="button"
+													onclick={() => void sendEmailTest()}
+													disabled={emailTestBusy}>
+													{emailTestBusy ? '送信中…' : 'テストメールを送信'}
+												</button>
+											</div>
 										</div>
 									{:else if emailStatus?.pending_email}
 										<p class="muted small">確認待ち: <strong>{emailStatus.pending_email}</strong> — 届いた6桁の確認コードを入力してください。</p>

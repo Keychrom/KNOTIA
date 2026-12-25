@@ -173,7 +173,7 @@ func extractCode(t *testing.T, body string) string {
 	return m[1]
 }
 
-func newEmailTestServer(t *testing.T, smtpPort int) (http.Handler, *store.Memory, func(time.Duration)) {
+func newEmailTestEnv(t *testing.T, smtpPort int) (*api.Server, http.Handler, *store.Memory, func(time.Duration)) {
 	t.Helper()
 	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
@@ -203,7 +203,13 @@ func newEmailTestServer(t *testing.T, smtpPort int) (http.Handler, *store.Memory
 		"smtp_from":           "no-reply@example.test",
 	}, nil)
 	advance := func(d time.Duration) { now = now.Add(d) }
-	return srv.Handler(), st, advance
+	return srv, srv.Handler(), st, advance
+}
+
+func newEmailTestServer(t *testing.T, smtpPort int) (http.Handler, *store.Memory, func(time.Duration)) {
+	t.Helper()
+	_, h, st, advance := newEmailTestEnv(t, smtpPort)
+	return h, st, advance
 }
 
 func TestAccountEmailVerificationAndLoginAlert(t *testing.T) {

@@ -116,6 +116,7 @@ type Server struct {
 	registerLimiter   *rateLimiter
 	feedbackLimiter   *rateLimiter
 	emailLimiter      *rateLimiter
+	emailDigestMu     sync.Mutex
 	captchaVerifier   CaptchaVerifier
 	loginAttempts     *loginAttemptTracker
 	mediaStorage      mediapkg.Storage
@@ -402,6 +403,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/accounts/me/email", s.handleDeleteAccountEmail)
 	mux.HandleFunc("GET /api/v1/accounts/me/email/preferences", s.handleGetEmailPreferences)
 	mux.HandleFunc("PUT /api/v1/accounts/me/email/preferences", s.handleUpdateEmailPreferences)
+	mux.HandleFunc("POST /api/v1/accounts/me/email/test", s.handleSendTestEmail)
 	mux.HandleFunc("PUT /api/v1/accounts/me/pinned-post", s.handleSetPinnedPost)
 	mux.HandleFunc("POST /api/v1/accounts/me/move", s.handleMoveAccount)
 	mux.HandleFunc("GET /api/v1/accounts/me/export", s.handleExportAccount)

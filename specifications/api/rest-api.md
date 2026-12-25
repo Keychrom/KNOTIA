@@ -78,8 +78,11 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
   and `POST /api/v1/accounts/me/email/verify` manage the private verified email
   address; verified addresses receive login alert emails and per-event
   notification emails according to `GET/PUT
-  /api/v1/accounts/me/email/preferences` (`{types: {event: bool}}`) when SMTP
-  is configured; see `core/email.md`.
+  /api/v1/accounts/me/email/preferences` (`{types: {event: bool}, frequency:
+  "instant"|"hourly"|"daily"}`) when SMTP is configured; `hourly`/`daily`
+  queue notifications and send one combined digest email after the window
+  (login alerts stay immediate). `POST /api/v1/accounts/me/email/test` sends a
+  test email to the verified address; see `core/email.md` §§5–6.
 - Endpoints marked *required* need a session or token; *optional* endpoints
   use auth only to add viewer state (reactions, bookmarks, poll votes).
   Admin endpoints require an account with role `admin`.
@@ -144,8 +147,10 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
   deletion (`DELETE /api/v1/accounts/me` with password + username confirmation;
   anonymizes and disables the account, revokes credentials, keeps posts),
   private email addresses (`GET/PUT/DELETE /api/v1/accounts/me/email`,
-  `POST /api/v1/accounts/me/email/verify` for 6-digit code confirmation; login
-  alert emails when SMTP is configured), pinned post
+  `POST /api/v1/accounts/me/email/verify` for 6-digit code confirmation;
+  notification preferences/frequency via `/api/v1/accounts/me/email/preferences`
+  and `POST /api/v1/accounts/me/email/test`; login alert emails when SMTP is
+  configured), pinned post
   (`PUT /api/v1/accounts/me/pinned-post`), posts,
   following/followers,
   follows, linked identities, account archive import/export, Move migration.

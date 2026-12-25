@@ -467,7 +467,16 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.92 — Per-event email notification preferences (current)
+## v0.8.93 — Email notification digests & test emails (current)
+
+- [x] `AccountEmail.Frequency` (`instant` / `hourly` / `daily`, default `instant`), persisted digest queue (`DigestQueue`, `DigestOverflow` max 50, `DigestSince`, `DigestLastSentAt`, `DigestRetryAt`) with deep-copied store helpers (`SetAccountEmailFrequency`, `QueueAccountEmailDigest`, `CompleteAccountEmailDigest`, `DeferAccountEmailDigest`, `ListAccountEmails`); snapshot-persisted and cleared with the email record
+- [x] `GET/PUT /api/v1/accounts/me/email/preferences` add `frequency` and `options` (PUT accepts `types`, `frequency` or both; validates `instant|hourly|daily`); `GET /api/v1/accounts/me/email` includes resolved `frequency`
+- [x] Hourly/daily notification emails are queued as summaries and sent as one combined 「通知まとめ（N件）」 email by `ProcessDueEmailDigests` (called from the 30s maintenance loop via `ProcessDueScheduled`); queue capped at 50 with overflow count, 5-minute retry on SMTP failure without dropping, login alerts always immediate, switching back to instant flushes queued entries on the next run
+- [x] `POST /api/v1/accounts/me/email/test` sends a synchronous test email to the verified address (400 `email_not_verified`, 503 `mail_not_configured`, 502 `mail_send_failed`, 10/hour limit)
+- [x] Frontend verified-email card adds a 配信頻度 select, 「テストメールを送信」 button and combined save of types + frequency; CSS v0.8.93
+- [x] Tests `server/api/email_digest_test.go` (test email validation/delivery, frequency validation, hourly window and snapshot queue, digest content/no leak, daily window, immediate login alert bypass, instant flush); docs `core/email.md` v0.4, web-pwa §51, rest-api/meta/READMEs/roadmap, release `0.8.93.json`; svelte-check + build
+
+## v0.8.92 — Per-event email notification preferences
 
 - [x] `AccountEmail.NotifyTypes` (deep-copied, snapshot-persisted) + `SetAccountEmailNotifyTypes` merge store; defaults enabled follow/reply/mention/direct_message/login_alert, disabled like/reaction/repost/poll_vote/scheduled_post/feedback_update; clearing email clears prefs
 - [x] API `GET/PUT /api/v1/accounts/me/email/preferences` (resolved types + defaults, partial merge, unknown/empty validation); `GET /api/v1/accounts/me/email` includes resolved `notify_types`; meta entries

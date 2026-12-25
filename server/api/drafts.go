@@ -297,6 +297,7 @@ func (s *Server) handlePublishDraft(w http.ResponseWriter, r *http.Request) {
 // called periodically by the server process.
 func (s *Server) ProcessDueScheduled(ctx context.Context) {
 	s.ProcessDueAnnouncements()
+	s.ProcessDueEmailDigests(ctx)
 	now := s.clock().UTC()
 	for _, due := range s.store.ListDueScheduled(now) {
 		draft := due

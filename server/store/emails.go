@@ -3,6 +3,7 @@ package store
 import (
 	"crypto/subtle"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -13,23 +14,25 @@ import (
 // expired or does not match.
 var ErrInvalidCode = errors.New("store: invalid code")
 
+func cloneTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	cp := *t
+	return &cp
+}
+
 func cloneAccountEmail(e *model.AccountEmail) *model.AccountEmail {
 	if e == nil {
 		return nil
 	}
 	cp := *e
-	if e.VerifiedAt != nil {
-		t := *e.VerifiedAt
-		cp.VerifiedAt = &t
-	}
-	if e.CodeExpiresAt != nil {
-		t := *e.CodeExpiresAt
-		cp.CodeExpiresAt = &t
-	}
-	if e.LastSentAt != nil {
-		t := *e.LastSentAt
-		cp.LastSentAt = &t
-	}
+	cp.VerifiedAt = cloneTimePtr(e.VerifiedAt)
+	cp.CodeExpiresAt = cloneTimePtr(e.CodeExpiresAt)
+	cp.LastSentAt = cloneTimePtr(e.LastSentAt)
+	cp.DigestSince = cloneTimePtr(e.DigestSince)
+	cp.DigestLastSentAt = cloneTimePtr(e.DigestLastSentAt)
+	cp.DigestRetryAt = cloneTimePtr(e.DigestRetryAt)
 	if len(e.NotifyTypes) > 0 {
 		cp.NotifyTypes = make(map[string]bool, len(e.NotifyTypes))
 		for k, v := range e.NotifyTypes {
@@ -37,6 +40,12 @@ func cloneAccountEmail(e *model.AccountEmail) *model.AccountEmail {
 		}
 	} else {
 		cp.NotifyTypes = nil
+	}
+	if len(e.DigestQueue) > 0 {
+		cp.DigestQueue = make([]model.EmailDigestEntry, len(e.DigestQueue))
+		copy(cp.DigestQueue, e.DigestQueue)
+	} else {
+		cp.DigestQueue = nil
 	}
 	return &cp
 }
@@ -50,6 +59,21 @@ func (m *Memory) GetAccountEmail(accountID string) (*model.AccountEmail, bool) {
 		return nil, false
 	}
 	return cloneAccountEmail(rec), true
+}
+
+// ListAccountEmails returns a snapshot of every account email record sorted by
+// account ID.
+func (m *Memory) ListAccountEmails() []*model.AccountEmail {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]*model.AccountEmail, 0, len(m.accountEmails))
+	for _, rec := range m.accountEmails {
+		if rec != nil {
+			out = append(out, cloneAccountEmail(rec))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].AccountID < out[j].AccountID })
+	return out
 }
 
 // SetPendingAccountEmail records a pending email address and its hashed
@@ -134,6 +158,105 @@ func (m *Memory) SetAccountEmailNotifyTypes(accountID string, prefs map[string]b
 	}
 	rec.UpdatedAt = now.UTC()
 	return cloneAccountEmail(rec), nil
+}
+
+// SetAccountEmailFrequency stores the account's email delivery frequency,
+// creating the record when needed.
+func (m *Memory) SetAccountEmailFrequency(accountID, frequency string, now time.Time) (*model.AccountEmail, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec := m.accountEmails[accountID]
+	if rec == nil {
+		rec = &model.AccountEmail{AccountID: accountID}
+		m.accountEmails[accountID] = rec
+	}
+	rec.Frequency = frequency
+	rec.UpdatedAt = now.UTC()
+	return cloneAccountEmail(rec), nil
+}
+
+// QueueAccountEmailDigest appends one notification summary to the account's
+// pending digest. When the queue is full the oldest entry is dropped and
+// counted as overflow.
+func (m *Memory) QueueAccountEmailDigest(accountID string, entry model.EmailDigestEntry, maxEntries int, now time.Time) (*model.AccountEmail, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec := m.accountEmails[accountID]
+	if rec == nil {
+		return nil, ErrNotFound
+	}
+	if maxEntries < 1 {
+		maxEntries = model.MaxEmailDigestEntries
+	}
+	nowUTC := now.UTC()
+	entry.CreatedAt = entry.CreatedAt.UTC()
+	if entry.CreatedAt.IsZero() {
+		entry.CreatedAt = nowUTC
+	}
+	dropped := false
+	if len(rec.DigestQueue) >= maxEntries {
+		rec.DigestQueue = rec.DigestQueue[1:]
+		rec.DigestOverflow++
+		dropped = true
+	}
+	rec.DigestQueue = append(rec.DigestQueue, entry)
+	if rec.DigestSince == nil || dropped || len(rec.DigestQueue) == 1 {
+		t := rec.DigestQueue[0].CreatedAt
+		rec.DigestSince = &t
+	}
+	rec.DigestRetryAt = nil
+	rec.UpdatedAt = nowUTC
+	return cloneAccountEmail(rec), nil
+}
+
+// CompleteAccountEmailDigest removes the sent prefix of the digest queue,
+// keeps any notifications queued while the mail was being sent, and records
+// the delivery time.
+func (m *Memory) CompleteAccountEmailDigest(accountID string, sentCount, sentOverflow int, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec := m.accountEmails[accountID]
+	if rec == nil {
+		return ErrNotFound
+	}
+	if sentCount > len(rec.DigestQueue) {
+		sentCount = len(rec.DigestQueue)
+	}
+	if sentCount > 0 {
+		rec.DigestQueue = append([]model.EmailDigestEntry(nil), rec.DigestQueue[sentCount:]...)
+	}
+	rec.DigestOverflow -= sentOverflow
+	if rec.DigestOverflow < 0 {
+		rec.DigestOverflow = 0
+	}
+	if len(rec.DigestQueue) == 0 {
+		rec.DigestQueue = nil
+		rec.DigestSince = nil
+		rec.DigestOverflow = 0
+	} else {
+		t := rec.DigestQueue[0].CreatedAt
+		rec.DigestSince = &t
+	}
+	nowUTC := now.UTC()
+	rec.DigestLastSentAt = &nowUTC
+	rec.DigestRetryAt = nil
+	rec.UpdatedAt = nowUTC
+	return nil
+}
+
+// DeferAccountEmailDigest delays the next digest delivery attempt until
+// retryAt without dropping the queued notifications.
+func (m *Memory) DeferAccountEmailDigest(accountID string, retryAt, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec := m.accountEmails[accountID]
+	if rec == nil {
+		return ErrNotFound
+	}
+	t := retryAt.UTC()
+	rec.DigestRetryAt = &t
+	rec.UpdatedAt = now.UTC()
+	return nil
 }
 
 // ClearAccountEmail removes the account's email record entirely.

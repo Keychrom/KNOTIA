@@ -1,7 +1,7 @@
 # KNOTIA Core — Email Addresses, Login Alerts & SMTP
 
 - Spec: `core/email`
-- Version: 0.3 (v0.8.92)
+- Version: 0.4 (v0.8.93)
 
 KNOTIA can store a private, verified email address per account and send
 login alert emails through an administrator-configured SMTP server.
@@ -125,3 +125,42 @@ Delivery behavior:
 - Delivery failures are logged only and never block the originating action.
 - Preferences persist in the snapshot within `account_emails` and are removed
   together with the email record.
+
+## 6. Notification digests & test emails (v0.8.93)
+
+Each account email record stores a delivery `frequency`:
+
+- `instant` (default): each enabled notification event is emailed immediately
+  (v0.8.92 behavior).
+- `hourly` / `daily`: enabled non-login notification events are appended as
+  summary entries (event type, summary text, timestamp; max 50 entries plus an
+  overflow counter) to `digest_queue` with `digest_since` marking the first
+  queued notification. When the window (1 hour or 24 hours from `digest_since`)
+  has elapsed, the periodic maintenance loop (`ProcessDueEmailDigests`, every
+  ~30 seconds) sends one combined plain-text email with subject
+  `KNOTIA 通知まとめ（N件）`, the list of summaries, optional 「ほか N 件の
+  通知があります。」 and the notifications link. The body never includes post
+  or DM content.
+- Switching back to `instant` flushes any queued digest on the next
+  maintenance run. Login alert emails bypass the frequency setting and are
+  always sent immediately.
+- Conversation mutes suppress digest queueing like instant delivery. SMTP send
+  failures keep the queue and defer the next attempt for 5 minutes. Queue and
+  frequency persist in the snapshot inside `account_emails` and are deleted
+  with the email record.
+
+Endpoints:
+
+- `GET /api/v1/accounts/me/email` includes resolved `frequency`.
+- `GET /api/v1/accounts/me/email/preferences` returns
+  `{ types, defaults, frequency, options }` where `options` lists the three
+  supported frequency values with Japanese labels.
+- `PUT /api/v1/accounts/me/email/preferences` accepts `{ "types": {...},
+  "frequency": "instant|hourly|daily" }`; at least one of `types` or
+  `frequency` is required and unknown values return `400 invalid_input`.
+- `POST /api/v1/accounts/me/email/test` sends a synchronous `KNOTIA テストメール`
+  to the verified address and returns `{ status: "sent", to, sent_at }`.
+  Missing/unverified email returns `400 email_not_verified`; rate limit is 10
+  per hour per account (`429 rate_limited` + `Retry-After`); SMTP disabled
+  returns `503 mail_not_configured`; delivery failure returns
+  `502 mail_send_failed`.

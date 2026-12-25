@@ -492,11 +492,19 @@ export interface AccountEmailStatus {
 	verified_at?: string;
 	code_expires_at?: string;
 	notify_types?: Record<string, boolean>;
+	frequency?: string;
+}
+
+export interface EmailFrequencyOption {
+	value: string;
+	label: string;
 }
 
 export interface EmailPreferencesResponse {
 	types: Record<string, boolean>;
 	defaults?: Record<string, boolean>;
+	frequency?: string;
+	options?: EmailFrequencyOption[];
 }
 
 export interface CaptchaConfig {
@@ -1649,11 +1657,19 @@ export const api = {
 		request<void>('/api/v1/accounts/me/email', { method: 'DELETE' }),
 	accountEmailPreferences: () =>
 		request<EmailPreferencesResponse>('/api/v1/accounts/me/email/preferences'),
-	updateAccountEmailPreferences: (types: Record<string, boolean>) =>
+	updateAccountEmailPreferences: (body: {
+		types?: Record<string, boolean>;
+		frequency?: string;
+	}) =>
 		request<EmailPreferencesResponse>('/api/v1/accounts/me/email/preferences', {
 			method: 'PUT',
-			body: JSON.stringify({ types })
+			body: JSON.stringify(body)
 		}),
+	sendEmailTest: () =>
+		request<{ status: string; to: string; sent_at: string }>(
+			'/api/v1/accounts/me/email/test',
+			{ method: 'POST' }
+		),
 	moveAccount: (target: string, password: string) =>
 		request<{
 			account: Account;

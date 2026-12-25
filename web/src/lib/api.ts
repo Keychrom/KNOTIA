@@ -480,12 +480,18 @@ export interface LinkedIdentity {
 	verified: boolean;
 }
 
+export interface ProfileLink {
+	label: string;
+	url: string;
+}
+
 export interface Account {
 	id: string;
 	username: string;
 	handle: string;
 	display_name: string;
 	bio?: string;
+	links?: ProfileLink[];
 	avatar_url?: string;
 	header_url?: string;
 	pinned_post_id?: string;
@@ -1541,7 +1547,13 @@ export const api = {
 		}>(`/api/v1/remote/profile?identifier=${encodeURIComponent(identifier)}`),
 	trends: (limit = 10) =>
 		request<{ tags: TrendTag[]; count: number }>(`/api/v1/trends?limit=${limit}`),
-	updateProfile: (body: { display_name?: string; bio?: string; avatar_url?: string; header_url?: string }) =>
+	updateProfile: (body: {
+		display_name?: string;
+		bio?: string;
+		avatar_url?: string;
+		header_url?: string;
+		links?: ProfileLink[];
+	}) =>
 		request<Account>('/api/v1/accounts/me', {
 			method: 'PATCH',
 			body: JSON.stringify(body)

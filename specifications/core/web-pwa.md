@@ -719,3 +719,13 @@ For viewports `<= 760px`:
 - Rejected posting actions surface the API error message (`rate_limited`,
   `duplicate_post`, `new_account_link_restricted`) through the composer notice
   without clearing the draft.
+
+## 43. Profile links (v0.8.85)
+
+- 設定 → プロフィール includes a プロフィールリンク（最大5件） editor: rows of
+  label + URL inputs, 削除 per row, and ＋ リンクを追加 while under 5 rows.
+  Saving sends the trimmed non-empty rows as `links` with the rest of the
+  profile update; API validation errors are shown in the settings banner.
+- Own profile (`プロフィール`) and other users' profile pages render saved links
+  as chips beneath the bio, with a link icon, label and host name. Links open
+  in a new tab with `rel="noopener noreferrer nofollow"`.

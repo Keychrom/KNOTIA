@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.84 — Spam & abuse protection: posting limits, duplicate detection & new-account link restriction (current)
+## v0.8.85 — Profile links (current)
+
+- [x] Model/store: `model.ProfileLink{Label,URL}` and `Account.Links`; `UpdateAccountLinks` with isolated copies; anonymization clears links; snapshot persistence
+- [x] API: `PATCH /api/v1/accounts/me` accepts `links` (max 5, label 1–30 chars, http(s) URL max 500 chars, duplicate URLs rejected, empty rows dropped, `[]` clears); validation happens before any profile field is applied; account views expose `links`; export/import includes links
+- [x] Frontend: settings profile links editor (add/remove up to 5) and profile link chips on own/user profile pages; CSS v0.8.85
+- [x] Tests `server/api/profile_links_test.go`; spec `core/accounts.md` v0.2, web-pwa §43, rest-api/meta/READMEs/roadmap; release `0.8.85.json`; svelte-check + build
+
+## v0.8.84 — Spam & abuse protection: posting limits, duplicate detection & new-account link restriction
 
 - [x] Settings: `post_rate_limit_per_hour` (default 60, 0 disables, max 10000), `duplicate_post_window_minutes` (default 10, max 1440), `new_account_link_days` (default 0, max 365) with `int` validation and env vars `KNOTIA_POST_RATE_LIMIT_HOUR` / `KNOTIA_DUPLICATE_POST_WINDOW_MINUTES` / `KNOTIA_NEW_ACCOUNT_LINK_DAYS`
 - [x] Enforcement: `server/api/spam.go` applies sliding-window per-account rate limiting (429 `rate_limited` + `Retry-After`), normalized duplicate content/CW detection (409 `duplicate_post`), and link restrictions for young accounts (403 `new_account_link_restricted`) on posts, replies and manual draft publishes; admin roles exempt

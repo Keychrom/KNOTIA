@@ -1,7 +1,7 @@
 # KNOTIA Core — Accounts
 
 - Spec: `core/accounts`
-- Version: 0.1 (draft)
+- Version: 0.2 (v0.8.85)
 
 ## 1. Account
 
@@ -78,7 +78,8 @@
 - **Identity:** `GET /api/v1/auth/me` returns the authenticated account.
 - **Authorization:** write endpoints (post, reply, delete, like, react, repost, follow, link identity, notifications, deliveries) require authentication; `account_id` defaults to the authenticated account and must match it (admins may act on deliveries/identities where noted). Public read endpoints (timeline, search, profiles, capabilities, KNP discovery/objects) remain unauthenticated.
 - **Rate limiting:** login attempts and registration are limited per client IP (and username for login) with a sliding window; exceeding the limit returns `429 rate_limited` with `Retry-After`. Behind Cloudflare Tunnel / reverse proxies, `CF-Connecting-IP` / `X-Forwarded-For` is used for the client address.
-- **Profile editing:** `PATCH /api/v1/accounts/me` updates `display_name` (max 80 chars), `bio` (max 500 chars), `avatar_url` and `header_url` (http(s) URL or an uploaded `/media/{id}` URL). `PUT /api/v1/accounts/me/pinned-post` with `{post_id}` pins or unpins one of the account's own native posts (`pinned_post_id` on the account view). Existing native posts keep the updated author display name/avatar, and the ActivityPub actor document exposes the avatar as `icon`.
+- **Profile editing:** `PATCH /api/v1/accounts/me` updates `display_name` (max 80 chars), `bio` (max 500 chars), `avatar_url`, `header_url` (http(s) URL or an uploaded `/media/{id}` URL) and `links` (profile links, v0.8.85). Omitted fields keep their current values; validation happens before any field is applied. Existing native posts keep the updated author display name/avatar, and the ActivityPub actor document exposes the avatar as `icon`.
+- **Profile links (v0.8.85):** `links` is an array of up to 5 `{ "label", "url" }` objects. Labels are trimmed and must be 1–30 characters; URLs are trimmed, must be `http://` or `https://` with a host, at most 500 characters, and unique (case-insensitive). Completely empty rows are dropped. `links: []` clears all links. Account views include `links`; anonymous accounts have their links removed; account export/import carries `links` (an archive without links leaves existing links unchanged).
 - **Passkeys (WebAuthn):** authenticated users can register passkeys (`POST /api/v1/auth/passkeys/register/begin|finish`), list them, and delete them. Login uses `POST /api/v1/auth/passkeys/login/begin|finish` with the username and issues the same session cookie/token as password login. Credentials (public key, sign counter, flags) are stored per account; RP ID and allowed origins are configured with `KNOTIA_RPID` / `KNOTIA_RP_ORIGINS`.
 
 ## 5. Account Migration (future)

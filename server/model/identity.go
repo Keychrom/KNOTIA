@@ -3,19 +3,26 @@ package model
 import "time"
 
 // Account is a native KNOTIA account.
+// ProfileLink is a labelled external link shown on a local account profile.
+type ProfileLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
 type Account struct {
-	ID           string    `json:"id"`
-	Username     string    `json:"username"`
-	Handle       string    `json:"handle"`
-	DisplayName  string    `json:"display_name"`
-	Bio          string    `json:"bio,omitempty"`
-	AvatarURL    string    `json:"avatar_url,omitempty"`
-	HeaderURL    string    `json:"header_url,omitempty"`
-	PinnedPostID string    `json:"pinned_post_id,omitempty"`
-	PublicKey    string    `json:"public_key,omitempty"`
-	Role         string    `json:"role,omitempty"`
-	Disabled     bool      `json:"disabled,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID           string        `json:"id"`
+	Username     string        `json:"username"`
+	Handle       string        `json:"handle"`
+	DisplayName  string        `json:"display_name"`
+	Bio          string        `json:"bio,omitempty"`
+	AvatarURL    string        `json:"avatar_url,omitempty"`
+	HeaderURL    string        `json:"header_url,omitempty"`
+	PinnedPostID string        `json:"pinned_post_id,omitempty"`
+	Links        []ProfileLink `json:"links,omitempty"`
+	PublicKey    string        `json:"public_key,omitempty"`
+	Role         string        `json:"role,omitempty"`
+	Disabled     bool          `json:"disabled,omitempty"`
+	CreatedAt    time.Time     `json:"created_at"`
 	// Account migration (v0.8.18). MovedTo* are set on the old account after
 	// a Move; AlsoKnownAs on the successor account lists previous
 	// ActivityPub actor URLs (alsoKnownAs alias).

@@ -36,12 +36,13 @@ type accountExportDocument struct {
 }
 
 type accountExportProfile struct {
-	ID          string `json:"id,omitempty"`
-	Username    string `json:"username"`
-	Handle      string `json:"handle,omitempty"`
-	DisplayName string `json:"display_name,omitempty"`
-	Bio         string `json:"bio,omitempty"`
-	AvatarURL   string `json:"avatar_url,omitempty"`
+	ID          string              `json:"id,omitempty"`
+	Username    string              `json:"username"`
+	Handle      string              `json:"handle,omitempty"`
+	DisplayName string              `json:"display_name,omitempty"`
+	Bio         string              `json:"bio,omitempty"`
+	AvatarURL   string              `json:"avatar_url,omitempty"`
+	Links       []model.ProfileLink `json:"links,omitempty"`
 }
 
 type accountExportPoll struct {
@@ -137,6 +138,7 @@ func (s *Server) handleExportAccount(w http.ResponseWriter, r *http.Request) {
 			DisplayName: current.DisplayName,
 			Bio:         current.Bio,
 			AvatarURL:   current.AvatarURL,
+			Links:       append([]model.ProfileLink(nil), current.Links...),
 		},
 		Posts:           make([]accountExportPost, 0),
 		Feeds:           make([]string, 0),
@@ -248,6 +250,9 @@ func parseAccountArchive(raw []byte) (*accountExportDocument, error) {
 	if utf8.RuneCountInString(strings.TrimSpace(doc.Account.Bio)) > maxBioLen {
 		return nil, newInvalidInput("archive bio is too long (max 500 characters)")
 	}
+	if _, err := normalizeProfileLinks(doc.Account.Links); err != nil {
+		return nil, newInvalidInput("archive links are invalid: " + err.Error())
+	}
 	return &doc, nil
 }
 
@@ -297,6 +302,19 @@ func (s *Server) importAccountDocument(ctx context.Context, current *model.Accou
 		}
 		account = updated
 		summary.Profile = true
+	}
+	if len(doc.Account.Links) > 0 {
+		normalizedLinks, lerr := normalizeProfileLinks(doc.Account.Links)
+		if lerr != nil {
+			errs = append(errs, "links skipped: "+lerr.Error())
+		} else if !sameProfileLinks(normalizedLinks, current.Links) {
+			updated, uerr := s.store.UpdateAccountLinks(current.ID, normalizedLinks)
+			if uerr != nil {
+				return accountImportResponse{}, uerr
+			}
+			account = updated
+			summary.Profile = true
+		}
 	}
 
 	// Media: restore media files first so post/DM attachments can be remapped.

@@ -100,9 +100,9 @@ type Memory struct {
 	totpPending              map[string]*model.TOTPSetup
 
 	passwords    map[string]string
-	sessions     map[string]*model.Session                        // key: hash of session token
-	knownClients map[string]map[string]*model.KnownClient         // accountID -> fingerprint -> client
-	tokens       map[string]*model.APIToken                       // key: hash of API token
+	sessions     map[string]*model.Session                // key: hash of session token
+	knownClients map[string]map[string]*model.KnownClient // accountID -> fingerprint -> client
+	tokens       map[string]*model.APIToken               // key: hash of API token
 	tokenOrder   []string
 	actorKeys    map[string]model.ActorKey // accountID -> ActivityPub RSA key pair
 
@@ -184,6 +184,7 @@ func (m *Memory) CreateAccount(a *model.Account) error {
 		}
 	}
 	cp := *a
+	cp.Links = append([]model.ProfileLink(nil), a.Links...)
 	m.accounts[cp.ID] = &cp
 	return nil
 }
@@ -197,6 +198,7 @@ func (m *Memory) GetAccount(id string) (*model.Account, error) {
 		return nil, ErrNotFound
 	}
 	cp := *a
+	cp.Links = append([]model.ProfileLink(nil), a.Links...)
 	return &cp, nil
 }
 

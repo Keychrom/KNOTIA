@@ -12,10 +12,65 @@ import (
 )
 
 const (
-	maxDisplayNameLen = 80
-	maxBioLen         = 500
-	maxAvatarURLLen   = 500
+	maxDisplayNameLen      = 80
+	maxBioLen              = 500
+	maxAvatarURLLen        = 500
+	maxProfileLinks        = 5
+	maxProfileLinkLabelLen = 30
+	maxProfileLinkURLLen   = 500
 )
+
+// normalizeProfileLinks validates and trims profile links. Completely empty
+// rows are dropped so form drafts can be submitted cleanly.
+func normalizeProfileLinks(raw []model.ProfileLink) ([]model.ProfileLink, error) {
+	if len(raw) > maxProfileLinks {
+		return nil, newInvalidInput(fmt.Sprintf("too many profile links (max %d)", maxProfileLinks))
+	}
+	out := make([]model.ProfileLink, 0, len(raw))
+	seen := make(map[string]bool)
+	for i, item := range raw {
+		label := strings.TrimSpace(item.Label)
+		rawURL := strings.TrimSpace(item.URL)
+		if label == "" && rawURL == "" {
+			continue
+		}
+		if label == "" {
+			return nil, newInvalidInput(fmt.Sprintf("links[%d].label is required", i))
+		}
+		if rawURL == "" {
+			return nil, newInvalidInput(fmt.Sprintf("links[%d].url is required", i))
+		}
+		if utf8.RuneCountInString(label) > maxProfileLinkLabelLen {
+			return nil, newInvalidInput(fmt.Sprintf("links[%d].label is too long (max %d characters)", i, maxProfileLinkLabelLen))
+		}
+		if len(rawURL) > maxProfileLinkURLLen {
+			return nil, newInvalidInput(fmt.Sprintf("links[%d].url is too long (max %d characters)", i, maxProfileLinkURLLen))
+		}
+		u, err := url.ParseRequestURI(rawURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return nil, newInvalidInput(fmt.Sprintf("links[%d].url must be an http(s) URL", i))
+		}
+		key := strings.ToLower(rawURL)
+		if seen[key] {
+			return nil, newInvalidInput(fmt.Sprintf("links[%d].url is duplicated", i))
+		}
+		seen[key] = true
+		out = append(out, model.ProfileLink{Label: label, URL: rawURL})
+	}
+	return out, nil
+}
+
+func sameProfileLinks(a, b []model.ProfileLink) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Label != b[i].Label || a[i].URL != b[i].URL {
+			return false
+		}
+	}
+	return true
+}
 
 // handleUpdateProfile updates the authenticated account's profile fields.
 // Omitted fields keep their current values.
@@ -25,10 +80,11 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		DisplayName *string `json:"display_name"`
-		Bio         *string `json:"bio"`
-		AvatarURL   *string `json:"avatar_url"`
-		HeaderURL   *string `json:"header_url"`
+		DisplayName *string              `json:"display_name"`
+		Bio         *string              `json:"bio"`
+		AvatarURL   *string              `json:"avatar_url"`
+		HeaderURL   *string              `json:"header_url"`
+		Links       *[]model.ProfileLink `json:"links"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
@@ -37,6 +93,8 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	displayName := current.DisplayName
 	bio := current.Bio
 	avatarURL := current.AvatarURL
+	headerURL := current.HeaderURL
+	links := append([]model.ProfileLink(nil), current.Links...)
 	if req.DisplayName != nil {
 		displayName = strings.TrimSpace(*req.DisplayName)
 		if displayName == "" {
@@ -62,18 +120,36 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		}
 		avatarURL = validated
 	}
+	if req.HeaderURL != nil {
+		validated, herr := s.validateAvatarURL(strings.TrimSpace(*req.HeaderURL))
+		if herr != nil {
+			s.writeError(w, newInvalidInput("header_url is invalid: "+herr.Error()))
+			return
+		}
+		headerURL = validated
+	}
+	if req.Links != nil {
+		normalized, lerr := normalizeProfileLinks(*req.Links)
+		if lerr != nil {
+			s.writeError(w, lerr)
+			return
+		}
+		links = normalized
+	}
 	updated, err := s.store.UpdateAccountProfile(current.ID, displayName, bio, avatarURL)
 	if err != nil {
 		s.writeError(w, err)
 		return
 	}
 	if req.HeaderURL != nil {
-		headerURL, herr := s.validateAvatarURL(strings.TrimSpace(*req.HeaderURL))
-		if herr != nil {
-			s.writeError(w, newInvalidInput("header_url is invalid: "+herr.Error()))
+		updated, err = s.store.UpdateAccountHeader(current.ID, headerURL)
+		if err != nil {
+			s.writeError(w, err)
 			return
 		}
-		updated, err = s.store.UpdateAccountHeader(current.ID, headerURL)
+	}
+	if req.Links != nil {
+		updated, err = s.store.UpdateAccountLinks(current.ID, links)
 		if err != nil {
 			s.writeError(w, err)
 			return

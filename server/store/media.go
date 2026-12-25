@@ -197,6 +197,21 @@ func (m *Memory) UpdateAccountHeader(accountID, headerURL string) (*model.Accoun
 	return &cp, nil
 }
 
+// UpdateAccountLinks replaces the account's profile links (already validated
+// by the API layer) and returns an isolated copy.
+func (m *Memory) UpdateAccountLinks(accountID string, links []model.ProfileLink) (*model.Account, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	account, ok := m.accounts[accountID]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	account.Links = append([]model.ProfileLink(nil), links...)
+	cp := *account
+	cp.Links = append([]model.ProfileLink(nil), account.Links...)
+	return &cp, nil
+}
+
 // SetAccountPinnedPost sets or clears the account's pinned post ID.
 func (m *Memory) SetAccountPinnedPost(accountID, postID string) (*model.Account, error) {
 	m.mu.Lock()

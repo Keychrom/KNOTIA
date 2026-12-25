@@ -120,6 +120,7 @@
 		type ListMemberInfo,
 		type MediaListItem,
 		type MuteInfo,
+		type ProfileLink,
 		type SavedSearchInfo,
 		type ThreadReply,
 		type UserListInfo,
@@ -558,6 +559,7 @@
 		bio?: string;
 		avatar_url?: string;
 		header_url?: string;
+		links?: ProfileLink[];
 		instance?: string;
 		local_account_id?: string;
 		stats?: { posts: number; following: number; followers: number };
@@ -815,7 +817,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.84');
+	let currentVersion = $state('0.8.85');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1639,6 +1641,7 @@
 	// Profile editing & inline post editing
 	let profileDisplayName = $state('');
 	let profileBio = $state('');
+	let profileLinks = $state<ProfileLink[]>([]);
 	let profileAvatarUrl = $state('');
 	let profileSaving = $state(false);
 	let profileUploading = $state(false);
@@ -3488,9 +3491,27 @@
 	function syncProfileForm() {
 		profileDisplayName = me?.display_name ?? '';
 		profileBio = me?.bio ?? '';
+		profileLinks = (me?.links ?? []).map((link) => ({ ...link }));
 		profileAvatarUrl = me?.avatar_url ?? '';
 		profileHeaderUrl = me?.header_url ?? '';
 		profileNotice = '';
+	}
+
+	function addProfileLink() {
+		if (profileLinks.length >= 5) return;
+		profileLinks = [...profileLinks, { label: '', url: '' }];
+	}
+
+	function removeProfileLink(index: number) {
+		profileLinks = profileLinks.filter((_, i) => i !== index);
+	}
+
+	function profileLinkHost(raw: string) {
+		try {
+			return new URL(raw).host.replace(/^www\./, '');
+		} catch {
+			return raw;
+		}
 	}
 
 	async function saveProfile() {
@@ -3500,11 +3521,15 @@
 		notice = '';
 		profileNotice = '';
 		try {
+			const cleanedLinks = profileLinks
+				.map((link) => ({ label: link.label.trim(), url: link.url.trim() }))
+				.filter((link) => link.label !== '' || link.url !== '');
 			const updated = await api.updateProfile({
 				display_name: profileDisplayName.trim(),
 				bio: profileBio.trim(),
 				avatar_url: profileAvatarUrl,
-				header_url: profileHeaderUrl
+				header_url: profileHeaderUrl,
+				links: cleanedLinks
 			});
 			me = updated;
 			syncProfileForm();
@@ -11012,6 +11037,7 @@
 					bio: acct.bio,
 					avatar_url: acct.avatar_url,
 					header_url: acct.header_url,
+					links: acct.links ?? [],
 					local_account_id: acct.id,
 					stats: acct.stats,
 					is_following: acct.is_following,
@@ -15454,6 +15480,17 @@
 									{/if}
 								</div>
 								{#if userProfile.bio}<p class="bio">{userProfile.bio}</p>{/if}
+								{#if userProfile.links?.length}
+									<div class="profile-links" aria-label="プロフィールリンク">
+										{#each userProfile.links as link (link.url)}
+											<a class="profile-link" href={link.url} target="_blank" rel="noopener noreferrer nofollow">
+												<Icon name="link" size={14} />
+												<span class="profile-link-label">{link.label}</span>
+												<span class="profile-link-host">{profileLinkHost(link.url)}</span>
+											</a>
+										{/each}
+									</div>
+								{/if}
 								{#if userProfile.stats}
 									<div class="profile-stats">
 										<div><strong>{userProfile.stats.posts}</strong><span>投稿</span></div>
@@ -15546,6 +15583,17 @@
 							</div>
 						{/if}
 						{#if me.bio}<p class="bio">{me.bio}</p>{/if}
+						{#if me.links?.length}
+							<div class="profile-links" aria-label="プロフィールリンク">
+								{#each me.links as link (link.url)}
+									<a class="profile-link" href={link.url} target="_blank" rel="noopener noreferrer nofollow">
+										<Icon name="link" size={14} />
+										<span class="profile-link-label">{link.label}</span>
+										<span class="profile-link-host">{profileLinkHost(link.url)}</span>
+									</a>
+								{/each}
+							</div>
+						{/if}
 						<div class="profile-stats">
 							<div><strong>{me.stats?.posts ?? 0}</strong><span>投稿</span></div>
 							<button class="profile-stat-btn" onclick={() => openFollowList('following')}>
@@ -16701,6 +16749,38 @@
 										自己紹介
 										<textarea bind:value={profileBio} rows="3" maxlength="500" placeholder="自己紹介（500文字まで）"></textarea>
 									</label>
+									<div class="field profile-links-field">
+										<span>プロフィールリンク（最大5件）</span>
+										{#each profileLinks as link, index (index)}
+											<div class="profile-link-row">
+												<input
+													bind:value={link.label}
+													maxlength="30"
+													placeholder="ラベル（例: ウェブサイト）"
+													aria-label="リンクのラベル" />
+												<input
+													bind:value={link.url}
+													maxlength="500"
+													placeholder="https://example.com"
+													aria-label="リンク URL"
+													inputmode="url" />
+												<button
+													type="button"
+													class="ghost sm"
+													onclick={() => removeProfileLink(index)}
+													aria-label="リンクを削除"
+													disabled={profileSaving || profileUploading}>
+													削除
+												</button>
+											</div>
+										{/each}
+										{#if profileLinks.length < 5}
+											<button type="button" class="ghost sm" onclick={addProfileLink} disabled={profileSaving || profileUploading}>
+												＋ リンクを追加
+											</button>
+										{/if}
+										<span class="muted small">http:// または https:// で始まる URL を最大5件まで掲載できます。</span>
+									</div>
 									<div class="composer-row">
 										<span class="muted small">{me.handle} · {roleLabel(me.role)}</span>
 										<div class="spacer"></div>

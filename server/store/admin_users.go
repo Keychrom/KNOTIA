@@ -331,6 +331,7 @@ func (m *Memory) AnonymizeAccount(accountID string, now time.Time) (*model.Accou
 	account.Bio = ""
 	account.AvatarURL = ""
 	account.HeaderURL = ""
+	account.Links = nil
 	account.PinnedPostID = ""
 	account.Disabled = true
 	meta := m.ensureAdminUserMetaLocked(accountID)

@@ -7831,3 +7831,63 @@ body {
 		flex: 1;
 	}
 }
+
+/* ---------- v0.8.65: Web Push notification settings ---------- */
+
+.push-status-grid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	margin: 10px 0 12px;
+}
+
+.push-status-grid > div {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 160px;
+	padding: 8px 12px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--bg-elev-2);
+}
+
+.push-type-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+	gap: 8px;
+	margin: 10px 0 12px;
+}
+
+.push-type-item {
+	align-items: flex-start;
+	padding: 8px 10px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--bg-elev-2);
+}
+
+.push-type-item > span {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 0;
+}
+
+.push-device-row {
+	align-items: flex-start;
+}
+
+.push-ua {
+	overflow-wrap: anywhere;
+	font-size: 11px;
+}
+
+@media (max-width: 760px) {
+	.push-type-grid {
+		grid-template-columns: 1fr;
+	}
+	.push-status-grid > div {
+		flex: 1 1 100%;
+	}
+}

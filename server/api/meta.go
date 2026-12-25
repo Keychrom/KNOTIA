@@ -128,6 +128,14 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"POST", "/api/v1/feedback", "Feedback", "required", "Submit feedback."},
 	{"GET", "/api/v1/feedback", "Feedback", "required", "List own feedback."},
 	{"GET", "/api/v1/announcements", "Feedback", "optional", "List active, published (publish_at reached) and non-expired instance announcements."},
+	// Web Push
+	{"GET", "/api/v1/push/config", "Notifications", "required", "Web Push availability and VAPID public key."},
+	{"GET", "/api/v1/push/subscriptions", "Notifications", "required", "List the current account's Web Push subscriptions."},
+	{"POST", "/api/v1/push/subscriptions", "Notifications", "required", "Register or refresh a browser Web Push subscription (endpoint + p256dh/auth keys)."},
+	{"DELETE", "/api/v1/push/subscriptions/{id}", "Notifications", "required", "Remove one of the current account's Web Push subscriptions."},
+	{"GET", "/api/v1/push/preferences", "Notifications", "required", "Read notification-type toggles for Web Push."},
+	{"PUT", "/api/v1/push/preferences", "Notifications", "required", "Update notification-type toggles for Web Push."},
+	{"POST", "/api/v1/push/test", "Notifications", "required", "Send a test Web Push notification to the current account's subscriptions."},
 	// Protocol integrations
 	{"GET", "/api/v1/bridges", "Integrations", "public", "Instance bridge status (Nostr bridge identity)."},
 	{"POST", "/api/v1/nostr/events", "Integrations", "required", "Broadcast a client-signed Nostr event (pubkey must match a verified linked identity)."},

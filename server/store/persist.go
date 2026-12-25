@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/knotia-project/knotia/server/model"
 )
@@ -56,6 +57,10 @@ type snapshot struct {
 	Tokens               map[string]model.APIToken      `json:"tokens,omitempty"`
 	TokenOrder           []string                       `json:"token_order,omitempty"`
 	ActorKeys            map[string]model.ActorKey      `json:"actor_keys,omitempty"`
+	PushSubscriptions    []model.PushSubscription       `json:"push_subscriptions,omitempty"`
+	PushPreferences      []model.PushPreference         `json:"push_preferences,omitempty"`
+	WebPushVAPIDPublic   string                         `json:"web_push_vapid_public_key,omitempty"`
+	WebPushVAPIDPrivate  string                         `json:"web_push_vapid_private_key,omitempty"`
 
 	FederationMode   string                           `json:"federation_mode,omitempty"`
 	BlockedInstances []string                         `json:"blocked_instances,omitempty"`
@@ -286,6 +291,23 @@ func (m *Memory) SaveToFile(path string) error {
 	for k, v := range m.actorKeys {
 		snap.ActorKeys[k] = v
 	}
+	for _, id := range m.pushSubOrder {
+		if sub := m.pushSubs[id]; sub != nil {
+			snap.PushSubscriptions = append(snap.PushSubscriptions, clonePushSubscription(sub))
+		}
+	}
+	prefAccounts := make([]string, 0, len(m.pushPrefs))
+	for accountID := range m.pushPrefs {
+		prefAccounts = append(prefAccounts, accountID)
+	}
+	sort.Strings(prefAccounts)
+	for _, accountID := range prefAccounts {
+		if pref := m.pushPrefs[accountID]; pref != nil {
+			snap.PushPreferences = append(snap.PushPreferences, clonePushPreference(pref))
+		}
+	}
+	snap.WebPushVAPIDPublic = m.webPushVAPIDPublicKey
+	snap.WebPushVAPIDPrivate = m.webPushVAPIDPrivateKey
 	snap.FederationMode = m.federationMode
 	for d := range m.blockedInstances {
 		snap.BlockedInstances = append(snap.BlockedInstances, d)
@@ -611,6 +633,22 @@ func (m *Memory) LoadFromJSON(data []byte) error {
 	for k, v := range snap.ActorKeys {
 		m.actorKeys[k] = v
 	}
+	m.pushSubs = make(map[string]*model.PushSubscription, len(snap.PushSubscriptions))
+	m.pushSubOrder = m.pushSubOrder[:0]
+	for i := range snap.PushSubscriptions {
+		sub := clonePushSubscription(&snap.PushSubscriptions[i])
+		m.pushSubs[sub.ID] = &sub
+		m.pushSubOrder = append(m.pushSubOrder, sub.ID)
+	}
+	m.pushPrefs = make(map[string]*model.PushPreference, len(snap.PushPreferences))
+	for i := range snap.PushPreferences {
+		pref := clonePushPreference(&snap.PushPreferences[i])
+		if pref.AccountID != "" {
+			m.pushPrefs[pref.AccountID] = &pref
+		}
+	}
+	m.webPushVAPIDPublicKey = snap.WebPushVAPIDPublic
+	m.webPushVAPIDPrivateKey = snap.WebPushVAPIDPrivate
 	m.federationMode = snap.FederationMode
 	if m.federationMode == "" {
 		m.federationMode = FederationModeOpen

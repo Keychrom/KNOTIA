@@ -639,6 +639,33 @@ export interface NotificationItem {
 	created_at: string;
 }
 
+export interface PushConfigInfo {
+	enabled: boolean;
+	public_key?: string;
+	subject?: string;
+}
+
+export interface PushSubscriptionInfo {
+	id: string;
+	endpoint: string;
+	user_agent?: string;
+	created_at: string;
+	last_used_at?: string;
+	failure_count?: number;
+}
+
+export interface PushPreferencesResponse {
+	types: Record<string, boolean>;
+	updated_at?: string;
+}
+
+export interface PushTestResponse {
+	sent: number;
+	failed: number;
+	removed: number;
+	subscriptions: number;
+}
+
 export interface FeedInfo {
 	id: string;
 	account_id: string;
@@ -2196,6 +2223,27 @@ export const api = {
 		request<{ notifications: NotificationItem[]; count: number }>('/api/v1/notifications'),
 	notificationsRead: () =>
 		request<void>('/api/v1/notifications/read', { method: 'POST' }),
+	pushConfig: () => request<PushConfigInfo>('/api/v1/push/config'),
+	pushSubscriptions: () =>
+		request<{ subscriptions: PushSubscriptionInfo[]; count: number }>('/api/v1/push/subscriptions'),
+	pushSubscribe: (body: {
+		endpoint: string;
+		keys: { p256dh: string; auth: string };
+		user_agent?: string;
+	}) =>
+		request<{ subscription: PushSubscriptionInfo; count: number }>('/api/v1/push/subscriptions', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	pushUnsubscribe: (id: string) =>
+		request<void>(`/api/v1/push/subscriptions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	pushPreferences: () => request<PushPreferencesResponse>('/api/v1/push/preferences'),
+	pushUpdatePreferences: (types: Record<string, boolean>) =>
+		request<PushPreferencesResponse>('/api/v1/push/preferences', {
+			method: 'PUT',
+			body: JSON.stringify({ types })
+		}),
+	pushTest: () => request<PushTestResponse>('/api/v1/push/test', { method: 'POST' }),
 	setPinnedPost: (postId: string) =>
 		request<Account>('/api/v1/accounts/me/pinned-post', {
 			method: 'PUT',

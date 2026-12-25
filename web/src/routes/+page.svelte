@@ -116,6 +116,8 @@
 		type ThreadReply,
 		type UserListInfo,
 		type NotificationItem,
+		type PushConfigInfo,
+		type PushSubscriptionInfo,
 		type PasskeyInfo,
 		type InteractionResponse,
 		type PostRevision,
@@ -146,6 +148,18 @@
 		type LinoaEvent
 	} from '$lib/api';
 
+	const PUSH_PREF_TYPES: { key: string; label: string; description: string }[] = [
+		{ key: 'follow', label: 'フォロー', description: '新しいフォロワー' },
+		{ key: 'reply', label: '返信', description: '投稿への返信' },
+		{ key: 'mention', label: 'メンション', description: 'あなたへのメンション' },
+		{ key: 'like', label: 'いいね', description: '投稿へのいいね' },
+		{ key: 'reaction', label: '絵文字リアクション', description: '投稿への絵文字リアクション' },
+		{ key: 'repost', label: 'リポスト', description: '投稿のリポスト' },
+		{ key: 'direct_message', label: 'ダイレクトメッセージ', description: '新しい DM' },
+		{ key: 'poll_vote', label: '投票', description: '投票への参加' },
+		{ key: 'scheduled_post', label: '予約投稿の公開', description: '予約投稿が公開されたとき' },
+		{ key: 'feedback_update', label: 'フィードバック返信', description: 'フィードバックへの返信' }
+	];
 	const PROTOCOL_LABELS: Record<string, string> = {
 		knotia: 'KNOTIA',
 		activitypub: 'ActivityPub',
@@ -190,7 +204,7 @@
 		{ value: 'concrnt', label: 'Concrnt' },
 		{ value: 'matrix', label: 'Matrix' }
 	];
-	type SettingsSection = 'profile' | 'links' | 'appearance' | 'security' | 'safety' | 'protocols' | 'media' | 'data' | 'feedback';
+	type SettingsSection = 'profile' | 'links' | 'appearance' | 'notifications' | 'security' | 'safety' | 'protocols' | 'media' | 'data' | 'feedback';
 	const SETTINGS_SUBS: Record<string, { key: string; label: string }[]> = {
 		appearance: [
 			{ key: 'theme', label: 'テーマ・外観' },
@@ -780,7 +794,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.64');
+	let currentVersion = $state('0.8.65');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -913,6 +927,14 @@
 			})
 	);
 	let notifications = $state<NotificationItem[]>([]);
+	let pushConfig = $state<PushConfigInfo | null>(null);
+	let pushSubscriptionsList = $state<PushSubscriptionInfo[]>([]);
+	let pushPrefs = $state<Record<string, boolean>>({});
+	let pushSupported = $state(false);
+	let pushPermission = $state('default');
+	let pushCurrentEndpoint = $state('');
+	let pushBusy = $state(false);
+	let pushPrefsSaving = $state(false);
 	let trends = $state<TrendTag[]>([]);
 	let capabilities = $state<CapabilitySet[]>([]);
 	let searchQuery = $state('');
@@ -2877,6 +2899,10 @@
 			}
 			await openSettings('links', 'atproto');
 		}
+		if (params.get('view') === 'notifications') {
+			window.history.replaceState({}, '', '/');
+			await switchView('notifications');
+		}
 		const sharedUser = params.get('u');
 		if (sharedUser) {
 			window.history.replaceState({}, '', '/');
@@ -4228,6 +4254,217 @@
 	async function loadNotifications() {
 		const res = await api.notifications();
 		notifications = res.notifications ?? [];
+	}
+
+	function pushSupportedCheck(): boolean {
+		return (
+			typeof window !== 'undefined' &&
+			'serviceWorker' in navigator &&
+			'PushManager' in window &&
+			'Notification' in window
+		);
+	}
+
+	function urlBase64ToUint8Array(value: string): Uint8Array<ArrayBuffer> {
+		const padding = '='.repeat((4 - (value.length % 4)) % 4);
+		const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+		const raw = atob(base64);
+		const out = new Uint8Array(new ArrayBuffer(raw.length));
+		for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+		return out;
+	}
+
+	function pushEndpointHost(endpoint: string): string {
+		try {
+			return new URL(endpoint).host;
+		} catch {
+			return endpoint.slice(0, 40);
+		}
+	}
+
+	function pushPermissionLabel(): string {
+		if (!pushSupported) return '非対応';
+		if (pushPermission === 'granted') return '許可済み';
+		if (pushPermission === 'denied') return '拒否';
+		return '未許可';
+	}
+
+	async function currentPushSubscription(): Promise<PushSubscription | null> {
+		if (!pushSupportedCheck()) return null;
+		const reg = await navigator.serviceWorker.ready;
+		return reg.pushManager.getSubscription();
+	}
+
+	async function loadPushSettings() {
+		pushSupported = pushSupportedCheck();
+		pushPermission = typeof Notification !== 'undefined' ? Notification.permission : 'denied';
+		try {
+			const [cfg, prefs, subs] = await Promise.all([
+				api.pushConfig(),
+				api.pushPreferences(),
+				api.pushSubscriptions()
+			]);
+			pushConfig = cfg;
+			pushPrefs = { ...prefs.types };
+			pushSubscriptionsList = subs.subscriptions ?? [];
+		} catch (e) {
+			error = describeError(e);
+		}
+		if (pushSupported) {
+			try {
+				const sub = await currentPushSubscription();
+				pushCurrentEndpoint = sub?.endpoint ?? '';
+			} catch {
+				pushCurrentEndpoint = '';
+			}
+		} else {
+			pushCurrentEndpoint = '';
+		}
+	}
+
+	async function enableWebPush() {
+		if (pushBusy) return;
+		pushBusy = true;
+		error = '';
+		notice = '';
+		try {
+			if (!pushSupportedCheck()) {
+				throw new Error('このブラウザーは Web Push 通知に対応していません。');
+			}
+			const cfg = await api.pushConfig();
+			pushConfig = cfg;
+			if (!cfg.enabled || !cfg.public_key) {
+				throw new Error('このインスタンスでは Web Push 通知が無効です。');
+			}
+			const permission = await Notification.requestPermission();
+			pushPermission = permission;
+			if (permission !== 'granted') {
+				throw new Error('通知の許可が得られませんでした。ブラウザーの通知設定を確認してください。');
+			}
+			const reg = await navigator.serviceWorker.ready;
+			let sub = await reg.pushManager.getSubscription();
+			if (!sub) {
+				sub = await reg.pushManager.subscribe({
+					userVisibleOnly: true,
+					applicationServerKey: urlBase64ToUint8Array(cfg.public_key)
+				});
+			}
+			const json = sub.toJSON();
+			const keys = json.keys as { p256dh?: string; auth?: string } | undefined;
+			if (!json.endpoint || !keys?.p256dh || !keys?.auth) {
+				throw new Error('プッシュ購読情報を取得できませんでした。');
+			}
+			await api.pushSubscribe({
+				endpoint: json.endpoint,
+				keys: { p256dh: keys.p256dh, auth: keys.auth },
+				user_agent: navigator.userAgent
+			});
+			pushCurrentEndpoint = json.endpoint;
+			const [subs, prefs] = await Promise.all([api.pushSubscriptions(), api.pushPreferences()]);
+			pushSubscriptionsList = subs.subscriptions ?? [];
+			pushPrefs = { ...prefs.types };
+			notice = 'このデバイスで Web Push 通知を有効にしました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			pushBusy = false;
+		}
+	}
+
+	async function disableWebPush() {
+		if (pushBusy) return;
+		pushBusy = true;
+		error = '';
+		notice = '';
+		try {
+			let endpoint = pushCurrentEndpoint;
+			if (pushSupportedCheck()) {
+				const reg = await navigator.serviceWorker.ready;
+				const sub = await reg.pushManager.getSubscription();
+				if (sub) {
+					endpoint = sub.endpoint;
+					await sub.unsubscribe();
+				}
+			}
+			if (endpoint) {
+				const current = await api.pushSubscriptions();
+				for (const item of current.subscriptions ?? []) {
+					if (item.endpoint === endpoint) await api.pushUnsubscribe(item.id);
+				}
+			}
+			pushCurrentEndpoint = '';
+			const subs = await api.pushSubscriptions();
+			pushSubscriptionsList = subs.subscriptions ?? [];
+			notice = 'このデバイスの Web Push 通知を解除しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			pushBusy = false;
+		}
+	}
+
+	async function removePushSubscription(sub: PushSubscriptionInfo) {
+		if (pushBusy) return;
+		pushBusy = true;
+		error = '';
+		notice = '';
+		try {
+			if (pushSupportedCheck() && sub.endpoint === pushCurrentEndpoint) {
+				const reg = await navigator.serviceWorker.ready;
+				const current = await reg.pushManager.getSubscription();
+				if (current) await current.unsubscribe();
+				pushCurrentEndpoint = '';
+			}
+			await api.pushUnsubscribe(sub.id);
+			const subs = await api.pushSubscriptions();
+			pushSubscriptionsList = subs.subscriptions ?? [];
+			notice = '通知デバイスを削除しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			pushBusy = false;
+		}
+	}
+
+	function togglePushPref(key: string, checked: boolean) {
+		pushPrefs = { ...pushPrefs, [key]: checked };
+	}
+
+	async function savePushPreferences() {
+		if (pushPrefsSaving) return;
+		pushPrefsSaving = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.pushUpdatePreferences(pushPrefs);
+			pushPrefs = { ...res.types };
+			notice = 'Web Push の通知設定を保存しました';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			pushPrefsSaving = false;
+		}
+	}
+
+	async function sendTestPush() {
+		if (pushBusy) return;
+		pushBusy = true;
+		error = '';
+		notice = '';
+		try {
+			const res = await api.pushTest();
+			if (res.subscriptions === 0) {
+				notice = 'テスト通知を送信できる端末が登録されていません。先に「通知を有効にする」を実行してください。';
+			} else {
+				notice = `テスト通知を送信しました（成功 ${res.sent} / 失敗 ${res.failed}${res.removed > 0 ? ` / 無効な購読を削除 ${res.removed}` : ''}）`;
+			}
+			const subs = await api.pushSubscriptions();
+			pushSubscriptionsList = subs.subscriptions ?? [];
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			pushBusy = false;
+		}
 	}
 
 	async function loadTrends() {
@@ -6733,6 +6970,8 @@
 				return '連携・Identity';
 			case 'appearance':
 				return '表示設定';
+			case 'notifications':
+				return '通知・Web Push';
 			case 'security':
 				return '認証・API';
 			case 'safety':
@@ -6755,6 +6994,7 @@
 		if (items.length === 0) {
 			settingsSub = '';
 			if (section === 'feedback') void loadMyFeedback();
+			if (section === 'notifications') void loadPushSettings();
 		} else if (sub && items.some((item) => item.key === sub)) {
 			settingsSub = sub;
 		} else if (!items.some((item) => item.key === settingsSub)) {
@@ -6777,6 +7017,7 @@
 		navAddOpen = false;
 		navSettingsNotice = '';
 		if (settingsSection === 'feedback') void loadMyFeedback();
+		if (settingsSection === 'notifications') void loadPushSettings();
 		error = '';
 		notice = '';
 		adminNotice = '';
@@ -12182,6 +12423,7 @@
 						</div>
 						<span class="spacer"></span>
 						<span>{groupedNotifications.length} 件</span>
+						<button class="ghost sm" onclick={() => void openSettings('notifications')}>通知設定</button>
 						<button class="ghost sm" onclick={markAllRead} disabled={busy || notifications.length === 0}>
 							すべて既読
 						</button>
@@ -14615,6 +14857,10 @@
 							{/each}
 						</div>
 					{/if}
+					<div class="window-side-label">通知</div>
+					<button class="window-tab {settingsSection === 'notifications' ? 'active' : ''}" onclick={() => selectSettingsSection('notifications')}>
+						<Icon name="bell" size={16} /><span>通知・Web Push</span><Icon name="chevronRight" size={16} />
+					</button>
 					<div class="window-side-label">セキュリティ</div>
 					<button class="window-tab {settingsSection === 'security' ? 'active' : ''}" onclick={() => selectSettingsSection('security')}>
 						<Icon name="lock" size={16} /><span>認証・API</span><Icon name="chevronRight" size={16} />
@@ -15922,7 +16168,104 @@
 									</div>
 									{/if}
 							</div>
-					{:else if settingsSection === 'media'}
+					{:else if settingsSection === 'notifications'}
+						<div class="window-section">
+							<div class="settings-card">
+								<h2><Icon name="bell" size={16} /> Web Push 通知</h2>
+								<p class="muted small">
+									KNOTIA を閉じていても、スマートフォンや PC のブラウザー／PWA に通知を届けます。
+									通知の購読状態とブラウザーの許可は端末ごとに管理されます。
+								</p>
+								{#if !pushSupported}
+									<p class="muted small">このブラウザーは Web Push 通知に対応していません。</p>
+								{:else if pushConfig && !pushConfig.enabled}
+									<p class="muted small">このインスタンスでは Web Push 通知が無効になっています。</p>
+								{:else}
+									<div class="push-status-grid">
+										<div>
+											<span class="muted small">ブラウザーの通知許可</span>
+											<strong>{pushPermissionLabel()}</strong>
+										</div>
+										<div>
+											<span class="muted small">このデバイス</span>
+											<strong>{pushCurrentEndpoint ? '通知登録済み' : '未登録'}</strong>
+										</div>
+									</div>
+									<div class="composer-row" style="flex-wrap: wrap; gap: 8px">
+										{#if pushCurrentEndpoint}
+											<button class="primary sm" onclick={() => void sendTestPush()} disabled={pushBusy}>
+												{pushBusy ? '送信中…' : 'テスト通知を送信'}
+											</button>
+											<button class="ghost sm danger" onclick={() => void disableWebPush()} disabled={pushBusy}>
+												このデバイスの通知を解除
+											</button>
+										{:else}
+											<button class="primary sm" onclick={() => void enableWebPush()} disabled={pushBusy || !pushConfig?.enabled}>
+												{pushBusy ? '設定中…' : '通知を有効にする'}
+											</button>
+										{/if}
+										<button class="ghost sm" onclick={() => void loadPushSettings()} disabled={pushBusy}>
+											状態を更新
+										</button>
+									</div>
+									<p class="muted small">
+										iPhone / iPad ではホーム画面に追加した KNOTIA（iOS 16.4 以降）で通知を利用できます。
+										通知許可を一度拒否した場合は、ブラウザーのサイト設定から許可に戻してください。
+									</p>
+								{/if}
+							</div>
+
+							<div class="settings-card">
+								<h2>通知するイベント</h2>
+								<p class="muted small">Web Push で通知するイベントを選択します。アプリ内の通知一覧には設定に関係なくすべて記録されます。</p>
+								<div class="push-type-grid">
+									{#each PUSH_PREF_TYPES as pref (pref.key)}
+										<label class="check-label push-type-item">
+											<input
+												type="checkbox"
+												checked={pushPrefs[pref.key] !== false}
+												onchange={(e) => togglePushPref(pref.key, e.currentTarget.checked)} />
+											<span>
+												<strong>{pref.label}</strong>
+												<span class="muted small">{pref.description}</span>
+											</span>
+										</label>
+									{/each}
+								</div>
+								<div class="composer-row">
+									<span class="spacer"></span>
+									<button class="primary sm" onclick={() => void savePushPreferences()} disabled={pushPrefsSaving}>
+										{pushPrefsSaving ? '保存中…' : '通知設定を保存'}
+									</button>
+								</div>
+							</div>
+
+							<div class="settings-card">
+								<h2>登録済みのデバイス（{pushSubscriptionsList.length}）</h2>
+								{#each pushSubscriptionsList as sub (sub.id)}
+									<div class="admin-row push-device-row">
+										<div class="admin-row-main">
+											<div>
+												<strong>{pushEndpointHost(sub.endpoint)}</strong>
+												{#if sub.endpoint === pushCurrentEndpoint}<span class="vis-tag">このデバイス</span>{/if}
+												{#if (sub.failure_count ?? 0) > 0}<span class="vis-tag admin-tag-danger">失敗 {sub.failure_count}</span>{/if}
+											</div>
+											<div class="muted small">
+												登録: {new Date(sub.created_at).toLocaleString('ja-JP')}
+												{#if sub.last_used_at} · 最終配信: {new Date(sub.last_used_at).toLocaleString('ja-JP')}{/if}
+											</div>
+											{#if sub.user_agent}<div class="muted small push-ua">{sub.user_agent}</div>{/if}
+										</div>
+										<button class="ghost sm danger" onclick={() => void removePushSubscription(sub)} disabled={pushBusy}>
+											削除
+										</button>
+									</div>
+								{:else}
+									<p class="muted small">登録されているデバイスはありません。</p>
+								{/each}
+							</div>
+						</div>
+										{:else if settingsSection === 'media'}
 						<div class="window-section">
 							<div class="settings-card">
 								<h2><Icon name="image" size={16} /> メディアライブラリ</h2>

@@ -134,6 +134,7 @@ type Server struct {
 	announcedSched   map[string]bool
 	reauthMu         sync.Mutex
 	reauthTokens     map[string]adminReauthGrant
+	pushMu           sync.Mutex
 }
 
 // SetCORSOrigin changes the allowed browser origin at runtime.
@@ -283,7 +284,7 @@ func New(
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Server{
+	srv := &Server{
 		store:           st,
 		router:          router,
 		caps:            caps,
@@ -297,6 +298,10 @@ func New(
 		registerLimiter: newRateLimiter(10, time.Hour),
 		feedbackLimiter: newRateLimiter(10, time.Hour),
 	}
+	if st != nil {
+		st.SetNotificationHook(srv.handleNotificationPush)
+	}
+	return srv
 }
 
 // Handler returns the HTTP handler with all routes and middleware.
@@ -412,6 +417,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/matrix/rooms/{roomID}/messages", s.handleMatrixRoomMessages)
 	mux.HandleFunc("GET /api/v1/notifications", s.handleNotifications)
 	mux.HandleFunc("POST /api/v1/notifications/read", s.handleNotificationsRead)
+	s.registerPushRoutes(mux)
 	mux.HandleFunc("GET /api/v1/deliveries", s.handleDeliveries)
 
 	mux.HandleFunc("GET /api/v1/admin/overview", s.handleAdminOverview)

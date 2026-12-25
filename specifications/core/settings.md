@@ -51,6 +51,7 @@ optional `warning`, effective `value`, `default`, and `source`
 | 連合・フィード | `nostr_relays`, `atproto_jetstream`, `concrnt_servers`, `matrix_homeserver`, `matrix_access_token`, `feeds_allow_private`, `adapter_plugins`, `demo` | except `adapter_plugins`, `demo` |
 | 認証・投稿 | `admin_reauth_required`, `registration_policy`, `rpid`, `rp_origins`, `edit_window` | yes |
 | 外部サービス連携 | `linoa_client_id`, `linoa_default_server`, `linoa_redirect_uri` | yes |
+| 通知・Web Push | `web_push_enabled`, `web_push_vapid_subject` | yes |
 
 Startup-only values take effect on the next process start (the Web UI marks
 them 要再起動). Runtime values take effect immediately:
@@ -201,3 +202,13 @@ localStorage `knotia-chat-unread-v1`.
   `created_at,actor_id,actor_handle,action,target_type,target_id,detail,id`,
   neutralised leading `= + - @` characters and an `audit.export` audit entry.
 - JSON responses include distinct `actions` for filter menus.
+
+### Web Push settings (v0.8.65)
+
+- `web_push_enabled` (`KNOTIA_WEB_PUSH_ENABLED`, default `true`) enables or
+  disables browser/PWA push subscriptions and delivery. Existing subscriptions
+  are retained when disabled.
+- `web_push_vapid_subject` (`KNOTIA_WEB_PUSH_SUBJECT`) sets the VAPID `sub`
+  claim (`mailto:` / `https://`). Empty defaults to `mailto:admin@<domain>`.
+- VAPID P-256 keys are generated on first use and stored in the state snapshot;
+  see `core/notifications-webpush.md`.

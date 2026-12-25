@@ -83,6 +83,12 @@ type Memory struct {
 	atprotoSessions          map[string]*model.ATProtoSession // accountID -> persisted OAuth session
 	adminUserMeta            map[string]*model.AdminUserMeta  // accountID -> admin metadata
 	passwordResets           map[string]*model.PasswordReset  // key: hash of reset code
+	pushSubs                 map[string]*model.PushSubscription
+	pushSubOrder             []string
+	pushPrefs                map[string]*model.PushPreference
+	webPushVAPIDPublicKey    string
+	webPushVAPIDPrivateKey   string
+	notifHook                func(model.Notification)
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -139,6 +145,8 @@ func NewMemory() *Memory {
 		atprotoSessions:       make(map[string]*model.ATProtoSession),
 		adminUserMeta:         make(map[string]*model.AdminUserMeta),
 		passwordResets:        make(map[string]*model.PasswordReset),
+		pushSubs:              make(map[string]*model.PushSubscription),
+		pushPrefs:             make(map[string]*model.PushPreference),
 		federationMode:        FederationModeOpen,
 		blockedInstances:      make(map[string]bool),
 		allowedInstances:      make(map[string]bool),
@@ -715,13 +723,18 @@ func (m *Memory) ListFollowers(actorID string) []model.Follow {
 
 // ---- Notifications ----
 
-// AddNotification stores a notification.
+// AddNotification stores a notification and invokes the registered
+// notification hook (if any) outside the store lock.
 func (m *Memory) AddNotification(n *model.Notification) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	cp := *n
 	m.notifications[cp.ID] = &cp
 	m.notifOrder = append(m.notifOrder, cp.ID)
+	hook := m.notifHook
+	m.mu.Unlock()
+	if hook != nil {
+		hook(cp)
+	}
 }
 
 // ListNotifications returns notifications for an account, newest first.

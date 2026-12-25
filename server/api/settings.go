@@ -70,6 +70,9 @@ func adminSettingDefs() []settingDef {
 		{Group: "外部サービス連携", Key: "fluxer_default_server", Env: "KNOTIA_FLUXER_DEFAULT_SERVER", Label: "Fluxer 既定サーバー URL", Description: "Fluxer 接続画面に初期表示するサーバー URL（例: https://fluxer.com）。", Type: "string", Runtime: true},
 		{Group: "外部サービス連携", Key: "zulip_default_server", Env: "KNOTIA_ZULIP_DEFAULT_SERVER", Label: "Zulip 既定サーバー URL", Description: "Zulip 接続画面に初期表示するサーバー URL（例: https://your-org.zulipchat.com）。", Type: "string", Runtime: true},
 		{Group: "外部サービス連携", Key: "atproto_persist_sessions", Env: "KNOTIA_ATPROTO_PERSIST_SESSIONS", Label: "AT Protocol のログインを記憶", Description: "有効にすると AT Protocol OAuth のリフレッシュトークンと DPoP 鍵をサーバー側の状態データに保存し、KNOTIA の再起動後も自動で復元・更新します。アプリパスワードのセッションは保存されません。無効にすると保存済みの OAuth セッションは削除されます。", Type: "bool", Runtime: true},
+		// 通知・Web Push
+		{Group: "通知・Web Push", Key: "web_push_enabled", Env: "KNOTIA_WEB_PUSH_ENABLED", Label: "Web Push 通知を有効にする", Description: "有効にすると、ユーザーはブラウザー／PWA で Web Push 通知を購読できます。無効にすると新規購読と通知送信を停止します（既存の購読情報は保持されます）。", Type: "bool", Runtime: true},
+		{Group: "通知・Web Push", Key: "web_push_vapid_subject", Env: "KNOTIA_WEB_PUSH_SUBJECT", Label: "VAPID 連絡先 (sub)", Description: "Web Push 認証で使用する連絡先。mailto:admin@example.com または https://example.com 形式。空欄で mailto:admin@<ドメイン> を使用します。", Type: "string", Runtime: true},
 	}
 }
 

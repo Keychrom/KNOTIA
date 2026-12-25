@@ -467,7 +467,16 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.64 — Media library, kind breakdown & selected orphan cleanup (current)
+## v0.8.65 — Web Push notifications & notification preferences (current)
+
+- [x] Stdlib Web Push (`server/push`): VAPID ES256 JWT + RFC 8291 aes128gcm encryption, 404/410 gone detection, 10s timeout; unit tests decrypt the payload and verify the VAPID signature
+- [x] Store: `PushSubscription`, `PushPreference`, VAPID key pair; snapshot persistence; notification hook invoked outside the store lock; 20-subscription cap; dedupe by account+endpoint
+- [x] API: `GET /push/config`, `GET/POST /push/subscriptions`, `DELETE /push/subscriptions/{id}`, `GET/PUT /push/preferences` (10 event types), `POST /push/test`; automatic push dispatch on notifications with per-type preference filtering and async delivery
+- [x] Settings: `web_push_enabled` / `web_push_vapid_subject` (env `KNOTIA_WEB_PUSH_ENABLED` / `KNOTIA_WEB_PUSH_SUBJECT`); keys auto-generated and persisted in the state snapshot
+- [x] Frontend: Settings → 通知・Web Push section (permission/device status, enable/disable, test notification, event toggles, device list), notifications view 通知設定 button, `?view=notifications` deep link, service worker `push` / `notificationclick` handlers
+- [x] Tests: `server/push/webpush_test.go`, `server/store/push_test.go`, `server/api/push_test.go`; spec `core/notifications-webpush.md`, web-pwa §24, settings/env/meta/READMEs/roadmap, release `0.8.65.json`
+
+## v0.8.64 — Media library, kind breakdown & selected orphan cleanup
 
 - [x] `GET /api/v1/admin/media` with `filter` (all/orphan/referenced), `kind` (image/video/audio/other), `q` (filename/id/content-type/owner), `sort` (newest/oldest/largest/smallest), `limit`/`offset`; enriched view adds `url`, `referenced`, `kind`, `account_handle`, `account_username`; response includes totals and orphan/referenced counts
 - [x] `GET /api/v1/admin/media/stats` adds `types` (image/video/audio/other count + bytes)

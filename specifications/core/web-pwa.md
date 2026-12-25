@@ -485,3 +485,21 @@ For viewports `<= 760px`:
 - Orphan rows have a checkbox; selecting them shows a selection bar with
   選択解除 and 「選択した N 件を削除」, which asks for confirmation and admin
   re-authentication before calling `POST /api/v1/admin/media/cleanup` with `ids`.
+
+## 24. Web Push notification settings and service worker (v0.8.65)
+
+- Settings → 通知・Web Push shows browser notification permission, whether the
+  current device is registered, enable/disable buttons, テスト通知を送信, the
+  event-type checklist (follow/reply/mention/like/reaction/repost/direct
+  message/poll/scheduled/feedback), and the registered device list with
+  per-device deletion.
+- Enabling requests notification permission, subscribes through the service
+  worker's `PushManager` with the VAPID public key, and POSTs the subscription
+  keys to `/api/v1/push/subscriptions`. Disabling unsubscribes the browser and
+  removes matching server records.
+- `web/static/sw.js` handles `push` (showNotification with title/body/icon/
+  badge/tag) and `notificationclick` (focus an existing window or open
+  `/?view=notifications`). After login, `?view=notifications` switches to the
+  notifications view.
+- The notifications view header includes a 通知設定 button that opens the
+  settings section.

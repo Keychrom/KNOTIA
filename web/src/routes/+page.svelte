@@ -807,7 +807,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.75');
+	let currentVersion = $state('0.8.76');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1015,7 +1015,8 @@
 	let passkeysEnabled = $state(false);
 	let passkeyBusy = $state(false);
 	let twoFactorStatus = $state<TwoFactorStatus | null>(null);
-	let twoFactorSetupData = $state<{ secret: string; otpauth_url: string; expires_at: string } | null>(null);
+	let twoFactorEnrollmentRequired = $state(false);
+	let twoFactorSetupData = $state<{ secret: string; otpauth_url: string; expires_at: string; qr_svg?: string } | null>(null);
 	let twoFactorSetupCode = $state('');
 	let twoFactorSetupBusy = $state(false);
 	let twoFactorRecoveryCodes = $state<string[]>([]);
@@ -2927,10 +2928,7 @@
 			const cred = await navigator.credentials.get({ publicKey });
 			if (!cred) throw new Error('パスキー認証がキャンセルされました。');
 			const res = await api.passkeyLoginFinish(begin.state, credentialToJSON(cred));
-			me = res.account;
-			authPassword = '';
-			view = 'home';
-			await afterLogin();
+			await completeAuthentication(res.account);
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -2952,14 +2950,10 @@
 			const res = await api.loginTwoFactor(twoFactorChallenge.token, code);
 			twoFactorChallenge = null;
 			twoFactorCode = '';
-			authPassword = '';
-			authUsername = '';
-			me = res.account;
-			view = 'home';
 			if (res.used_recovery_code) {
 				notice = `リカバリーコードを使用しました（残り ${res.recovery_codes_remaining ?? 0} 件）`;
 			}
-			await afterLogin();
+			await completeAuthentication(res.account);
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -3115,12 +3109,58 @@
 					throw e;
 				}
 			}
-			if (me) await afterLogin();
+			if (me) {
+				if (me.two_factor_enrollment_required) {
+					twoFactorEnrollmentRequired = true;
+					twoFactorNotice = '';
+					await startTwoFactorSetup();
+				} else {
+					await afterLogin();
+				}
+			}
 		} catch (e) {
 			error = describeError(e);
 		} finally {
 			checkingSession = false;
 		}
+	}
+
+	async function completeAuthentication(account: Account) {
+		me = account;
+		authPassword = '';
+		authUsername = '';
+		authDisplayName = '';
+		authInviteCode = '';
+		view = 'home';
+		if (account.two_factor_enrollment_required) {
+			twoFactorEnrollmentRequired = true;
+			twoFactorChallenge = null;
+			twoFactorCode = '';
+			twoFactorStatus = null;
+			twoFactorSetupData = null;
+			twoFactorSetupCode = '';
+			twoFactorRecoveryCodes = [];
+			twoFactorNotice = '';
+			await startTwoFactorSetup();
+			return;
+		}
+		twoFactorEnrollmentRequired = false;
+		await afterLogin();
+	}
+
+	async function finishTwoFactorEnrollment() {
+		twoFactorEnrollmentRequired = false;
+		twoFactorRecoveryCodes = [];
+		twoFactorSetupData = null;
+		twoFactorSetupCode = '';
+		twoFactorNotice = '';
+		try {
+			me = await api.me();
+		} catch {
+			// keep the current account; afterLogin will refresh views
+		}
+		view = 'home';
+		await afterLogin();
 	}
 
 	async function afterLogin() {
@@ -4109,12 +4149,7 @@
 				if (!res.account) {
 					throw new Error('ログイン応答が不正です');
 				}
-				me = res.account;
-				authPassword = '';
-				authUsername = '';
-				authDisplayName = '';
-				view = 'home';
-				await afterLogin();
+				await completeAuthentication(res.account);
 				return;
 			}
 			const res = await api.register({
@@ -4130,13 +4165,7 @@
 				authNotice = res.message || '登録申請を受け付けました。管理者の承認後にログインできます。';
 				return;
 			}
-			me = res.account;
-			authPassword = '';
-			authUsername = '';
-			authDisplayName = '';
-			authInviteCode = '';
-			view = 'home';
-			await afterLogin();
+			await completeAuthentication(res.account);
 		} catch (e) {
 			error = describeError(e);
 		} finally {
@@ -4152,6 +4181,12 @@
 		}
 		closeStream();
 		me = null;
+		twoFactorEnrollmentRequired = false;
+		twoFactorSetupData = null;
+		twoFactorSetupCode = '';
+		twoFactorRecoveryCodes = [];
+		twoFactorNotice = '';
+		twoFactorStatus = null;
 		timeline = [];
 		notifications = [];
 		trends = [];
@@ -9686,6 +9721,32 @@
 		}
 	}
 
+	async function resetAdminUserTwoFactor() {
+		if (!adminUserDetail || adminUserActionBusy) return;
+		const detail = adminUserDetail;
+		if (
+			!window.confirm(
+				`${detail.handle} の 2段階認証（TOTP）をリセットしますか？\nTOTP シークレットとリカバリーコードを削除します。次回ログイン時に再登録が必要です。現在のセッションは失効しません。`
+			)
+		) {
+			return;
+		}
+		adminUserActionBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminResetUserTwoFactor(detail.id);
+			await refreshAdminUserAfterAction(detail.id);
+			adminNotice = res.was_enabled
+				? `${detail.handle} の 2段階認証をリセットしました`
+				: `${detail.handle} は 2段階認証を設定していません`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminUserActionBusy = false;
+		}
+	}
+
 	async function createAdminPasswordReset() {
 		if (!adminUserDetail || adminUserActionBusy) return;
 		const detail = adminUserDetail;
@@ -12563,6 +12624,141 @@
 			<Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />
 			{theme === 'dark' ? 'ライトテーマ' : 'ダークテーマ'}
 		</button>
+	</div>
+{:else if twoFactorEnrollmentRequired}
+	<div class="twofactor-gate-screen">
+		<div class="twofactor-gate-card" role="dialog" aria-modal="true" aria-labelledby="twofactor-gate-title">
+			<div class="twofactor-gate-brand">
+				<div class="logo"><img src="/logo.png" alt="" /></div>
+				<span>KNOTIA</span>
+			</div>
+			<h2 id="twofactor-gate-title">2段階認証の登録が必要です</h2>
+			<p class="muted small">
+				このインスタンスでは 2段階認証（TOTP）の登録が必須です。認証アプリで QR コードを読み取り、表示された6桁コードを入力してください。
+			</p>
+			{#if error}<div class="banner error" role="alert">{error}</div>{/if}
+			{#if twoFactorNotice}
+				<div class="banner info" role="status">{twoFactorNotice}</div>
+			{/if}
+			{#if twoFactorRecoveryCodes.length > 0}
+				<div class="twofactor-recovery-box">
+					<strong>リカバリーコード（この画面でのみ表示されます）</strong>
+					<p class="muted small">
+						認証アプリを紛失した場合に1回ずつ使用できます。安全な場所に保存してください。
+					</p>
+					<div class="twofactor-code-grid">
+						{#each twoFactorRecoveryCodes as recoveryCode (recoveryCode)}
+							<code>{recoveryCode}</code>
+						{/each}
+					</div>
+					<div class="composer-row" style="gap: 8px; margin-top: 8px; flex-wrap: wrap">
+						<button
+							class="ghost sm"
+							type="button"
+							onclick={() =>
+								void copyTwoFactorText(
+									twoFactorRecoveryCodes.join('\n'),
+									'リカバリーコードをコピーしました'
+								)}>
+							すべてコピー
+						</button>
+					</div>
+				</div>
+				<button
+					class="primary auth-submit"
+					type="button"
+					onclick={() => void finishTwoFactorEnrollment()}
+					disabled={twoFactorSetupBusy}>
+					アプリを開く
+				</button>
+			{:else if twoFactorSetupData}
+				<div class="twofactor-setup">
+					<p class="muted small">
+						QR コードを読み取るか、シークレット / otpauth URI を認証アプリへ登録してください（有効期限:
+						{new Date(twoFactorSetupData.expires_at).toLocaleString('ja-JP')}）。
+					</p>
+					{#if twoFactorSetupData.qr_svg}
+						<div class="twofactor-qr" aria-label="TOTP QR コード">{@html twoFactorSetupData.qr_svg}</div>
+					{/if}
+					<div class="field">
+						シークレット
+						<div class="twofactor-copy-row">
+							<code>{twoFactorSetupData.secret}</code>
+							<button
+								class="ghost sm"
+								type="button"
+								onclick={() =>
+									void copyTwoFactorText(
+										twoFactorSetupData?.secret ?? '',
+										'シークレットをコピーしました'
+									)}>
+								コピー
+							</button>
+						</div>
+					</div>
+					<div class="field">
+						otpauth URI
+						<div class="twofactor-copy-row">
+							<code class="twofactor-uri">{twoFactorSetupData.otpauth_url}</code>
+							<button
+								class="ghost sm"
+								type="button"
+								onclick={() =>
+									void copyTwoFactorText(
+										twoFactorSetupData?.otpauth_url ?? '',
+										'otpauth URI をコピーしました'
+									)}>
+								コピー
+							</button>
+						</div>
+					</div>
+					<label class="field">
+						認証アプリに表示された6桁コード
+						<input
+							bind:value={twoFactorSetupCode}
+							maxlength="6"
+							inputmode="numeric"
+							autocomplete="one-time-code"
+							placeholder="123456" />
+					</label>
+					<div class="composer-row" style="gap: 8px; flex-wrap: wrap">
+						<button
+							class="primary sm"
+							type="button"
+							onclick={() => void confirmTwoFactorSetup()}
+							disabled={twoFactorSetupBusy || !twoFactorSetupCode.trim()}>
+							{twoFactorSetupBusy ? '確認中…' : '確認して登録'}
+						</button>
+						<button
+							class="ghost sm"
+							type="button"
+							onclick={() => void startTwoFactorSetup()}
+							disabled={twoFactorSetupBusy}>
+							QR を再発行
+						</button>
+					</div>
+				</div>
+			{:else}
+				<div class="twofactor-status-row">
+					<span class="muted small">
+						{twoFactorSetupBusy ? 'セットアップを準備しています…' : 'セットアップ情報を読み込めませんでした。'}
+					</span>
+				</div>
+				<button
+					class="primary auth-submit"
+					type="button"
+					onclick={() => void startTwoFactorSetup()}
+					disabled={twoFactorSetupBusy}>
+					{twoFactorSetupBusy ? '準備中…' : 'セットアップを開始'}
+				</button>
+			{/if}
+			<div class="twofactor-gate-footer">
+				<button class="ghost sm" type="button" onclick={() => void logout()} disabled={authBusy}>
+					ログアウト
+				</button>
+				<span class="muted small">{me.handle}</span>
+			</div>
+		</div>
 	</div>
 {:else}
 	<div class="shell {view === 'messages' ? 'shell-chat' : ''} {navConfig.sidebarDisplay === 'icon' ? 'shell-nav-icon' : navConfig.sidebarDisplay === 'text' ? 'shell-nav-text' : ''}">
@@ -17251,6 +17447,9 @@
 												認証アプリに次のシークレットを登録するか、otpauth URI をインポートしてください（有効期限:
 												{new Date(twoFactorSetupData.expires_at).toLocaleString('ja-JP')}）。
 											</p>
+											{#if twoFactorSetupData.qr_svg}
+												<div class="twofactor-qr" aria-label="TOTP QR コード">{@html twoFactorSetupData.qr_svg}</div>
+											{/if}
 											<div class="field">
 												シークレット
 												<div class="twofactor-copy-row">
@@ -18397,6 +18596,36 @@
 									</div>
 								</div>
 
+								<div class="settings-card">
+									<h2>2段階認証（TOTP）</h2>
+									<div class="composer-row" style="flex-wrap: wrap; gap: 8px">
+										<span class="vis-tag {adminUserDetail.two_factor_enabled ? 'webhook-enabled' : 'webhook-disabled'}">
+											{adminUserDetail.two_factor_enabled ? '有効' : '無効'}
+										</span>
+										{#if adminUserDetail.two_factor_enabled}
+											<span class="muted small">
+												残りリカバリーコード: {adminUserDetail.recovery_codes_remaining ?? 0} 件
+											</span>
+										{/if}
+										<span class="spacer"></span>
+										{#if hasAdminScope('users.reset') && canManageAdminTarget(adminUserDetail) && adminUserDetail.id !== me?.id}
+											<button
+												class="ghost sm danger"
+												type="button"
+												onclick={() => void resetAdminUserTwoFactor()}
+												disabled={adminUserActionBusy || !adminUserDetail.two_factor_enabled}>
+												2段階認証をリセット
+											</button>
+										{/if}
+									</div>
+									<p class="muted small">
+										リセットすると対象ユーザーの TOTP シークレットとリカバリーコードを削除します。次回ログイン時に再登録が必要です。現在のセッションは失効しません。
+										{#if adminUserDetail.id === me?.id}
+											自分の 2段階認証は 設定 → 認証・API から無効にしてください。
+										{/if}
+									</p>
+								</div>
+
 								{#if hasAdminScope('users.reset') && canManageAdminTarget(adminUserDetail)}
 								<div class="settings-card">
 									<h2>パスワード再設定</h2>
@@ -18662,6 +18891,9 @@
 										</button>
 										<div class="admin-user-row-tags">
 											<span class="vis-tag">{roleLabel(u.role)}</span>
+											{#if u.two_factor_enabled}
+												<span class="vis-tag webhook-enabled">2FA</span>
+											{/if}
 											{#if u.disabled}
 												<span class="vis-tag admin-tag-danger">
 													{u.disabled_reason === '匿名化（管理者操作）'

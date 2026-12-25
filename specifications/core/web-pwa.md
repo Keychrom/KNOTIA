@@ -619,3 +619,19 @@ For viewports `<= 760px`:
   フルアクセス for admin roles) and expiry (30日/90日/1年/無期限) selectors
   (default read-only + 90 days), and shows scope, expiry/expired badge and last
   used on each token row.
+
+## 34. Two-factor hardening UI (v0.8.76)
+
+- TOTP setup in Settings → セキュリティ → 2段階認証（TOTP） now displays the
+  server-generated SVG QR code (`qr_svg`) alongside the secret and otpauth URI.
+- When the instance policy requires TOTP enrollment (`two_factor_policy`),
+  signed-in accounts without TOTP see a full-screen blocking gate
+  「2段階認証の登録が必要です」 instead of the main shell: QR code, secret/URI
+  copy, 6-digit confirmation, QR reissue, one-time recovery codes with
+  copy-all, 「アプリを開く」 and ログアウト. Normal login/register/passkey/2FA
+  responses with `two_factor_enrollment_required: true` and existing sessions
+  restored via `/api/v1/auth/me` enter this gate.
+- Admin → ユーザー: list rows show a 2FA badge; the detail view adds a
+  「2段階認証（TOTP）」 card with enabled status, remaining recovery codes and
+  「2段階認証をリセット」 for other accounts (when the signed-in admin has
+  `users.reset` and may manage the target).

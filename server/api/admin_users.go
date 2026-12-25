@@ -28,11 +28,13 @@ type AdminUserSummaryView struct {
 	DisabledAt     *time.Time `json:"disabled_at,omitempty"`
 	LastLoginAt    *time.Time `json:"last_login_at,omitempty"`
 	LastPostAt     *time.Time `json:"last_post_at,omitempty"`
-	SessionCount   int        `json:"session_count"`
-	TokenCount     int        `json:"token_count"`
-	PasskeyCount   int        `json:"passkey_count"`
-	MediaCount     int        `json:"media_count"`
-	MediaBytes     int64      `json:"media_bytes"`
+	SessionCount           int        `json:"session_count"`
+	TokenCount             int        `json:"token_count"`
+	PasskeyCount           int        `json:"passkey_count"`
+	MediaCount             int        `json:"media_count"`
+	MediaBytes             int64      `json:"media_bytes"`
+	TwoFactorEnabled       bool       `json:"two_factor_enabled"`
+	RecoveryCodesRemaining int        `json:"recovery_codes_remaining"`
 }
 
 type adminPasskeyView struct {
@@ -80,11 +82,13 @@ func (s *Server) adminUserSummary(a *model.Account) AdminUserSummaryView {
 		DisabledAt:     meta.DisabledAt,
 		LastLoginAt:    meta.LastLoginAt,
 		LastPostAt:     lastPostAt,
-		SessionCount:   activeSessions,
-		TokenCount:     len(s.store.ListAPITokens(a.ID)),
-		PasskeyCount:   len(s.store.ListPasskeys(a.ID)),
-		MediaCount:     len(media),
-		MediaBytes:     mediaBytes,
+		SessionCount:           activeSessions,
+		TokenCount:             len(s.store.ListAPITokens(a.ID)),
+		PasskeyCount:           len(s.store.ListPasskeys(a.ID)),
+		MediaCount:             len(media),
+		MediaBytes:             mediaBytes,
+		TwoFactorEnabled:       s.store.TOTPEnabled(a.ID),
+		RecoveryCodesRemaining: s.store.TOTPRecoveryCodeCount(a.ID),
 	}
 }
 
@@ -223,6 +227,38 @@ func (s *Server) handleAdminRevokeUserPasskey(w http.ResponseWriter, r *http.Req
 	s.audit(current, "user.revoke_passkey", "account", targetID, "passkey="+passkeyID)
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleAdminResetUserTwoFactor removes a user's TOTP secret, recovery codes
+// and pending setup so they can enroll again. Existing sessions stay valid.
+func (s *Server) handleAdminResetUserTwoFactor(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	targetID := r.PathValue("id")
+	account, err := s.store.GetAccount(targetID)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if targetID == current.ID {
+		s.writeError(w, fmt.Errorf("%w: disable your own 2FA from your security settings", interop.ErrInvalidInput))
+		return
+	}
+	if s.forbidScopedAdminTarget(w, current, account) {
+		return
+	}
+	wasEnabled := s.store.TOTPEnabled(targetID)
+	s.store.DisableTOTP(targetID)
+	s.audit(current, "user.reset_2fa", "account", targetID, fmt.Sprintf("was_enabled=%t", wasEnabled))
+	s.hub.publish("refresh", map[string]any{"topic": "admin"})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"account_id":               account.ID,
+		"was_enabled":              wasEnabled,
+		"totp_enabled":             false,
+		"recovery_codes_remaining": 0,
+	})
 }
 
 func (s *Server) handleAdminUserPasswordReset(w http.ResponseWriter, r *http.Request) {

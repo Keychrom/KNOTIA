@@ -41,6 +41,13 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
   session cookie; browser clients use `credentials: 'include'`. Accounts with
   TOTP enabled receive `{ totp_required, challenge_token, expires_at }` and
   complete login via `POST /api/v1/auth/login/2fa`; see `core/two-factor.md`.
+- **Two-factor policy and admin reset:** `two_factor_policy` (`off` / `admins`
+  / `all`) requires in-scope accounts to enroll TOTP; until confirmed, their
+  authenticated requests except `/api/v1/auth/me`, `/api/v1/auth/2fa`, TOTP
+  setup/confirm and logout return `403 two_factor_enrollment_required`. TOTP
+  setup responses include `qr_svg`. Admins with `users.reset` can clear a
+  user's TOTP state via `POST /api/v1/admin/users/{id}/2fa/reset`; see
+  `core/two-factor.md` §3–4.
 - Endpoints marked *required* need a session or token; *optional* endpoints
   use auth only to add viewer state (reactions, bookmarks, poll votes).
   Admin endpoints require an account with role `admin`.

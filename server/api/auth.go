@@ -99,6 +99,9 @@ func (s *Server) authenticate(r *http.Request) (*model.Account, error) {
 	}
 	if sess, err := s.store.GetSession(token); err == nil {
 		if acct, err := s.activeAccount(sess.AccountID); err == nil && !acct.Disabled {
+			if s.accountRequiresTwoFactorEnrollment(acct) && !twoFactorEnrollmentPathAllowed(r.URL.Path) {
+				return nil, errTwoFactorEnrollmentRequired()
+			}
 			return acct, nil
 		}
 		return nil, errUnauthenticated
@@ -108,6 +111,9 @@ func (s *Server) authenticate(r *http.Request) (*model.Account, error) {
 			return nil, err
 		}
 		if acct, err := s.activeAccount(meta.AccountID); err == nil && !acct.Disabled {
+			if s.accountRequiresTwoFactorEnrollment(acct) && !twoFactorEnrollmentPathAllowed(r.URL.Path) {
+				return nil, errTwoFactorEnrollmentRequired()
+			}
 			return acct, nil
 		}
 	}
@@ -253,7 +259,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		"handle": account.Handle, "display_name": account.DisplayName, "role": account.Role,
 	})
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"account": s.accountView(account),
+		"account": s.accountViewWithAuthState(account),
 		"token":   token,
 	})
 }
@@ -315,7 +321,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	token, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, s.sessionMetaForRequest(r))
 	s.setSessionCookie(w, r, token)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"account": s.accountView(account),
+		"account": s.accountViewWithAuthState(account),
 		"token":   token,
 	})
 }
@@ -384,7 +390,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, s.accountView(account))
+	writeJSON(w, http.StatusOK, s.accountViewWithAuthState(account))
 }
 
 func (s *Server) handleListTokens(w http.ResponseWriter, r *http.Request) {

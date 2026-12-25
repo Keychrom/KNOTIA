@@ -485,6 +485,7 @@ export interface Account {
 	pinned_post_id?: string;
 	role?: string;
 	admin_scopes?: string[];
+	two_factor_enrollment_required?: boolean;
 	disabled?: boolean;
 	created_at: string;
 	moved_to_handle?: string;
@@ -511,6 +512,8 @@ export interface AdminUser extends Account {
 	passkey_count: number;
 	media_count: number;
 	media_bytes: number;
+	two_factor_enabled?: boolean;
+	recovery_codes_remaining?: number;
 }
 
 export interface AdminUserSession {
@@ -577,6 +580,7 @@ export interface TOTPSetupResponse {
 	secret: string;
 	otpauth_url: string;
 	expires_at: string;
+	qr_svg?: string;
 }
 
 export interface TOTPConfirmResponse {
@@ -1652,6 +1656,13 @@ export const api = {
 			`/api/v1/admin/users/${encodeURIComponent(id)}/revoke-sessions`,
 			{ method: 'POST' }
 		),
+	adminResetUserTwoFactor: (id: string) =>
+		request<{
+			account_id: string;
+			was_enabled: boolean;
+			totp_enabled: boolean;
+			recovery_codes_remaining: number;
+		}>(`/api/v1/admin/users/${encodeURIComponent(id)}/2fa/reset`, { method: 'POST' }),
 	adminRevokeUserTokens: (id: string) =>
 		request<{ revoked: number; account_id: string }>(
 			`/api/v1/admin/users/${encodeURIComponent(id)}/revoke-tokens`,

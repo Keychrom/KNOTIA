@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.75 — Sessions/device management & scoped API tokens (current)
+## v0.8.76 — Two-factor hardening: QR enrollment, admin TOTP reset & instance policy (current)
+
+- [x] QR: pure-Go QR encoder (`server/auth/qrcode.go`, byte mode, ECC level M, versions 1–10) renders `otpauth_url` as an inline SVG; `POST /api/v1/auth/2fa/totp/setup` returns `qr_svg`; verified against a reference generator across versions and all 8 masks
+- [x] Policy: `two_factor_policy` setting (`off` / `admins` / `all`, env `KNOTIA_TWO_FACTOR_POLICY`) in admin settings; in-scope accounts without TOTP get a restricted session (`403 two_factor_enrollment_required` outside `/auth/me`, `/auth/2fa`, setup/confirm, logout); enforced for existing sessions and API tokens; Web UI shows a blocking enrollment gate with QR, code confirmation and recovery codes
+- [x] Admin: admin user list/detail expose `two_factor_enabled` / `recovery_codes_remaining`; `POST /api/v1/admin/users/{id}/2fa/reset` (`users.reset` scope, self-reset refused) clears secret, recovery codes and pending setup, audits `user.reset_2fa`; 2FA badge in user list and TOTP card in detail
+- [x] Tests `server/auth/qrcode_test.go`, `server/api/security_v0876_test.go`; spec `core/two-factor.md` v0.2, web-pwa §34, rest-api/meta/READMEs/roadmap; release `0.8.76.json`; svelte-check + build
+
+## v0.8.75 — Sessions/device management & scoped API tokens
 
 - [x] Session metadata: `Session` gains `user_agent`, `ip`, `last_used_at` (30s throttled touch); recorded on register/login/2FA/passkey login via `CreateSessionWithMeta`; snapshot persisted
 - [x] Session API: GET `/api/v1/auth/sessions` (current flag, newest first), DELETE `/api/v1/auth/sessions/{id}` (clears cookie for current; 403 cross-account), POST `/api/v1/auth/sessions/revoke-others`; `store.ListSessions`/`RevokeSessionByID`/`RevokeOtherSessions`

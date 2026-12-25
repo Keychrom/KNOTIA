@@ -75,7 +75,7 @@ func requiredAdminScope(method, path string) string {
 		switch parts[1] {
 		case "anonymize":
 			return model.ScopeUsersAnonymize
-		case "password-reset":
+		case "password-reset", "2fa":
 			return model.ScopeUsersReset
 		case "revoke-sessions", "revoke-tokens", "tokens", "passkeys":
 			return model.ScopeUsersRevoke

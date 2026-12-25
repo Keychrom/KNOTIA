@@ -127,11 +127,16 @@ func (s *Server) handleTOTPSetup(w http.ResponseWriter, r *http.Request) {
 	now := s.clock().UTC()
 	expiresAt := now.Add(totpSetupTTL)
 	s.store.SetTOTPPending(account.ID, secret, expiresAt)
-	writeJSON(w, http.StatusOK, map[string]any{
+	otpauthURL := auth.OTPAuthURL(totpIssuer, account.Username, secret)
+	resp := map[string]any{
 		"secret":      secret,
-		"otpauth_url": auth.OTPAuthURL(totpIssuer, account.Username, secret),
+		"otpauth_url": otpauthURL,
 		"expires_at":  expiresAt,
-	})
+	}
+	if svg, err := auth.QRCodeSVG(otpauthURL); err == nil {
+		resp["qr_svg"] = svg
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // handleTOTPConfirm verifies the first code and enables TOTP, returning
@@ -281,7 +286,7 @@ func (s *Server) handleLoginTwoFactor(w http.ResponseWriter, r *http.Request) {
 	sessionToken, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, s.sessionMetaForRequest(r))
 	s.setSessionCookie(w, r, sessionToken)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"account":                  s.accountView(account),
+		"account":                  s.accountViewWithAuthState(account),
 		"token":                    sessionToken,
 		"used_recovery_code":       usedRecovery,
 		"recovery_codes_remaining": s.store.TOTPRecoveryCodeCount(account.ID),

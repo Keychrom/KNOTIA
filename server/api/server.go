@@ -441,6 +441,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/admin/users/{id}", s.handleAdminUserDetail)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", s.handleAdminUpdateUser)
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/password-reset", s.handleAdminUserPasswordReset)
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/2fa/reset", s.handleAdminResetUserTwoFactor)
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/revoke-sessions", s.handleAdminRevokeUserSessions)
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/revoke-tokens", s.handleAdminRevokeUserTokens)
 	mux.HandleFunc("DELETE /api/v1/admin/users/{id}/tokens/{tokenId}", s.handleAdminRevokeUserToken)
@@ -538,12 +539,13 @@ type accountStats struct {
 
 type accountView struct {
 	*model.Account
-	LinkedIdentities []model.LinkedIdentity `json:"linked_identities"`
-	Stats            accountStats           `json:"stats"`
-	IsFollowing      bool                   `json:"is_following,omitempty"`
-	FollowID         string                 `json:"follow_id,omitempty"`
-	ActorURL         string                 `json:"actor_url,omitempty"`
-	AdminScopes      []string               `json:"admin_scopes,omitempty"`
+	LinkedIdentities            []model.LinkedIdentity `json:"linked_identities"`
+	Stats                       accountStats           `json:"stats"`
+	IsFollowing                 bool                   `json:"is_following,omitempty"`
+	FollowID                    string                 `json:"follow_id,omitempty"`
+	ActorURL                    string                 `json:"actor_url,omitempty"`
+	AdminScopes                 []string               `json:"admin_scopes,omitempty"`
+	TwoFactorEnrollmentRequired bool                   `json:"two_factor_enrollment_required,omitempty"`
 }
 
 type pollView struct {
@@ -1441,6 +1443,14 @@ func (s *Server) accountView(a *model.Account) accountView {
 	if a != nil && model.IsAdminRole(a.Role) {
 		view.AdminScopes = model.AdminScopes(a.Role)
 	}
+	return view
+}
+
+// accountViewWithAuthState adds instance-policy fields relevant only to the
+// signed-in account's own auth responses.
+func (s *Server) accountViewWithAuthState(a *model.Account) accountView {
+	view := s.accountView(a)
+	view.TwoFactorEnrollmentRequired = s.accountRequiresTwoFactorEnrollment(a)
 	return view
 }
 

@@ -302,7 +302,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 	token, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, s.sessionMetaForRequest(r))
 	s.setSessionCookie(w, r, token)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"account": s.accountView(account),
+		"account": s.accountViewWithAuthState(account),
 		"token":   token,
 	})
 }

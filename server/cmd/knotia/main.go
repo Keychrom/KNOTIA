@@ -113,6 +113,7 @@ func main() {
 		"metrics_enabled":          boolString(boolSetting(envOr("KNOTIA_METRICS_ENABLED", "1"))),
 		"metrics_token":            envOr("KNOTIA_METRICS_TOKEN", ""),
 		"registration_policy":      model.NormalizeRegistrationPolicy(envOr("KNOTIA_REGISTRATION_POLICY", model.RegistrationPolicyOpen)),
+		"two_factor_policy":        model.NormalizeTwoFactorPolicy(envOr("KNOTIA_TWO_FACTOR_POLICY", model.TwoFactorPolicyOff)),
 		"rpid":                     envOr("KNOTIA_RPID", defaultDomain),
 		"rp_origins":               envOr("KNOTIA_RP_ORIGINS", defaultInstanceURL),
 		"edit_window":              envOr("KNOTIA_EDIT_WINDOW", ""),

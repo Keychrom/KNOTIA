@@ -320,9 +320,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.store.RecordLogin(account.ID, now)
 	meta := s.loginSessionMeta(r, account.ID, now, true)
-	token, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, meta)
+	token, sess := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, meta)
 	s.setSessionCookie(w, r, token)
 	s.emitLoginAlert(account, r, "パスワード", meta.NewDevice)
+	s.emitSessionCreatedWebhook(account, "password", sess)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account": s.accountViewWithAuthState(account),
 		"token":   token,
@@ -485,6 +486,7 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		expiresAt = &t
 	}
 	token, meta := s.store.CreateAPITokenWithPolicy(account.ID, name, s.clock().UTC(), scopes, expiresAt, allowedIPs)
+	s.emitWebhookEvent(model.WebhookEventTokenCreated, tokenWebhookData(meta))
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"token":      token,
 		"token_info": meta,
@@ -564,6 +566,7 @@ func (s *Server) handleUpdateToken(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	s.emitWebhookEvent(model.WebhookEventTokenUpdated, tokenWebhookData(updated))
 	writeJSON(w, http.StatusOK, map[string]any{"token_info": updated})
 }
 
@@ -574,11 +577,15 @@ func (s *Server) handleRotateToken(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	token, meta, err := s.store.RotateAPIToken(account.ID, r.PathValue("id"), s.clock().UTC())
+	oldID := r.PathValue("id")
+	token, meta, err := s.store.RotateAPIToken(account.ID, oldID, s.clock().UTC())
 	if err != nil {
 		s.writeError(w, err)
 		return
 	}
+	data := tokenWebhookData(meta)
+	data["previous_token_id"] = oldID
+	s.emitWebhookEvent(model.WebhookEventTokenRotated, data)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"token":      token,
 		"token_info": meta,
@@ -591,9 +598,24 @@ func (s *Server) handleRevokeToken(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.store.RevokeAPIToken(account.ID, r.PathValue("id")); err != nil {
+	tokenID := r.PathValue("id")
+	name := ""
+	for _, t := range s.store.ListAPITokens(account.ID) {
+		if t.ID == tokenID {
+			name = t.Name
+			break
+		}
+	}
+	if err := s.store.RevokeAPIToken(account.ID, tokenID); err != nil {
 		s.writeError(w, err)
 		return
 	}
+	s.emitWebhookEvent(model.WebhookEventTokenRevoked, map[string]any{
+		"account_id": account.ID,
+		"username":   account.Username,
+		"token_id":   tokenID,
+		"name":       name,
+		"by_admin":   false,
+	})
 	w.WriteHeader(http.StatusNoContent)
 }

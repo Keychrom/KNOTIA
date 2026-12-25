@@ -677,3 +677,12 @@ For viewports `<= 760px`:
   the token name, scope preset, expiry (変更しない / 30日後に更新 / 90日後に更新 /
   1年後に更新 / 無期限にする) and 許可 IP / CIDR, saving via
   `PATCH /api/v1/auth/tokens/{id}` and refreshing the list.
+
+## 39. Security event webhooks (v0.8.81)
+
+- Admin console → Webhook tab event selectors include the session, API token
+  and two-factor events with Japanese labels: ログイン（セッション作成） /
+  セッション失効 / API トークン作成・更新・再発行・失効 / 2段階認証の有効化・
+  無効化 / リカバリーコード再発行 / 2段階認証リセット（管理者）.
+- Delivery log rows and event chips use the same event names, so security
+  events can be filtered and inspected alongside post/account events.

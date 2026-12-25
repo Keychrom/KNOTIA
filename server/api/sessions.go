@@ -165,6 +165,14 @@ func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
 	if sessionID == currentID {
 		s.clearSessionCookie(w, r)
 	}
+	s.emitWebhookEvent(model.WebhookEventSessionRevoked, map[string]any{
+		"account_id": account.ID,
+		"username":   account.Username,
+		"handle":     account.Handle,
+		"session_id": sessionID,
+		"current":    sessionID == currentID,
+		"by_admin":   false,
+	})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -175,6 +183,13 @@ func (s *Server) handleRevokeOtherSessions(w http.ResponseWriter, r *http.Reques
 	}
 	currentID := s.currentSessionID(r)
 	revoked := s.store.RevokeOtherSessions(account.ID, currentID)
+	s.emitWebhookEvent(model.WebhookEventSessionRevoked, map[string]any{
+		"account_id": account.ID,
+		"username":   account.Username,
+		"handle":     account.Handle,
+		"revoked":    revoked,
+		"by_admin":   false,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"revoked": revoked,
 		"count":   len(s.store.ListSessions(account.ID)),

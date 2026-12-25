@@ -300,9 +300,10 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 	}
 	s.store.RecordLogin(account.ID, now)
 	meta := s.loginSessionMeta(r, account.ID, now, true)
-	token, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, meta)
+	token, sess := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, meta)
 	s.setSessionCookie(w, r, token)
 	s.emitLoginAlert(account, r, "パスキー", meta.NewDevice)
+	s.emitSessionCreatedWebhook(account, "passkey", sess)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account": s.accountViewWithAuthState(account),
 		"token":   token,

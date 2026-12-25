@@ -170,6 +170,7 @@ func (s *Server) handleTOTPConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.EnableTOTP(account.ID, pending.Secret, hashes)
+	s.emitTwoFactorWebhook(model.WebhookEventTwoFactorEnabled, account, nil)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enabled":                  true,
 		"recovery_codes":           codes,
@@ -204,16 +205,19 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 	now := s.clock().UTC()
 	secret, _ := s.store.GetTOTPSecret(account.ID)
 	valid := false
+	usedRecovery := false
 	if _, ok := auth.VerifyTOTPCode(secret, req.Code, now); ok {
 		valid = true
 	} else if s.store.ConsumeTOTPRecoveryCode(account.ID, auth.HashRecoveryCode(req.Code)) {
 		valid = true
+		usedRecovery = true
 	}
 	if !valid {
 		s.writeError(w, newAPIError(http.StatusBadRequest, "invalid_totp_code", "invalid authentication or recovery code"))
 		return
 	}
 	s.store.DisableTOTP(account.ID)
+	s.emitTwoFactorWebhook(model.WebhookEventTwoFactorDisabled, account, map[string]any{"used_recovery_code": usedRecovery})
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": false})
 }
 
@@ -267,6 +271,7 @@ func (s *Server) handleTOTPRegenerateRecoveryCodes(w http.ResponseWriter, r *htt
 		s.writeError(w, newAPIError(http.StatusBadRequest, "totp_not_enabled", "two-factor authentication is not enabled"))
 		return
 	}
+	s.emitTwoFactorWebhook(model.WebhookEventTwoFactorRecoveryRegenerated, account, nil)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enabled":                  true,
 		"recovery_codes":           codes,
@@ -341,9 +346,14 @@ func (s *Server) handleLoginTwoFactor(w http.ResponseWriter, r *http.Request) {
 	s.deleteTOTPChallenge(token)
 	s.store.RecordLogin(account.ID, now)
 	meta := s.loginSessionMeta(r, account.ID, now, true)
-	sessionToken, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, meta)
+	sessionToken, sess := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, meta)
 	s.setSessionCookie(w, r, sessionToken)
 	s.emitLoginAlert(account, r, "2段階認証", meta.NewDevice)
+	method := "totp"
+	if usedRecovery {
+		method = "recovery_code"
+	}
+	s.emitSessionCreatedWebhook(account, method, sess)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account":                  s.accountViewWithAuthState(account),
 		"token":                    sessionToken,

@@ -11,7 +11,7 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [core/media.md](core/media.md) — media storage backends (local / S3-compatible), uploads, dimensions and owner media library
 - [core/settings.md](core/settings.md) — admin-editable instance settings, config file precedence, runtime vs restart keys
 - [core/observability.md](core/observability.md) — Prometheus `/metrics` endpoint and admin system status API/card
-- [core/webhooks.md](core/webhooks.md) — admin-managed outbound webhooks, HMAC signatures, delivery log and retry
+- [core/webhooks.md](core/webhooks.md) — admin-managed outbound webhooks, HMAC signatures, delivery log, retry, and security events (sessions, API tokens, 2FA)
 - [core/custom-emoji.md](core/custom-emoji.md) — instance-managed custom emoji catalog, rendering and admin API
 - [core/two-factor.md](core/two-factor.md) — TOTP two-factor authentication, QR enrollment, login challenge, recovery-code regeneration, instance policy (including passkey-as-second-factor) and admin reset
 - [core/sessions-tokens.md](core/sessions-tokens.md) — login session/device management, anomaly detection & trusted devices, scoped expiring & rotatable API tokens with IP allowlists, and login alerts

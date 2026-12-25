@@ -9,8 +9,21 @@ const (
 	WebhookEventReportCreated   = "report.created"
 	WebhookEventReportResolved  = "report.resolved"
 	WebhookEventFeedbackCreated = "feedback.created"
-	WebhookEventTest            = "webhook.test"
-	WebhookEventWildcard        = "*"
+
+	// Security events (v0.8.81).
+	WebhookEventSessionCreated               = "session.created"
+	WebhookEventSessionRevoked               = "session.revoked"
+	WebhookEventTokenCreated                 = "token.created"
+	WebhookEventTokenUpdated                 = "token.updated"
+	WebhookEventTokenRotated                 = "token.rotated"
+	WebhookEventTokenRevoked                 = "token.revoked"
+	WebhookEventTwoFactorEnabled             = "two_factor.enabled"
+	WebhookEventTwoFactorDisabled            = "two_factor.disabled"
+	WebhookEventTwoFactorRecoveryRegenerated = "two_factor.recovery_regenerated"
+	WebhookEventTwoFactorReset               = "two_factor.reset"
+
+	WebhookEventTest     = "webhook.test"
+	WebhookEventWildcard = "*"
 )
 
 // WebhookEventTypes lists the subscribable instance events in display order.
@@ -20,6 +33,16 @@ var WebhookEventTypes = []string{
 	WebhookEventReportCreated,
 	WebhookEventReportResolved,
 	WebhookEventFeedbackCreated,
+	WebhookEventSessionCreated,
+	WebhookEventSessionRevoked,
+	WebhookEventTokenCreated,
+	WebhookEventTokenUpdated,
+	WebhookEventTokenRotated,
+	WebhookEventTokenRevoked,
+	WebhookEventTwoFactorEnabled,
+	WebhookEventTwoFactorDisabled,
+	WebhookEventTwoFactorRecoveryRegenerated,
+	WebhookEventTwoFactorReset,
 }
 
 // IsSubscribableWebhookEvent reports whether event is a known subscribable

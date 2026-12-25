@@ -1,0 +1,49 @@
+{
+  "version": "0.8.81",
+  "released_at": "2026-12-27T03:00:00+09:00",
+  "title": "アップデート: セキュリティイベントの Webhook 連携",
+  "summary": "既存の Webhook にセッション・API トークン・2段階認証のイベントを追加しました。ログインやトークン操作、2FA の変更を外部監視やチャットへ HMAC 署名付きで通知できます。",
+  "sections": [
+    {
+      "title": "追加されたセキュリティイベント",
+      "items": [
+        "session.created: パスワード・TOTP・リカバリーコード・パスキーでのログイン成功時に配信します。データには account_id・username・handle・session_id・method（password / totp / recovery_code / passkey）・ip・user_agent・new_device・trusted・created_at を含みます。",
+        "session.revoked: ユーザーによるセッション失効（個別・一括）および管理者によるユーザーセッション失効時に配信します。session_id または revoked 件数、by_admin、actor_id を含みます。",
+        "token.created / token.updated / token.rotated / token.revoked: API トークンの作成・編集・再発行・失効時に配信します。token_id・name・prefix・scopes・allowed_ips・expires_at（再発行時は previous_token_id、管理者操作時は by_admin / actor_id）を含みます。",
+        "two_factor.enabled / two_factor.disabled / two_factor.recovery_regenerated / two_factor.reset: TOTP の有効化・無効化・リカバリーコード再発行・管理者によるリセット時に配信します。"
+      ]
+    },
+    {
+      "title": "配信・安全性",
+      "items": [
+        "既存の Webhook 配信（HMAC-SHA256 署名、X-Knotia-Event / Delivery / Timestamp / Signature、リトライ・配信ログ）をそのまま利用します。",
+        "イベントの data にプレーンテキストの API トークン・セッショントークン・パスワード・リカバリーコードは含めません。トークンはメタデータ（ID・名前・プレフィックス・権限・IP 制限・期限）のみです。",
+        "Webhook のイベント購読上限を 10 件から 20 件に引き上げ、全 15 種類のイベントを明示的に購読できるようにしました。",
+        "`*` を購読している既存の Webhook は新しいセキュリティイベントも受け取るようになります。セキュリティイベントを除外したい場合は明示的なイベント購読に変更してください。"
+      ]
+    },
+    {
+      "title": "管理画面",
+      "items": [
+        "管理コンソールの Webhook タブのイベント選択に、セッション・API トークン・2段階認証のイベントと日本語ラベルを追加しました。",
+        "配信ログ・イベント絞り込みでも新しいイベント名がそのまま表示されます。"
+      ]
+    },
+    {
+      "title": "確認",
+      "items": [
+        "TestSecurityWebhooks を追加（全イベント明示購読の作成、ログイン・セッション失効・トークン作成/更新/再発行/失効・2FA 有効化/再発行/無効化/管理者リセットの各イベント配信、data のフィールド、プレーンテキストのトークンが含まれないこと）。",
+        "既存の Webhook API テスト（配信・署名・リトライ・無効化）も通過。Go テスト全体、Svelte チェック（0エラー/0警告）、本番ビルドを実行。",
+        "一時サーバーで管理画面の Webhook イベント一覧に新しいイベントが表示されることを確認しました。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "session.created にはログイン元の IP アドレスと User-Agent が含まれます。Webhook の送信先は信頼できるエンドポイントに限定してください。",
+        "`*` 購読の Webhook はセキュリティイベントも受信します。必要なイベントだけを受け取りたい場合はイベントを明示的に選択してください。",
+        "イベントは非同期で配信され、既存の配信タイムアウト・リトライ・デッドレターの対象外（失敗は配信ログに記録）です。"
+      ]
+    }
+  ]
+}

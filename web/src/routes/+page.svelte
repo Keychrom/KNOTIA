@@ -808,7 +808,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.80');
+	let currentVersion = $state('0.8.81');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1265,7 +1265,17 @@
 		'account.created',
 		'report.created',
 		'report.resolved',
-		'feedback.created'
+		'feedback.created',
+		'session.created',
+		'session.revoked',
+		'token.created',
+		'token.updated',
+		'token.rotated',
+		'token.revoked',
+		'two_factor.enabled',
+		'two_factor.disabled',
+		'two_factor.recovery_regenerated',
+		'two_factor.reset'
 	];
 	const WEBHOOK_EVENT_LABELS: Record<string, string> = {
 		'*': 'すべてのイベント',
@@ -1273,7 +1283,17 @@
 		'account.created': 'アカウント登録・承認',
 		'report.created': '通報の作成',
 		'report.resolved': '通報の解決・却下',
-		'feedback.created': 'フィードバックの作成'
+		'feedback.created': 'フィードバックの作成',
+		'session.created': 'ログイン（セッション作成）',
+		'session.revoked': 'セッション失効',
+		'token.created': 'API トークン作成',
+		'token.updated': 'API トークン更新',
+		'token.rotated': 'API トークン再発行',
+		'token.revoked': 'API トークン失効',
+		'two_factor.enabled': '2段階認証の有効化',
+		'two_factor.disabled': '2段階認証の無効化',
+		'two_factor.recovery_regenerated': 'リカバリーコード再発行',
+		'two_factor.reset': '2段階認証リセット（管理者）'
 	};
 	let adminWebhooks = $state<AdminWebhook[]>([]);
 	let adminWebhookEvents = $state<string[]>([]);

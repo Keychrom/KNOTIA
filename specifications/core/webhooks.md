@@ -1,7 +1,7 @@
 # KNOTIA Core — Outbound Webhooks
 
 - Spec: `core/webhooks`
-- Version: 0.1 (v0.8.70)
+- Version: 0.2 (v0.8.81)
 
 Administrators can register outbound HTTP webhooks that receive signed JSON
 notifications when instance events occur. Delivery attempts are recorded for
@@ -16,10 +16,24 @@ auditing, manual test, and retry.
 | `report.created` | A report is filed (`data`: `report_id`, `target_type`, `target_id`, `reporter_account_id`, `reason`, `created_at`) |
 | `report.resolved` | An admin resolves or dismisses a report (`data`: `report_id`, `action`, `status`, `target_type`, `target_id`, `resolution_note`, `resolved_by`) |
 | `feedback.created` | Feedback is submitted (`data`: `feedback_id`, `account_id`, `category`, `subject`, `message`, `created_at`) |
+| `session.created` | A password, TOTP, recovery-code or passkey login succeeds. `data`: `account_id`, `username`, `handle`, `session_id`, `method` (`password` / `totp` / `recovery_code` / `passkey`), `ip`, `user_agent`, `new_device`, `trusted`, `created_at`. Plaintext session tokens are never included. |
+| `session.revoked` | A user revokes one/other sessions or an admin revokes a user's sessions. `data`: `account_id`, `username`, `handle`, `session_id` or `revoked` count, `by_admin`, optional `actor_id`, `current`. |
+| `token.created` | An API token is created. `data`: `account_id`, `token_id`, `name`, `prefix`, `scopes`, `allowed_ips`, `created_at`, optional `expires_at`. |
+| `token.updated` | An API token is edited via PATCH. Same metadata fields as `token.created`. |
+| `token.rotated` | An API token is rotated. Same metadata fields plus `previous_token_id` (the old token ID). |
+| `token.revoked` | An API token is revoked by the user or an admin. `data`: `account_id`, `username`, `token_id` or `revoked` count, `name`, `by_admin`, optional `actor_id`. |
+| `two_factor.enabled` | TOTP enrollment is confirmed. `data`: `account_id`, `username`, `handle`. |
+| `two_factor.disabled` | TOTP is disabled by the user. Same account fields plus `used_recovery_code`. |
+| `two_factor.recovery_regenerated` | Recovery codes are regenerated. Same account fields. |
+| `two_factor.reset` | An admin resets a user's TOTP state. Same account fields plus `was_enabled`, `by_admin`, `actor_id`. |
 | `webhook.test` | Sent only by the test endpoint |
 
-- A webhook subscribes to a non-empty subset of the first five events, or `*`
-  to receive all of them (including future events).
+- A webhook subscribes to a non-empty subset of up to 20 events (all 15
+  subscribable events are listed above), or `*` to receive all of them
+  (including future events).
+- Token and 2FA security events never include plaintext API/session tokens,
+  passwords or recovery codes; token events carry only metadata. `session.created`
+  includes the login IP and User-Agent, so webhook destinations should be trusted.
 - `webhook.test` is delivered to the targeted webhook regardless of its
   enabled state or subscriptions and does not update its delivery counters.
 - Disabled webhooks never receive events.

@@ -22,12 +22,12 @@ const (
 // metadata and lightweight activity counters.
 type AdminUserSummaryView struct {
 	accountView
-	AdminNote      string     `json:"admin_note,omitempty"`
-	DisabledReason string     `json:"disabled_reason,omitempty"`
-	DisabledUntil  *time.Time `json:"disabled_until,omitempty"`
-	DisabledAt     *time.Time `json:"disabled_at,omitempty"`
-	LastLoginAt    *time.Time `json:"last_login_at,omitempty"`
-	LastPostAt     *time.Time `json:"last_post_at,omitempty"`
+	AdminNote              string     `json:"admin_note,omitempty"`
+	DisabledReason         string     `json:"disabled_reason,omitempty"`
+	DisabledUntil          *time.Time `json:"disabled_until,omitempty"`
+	DisabledAt             *time.Time `json:"disabled_at,omitempty"`
+	LastLoginAt            *time.Time `json:"last_login_at,omitempty"`
+	LastPostAt             *time.Time `json:"last_post_at,omitempty"`
 	SessionCount           int        `json:"session_count"`
 	TokenCount             int        `json:"token_count"`
 	PasskeyCount           int        `json:"passkey_count"`
@@ -75,13 +75,13 @@ func (s *Server) adminUserSummary(a *model.Account) AdminUserSummaryView {
 		}
 	}
 	return AdminUserSummaryView{
-		accountView:    view,
-		AdminNote:      meta.Note,
-		DisabledReason: meta.DisabledReason,
-		DisabledUntil:  meta.DisabledUntil,
-		DisabledAt:     meta.DisabledAt,
-		LastLoginAt:    meta.LastLoginAt,
-		LastPostAt:     lastPostAt,
+		accountView:            view,
+		AdminNote:              meta.Note,
+		DisabledReason:         meta.DisabledReason,
+		DisabledUntil:          meta.DisabledUntil,
+		DisabledAt:             meta.DisabledAt,
+		LastLoginAt:            meta.LastLoginAt,
+		LastPostAt:             lastPostAt,
 		SessionCount:           activeSessions,
 		TokenCount:             len(s.store.ListAPITokens(a.ID)),
 		PasskeyCount:           len(s.store.ListPasskeys(a.ID)),
@@ -152,6 +152,14 @@ func (s *Server) handleAdminRevokeUserSessions(w http.ResponseWriter, r *http.Re
 		return
 	}
 	revoked := s.store.RevokeAccountSessions(targetID)
+	s.emitWebhookEvent(model.WebhookEventSessionRevoked, map[string]any{
+		"account_id": account.ID,
+		"username":   account.Username,
+		"handle":     account.Handle,
+		"revoked":    revoked,
+		"by_admin":   true,
+		"actor_id":   current.ID,
+	})
 	s.audit(current, "user.revoke_sessions", "account", targetID, fmt.Sprintf("revoked=%d", revoked))
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
 	writeJSON(w, http.StatusOK, map[string]any{"revoked": revoked, "account_id": account.ID})
@@ -172,6 +180,13 @@ func (s *Server) handleAdminRevokeUserTokens(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	revoked := s.store.RevokeAllAPITokens(targetID)
+	s.emitWebhookEvent(model.WebhookEventTokenRevoked, map[string]any{
+		"account_id": account.ID,
+		"username":   account.Username,
+		"revoked":    revoked,
+		"by_admin":   true,
+		"actor_id":   current.ID,
+	})
 	s.audit(current, "user.revoke_tokens", "account", targetID, fmt.Sprintf("revoked=%d", revoked))
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
 	writeJSON(w, http.StatusOK, map[string]any{"revoked": revoked, "account_id": account.ID})
@@ -192,6 +207,13 @@ func (s *Server) handleAdminRevokeUserToken(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	tokenID := r.PathValue("tokenId")
+	name := ""
+	for _, t := range s.store.ListAPITokens(targetID) {
+		if t.ID == tokenID {
+			name = t.Name
+			break
+		}
+	}
 	if err := s.store.RevokeAPIToken(targetID, tokenID); err != nil {
 		if err == store.ErrForbidden {
 			s.writeError(w, store.ErrNotFound)
@@ -200,6 +222,14 @@ func (s *Server) handleAdminRevokeUserToken(w http.ResponseWriter, r *http.Reque
 		}
 		return
 	}
+	s.emitWebhookEvent(model.WebhookEventTokenRevoked, map[string]any{
+		"account_id": account.ID,
+		"username":   account.Username,
+		"token_id":   tokenID,
+		"name":       name,
+		"by_admin":   true,
+		"actor_id":   current.ID,
+	})
 	s.audit(current, "user.revoke_token", "account", targetID, "token="+tokenID)
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
 	w.WriteHeader(http.StatusNoContent)
@@ -251,6 +281,14 @@ func (s *Server) handleAdminResetUserTwoFactor(w http.ResponseWriter, r *http.Re
 	}
 	wasEnabled := s.store.TOTPEnabled(targetID)
 	s.store.DisableTOTP(targetID)
+	s.emitWebhookEvent(model.WebhookEventTwoFactorReset, map[string]any{
+		"account_id":  account.ID,
+		"username":    account.Username,
+		"handle":      account.Handle,
+		"was_enabled": wasEnabled,
+		"by_admin":    true,
+		"actor_id":    current.ID,
+	})
 	s.audit(current, "user.reset_2fa", "account", targetID, fmt.Sprintf("was_enabled=%t", wasEnabled))
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -23,7 +23,7 @@ const (
 	maxWebhookURLRunes    = 2048
 	minWebhookSecretRunes = 8
 	maxWebhookSecretRunes = 200
-	maxWebhookEvents      = 10
+	maxWebhookEvents      = 20
 )
 
 // emitWebhookEvent asynchronously notifies subscribed webhooks. Safe to call

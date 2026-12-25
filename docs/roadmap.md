@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.80 — Passkey-as-second-factor policy & API token editing (current)
+## v0.8.81 — Security event webhooks (current)
+
+- [x] Events: model adds `session.created`, `session.revoked`, `token.created`, `token.updated`, `token.rotated`, `token.revoked`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.recovery_regenerated`, `two_factor.reset`; subscription limit raised 10→20
+- [x] Emission: `security_webhooks.go` helpers; login (password/totp/recovery_code/passkey) emits session.created; self/admin session revoke; token create/update/rotate/revoke; 2FA enable/disable/recovery regen/admin reset; payloads carry metadata only (no plaintext tokens/passwords/recovery codes)
+- [x] Frontend: Webhook tab event constants + Japanese labels for all security events
+- [x] Tests `server/api/security_v0881_test.go` (all security events, payload fields, no token leakage); spec `core/webhooks.md` v0.2, web-pwa §39, rest-api/READMEs/roadmap; release `0.8.81.json`; svelte-check + build
+
+## v0.8.80 — Passkey-as-second-factor policy & API token editing
 
 - [x] 2FA policy option: setting `two_factor_accept_passkey` (`KNOTIA_TWO_FACTOR_ACCEPT_PASSKEY`, default false) in admin settings 認証・投稿; `accountRequiresTwoFactorEnrollment` exempts accounts with ≥1 passkey when enabled (dynamic for existing sessions/tokens; removing last passkey re-applies policy)
 - [x] Token editing: store `GetAPIToken`/`UpdateAPIToken` (preserve ID/prefix/CreatedAt/LastUsedAt, prune expired); `PATCH /api/v1/auth/tokens/{id}` merges optional name/scopes/allowed_ips/expires_in_days (0 clears expiry), shared validation helper, ownership/session-only checks, meta

@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.71 — Custom emoji catalog: server-managed emojis, unified rendering & admin tab (current)
+## v0.8.72 — Custom emoji reactions, picker search & categories (current)
+
+- [x] Reaction resolution in interop router: `:shortcode:` and bare catalog shortcodes resolve to canonical `:shortcode:` + `emoji_url`; stored on local, KNP, AP and delegated records; `unreact` matches exact, resolved and colon-wrapped forms
+- [x] API validation: reject unknown `:shortcode:` tokens, disabled catalog entries and empty emoji with `400 invalid_input`; `adapter.ReactRequest` gains `emoji_url`
+- [x] Frontend: reaction picker custom emoji row, `:shortcode:` toggle, image pills via `emoji_urls`; composer カスタム tab search + category chips + filtered count; Nostr NIP-30 emoji tag on client-signed custom emoji reactions
+- [x] Tests `server/api/emoji_reactions_test.go`; spec `core/custom-emoji.md` v0.2 §6–7, web-pwa §30, READMEs/roadmap; release `0.8.72.json`; svelte-check + build
+
+## v0.8.71 — Custom emoji catalog: server-managed emojis, unified rendering & admin tab
 
 - [x] Model/store: `CustomEmoji` (shortcode, URL, category, enabled, timestamps), max 500, case-insensitive shortcode keys, CRUD + snapshot persistence (`custom_emojis`)
 - [x] Public API `GET /api/v1/emojis` (enabled only, category/shortcode sorted, `Cache-Control: no-store`)

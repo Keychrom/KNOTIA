@@ -201,9 +201,10 @@ type LikeRequest struct {
 
 // ReactRequest asks an adapter to send an emoji reaction.
 type ReactRequest struct {
-	Actor  model.Author `json:"actor"`
-	Target ExternalRef  `json:"target"`
-	Emoji  string       `json:"emoji"`
+	Actor    model.Author `json:"actor"`
+	Target   ExternalRef  `json:"target"`
+	Emoji    string       `json:"emoji"`
+	EmojiURL string       `json:"emoji_url,omitempty"`
 }
 
 // RepostRequest asks an adapter to repost / announce an object.

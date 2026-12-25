@@ -737,6 +737,34 @@ func (r *Router) Like(ctx context.Context, accountID, postID string) (*Interacti
 	return r.react(ctx, accountID, postID, model.ReactionKindLike, "")
 }
 
+func containsString(list []string, value string) bool {
+	for _, item := range list {
+		if item == value {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveCustomEmoji maps a catalog shortcode (bare or colon-wrapped) to its
+// canonical ":shortcode:" form and image URL. Non-catalog input is returned
+// unchanged with an empty URL.
+func (r *Router) resolveCustomEmoji(emoji string) (string, string) {
+	trimmed := strings.TrimSpace(emoji)
+	if trimmed == "" {
+		return "", ""
+	}
+	code := strings.ToLower(strings.Trim(trimmed, ":"))
+	if code == "" {
+		return trimmed, ""
+	}
+	entry, err := r.store.GetCustomEmoji(code)
+	if err != nil || !entry.Enabled {
+		return trimmed, ""
+	}
+	return ":" + entry.Shortcode + ":", entry.URL
+}
+
 // React sends an emoji reaction for postID. If the target protocol does not
 // support emoji reactions but supports likes, the reaction is delegated as a
 // Like and marked lossy (the emoji is preserved on the local record).
@@ -787,9 +815,21 @@ func (r *Router) unreact(ctx context.Context, accountID, postID, kind, emoji str
 		return nil, ErrNotFound
 	}
 	author := r.mapper.AuthorFromAccount(account)
+	candidates := []string{emoji}
+	if kind == model.ReactionKindEmoji && emoji != "" {
+		if canonical, _ := r.resolveCustomEmoji(emoji); canonical != "" && canonical != emoji {
+			candidates = append(candidates, canonical)
+		}
+		if !strings.HasPrefix(emoji, ":") {
+			colon := ":" + strings.ToLower(strings.TrimSpace(emoji)) + ":"
+			if colon != emoji && !containsString(candidates, colon) {
+				candidates = append(candidates, colon)
+			}
+		}
+	}
 	var existing *model.Reaction
 	for _, rec := range r.store.ListReactions(target.ID) {
-		if rec.Kind != kind || rec.Emoji != emoji {
+		if rec.Kind != kind || !containsString(candidates, rec.Emoji) {
 			continue
 		}
 		if rec.Actor.ID == author.ID || rec.Actor.LocalAccountID == account.ID {
@@ -842,6 +882,10 @@ func (r *Router) react(ctx context.Context, accountID, postID, kind, emoji strin
 	}
 	now := r.clock()
 	author := r.mapper.AuthorFromAccount(account)
+	emojiURL := ""
+	if kind == model.ReactionKindEmoji {
+		emoji, emojiURL = r.resolveCustomEmoji(emoji)
+	}
 
 	// Native target on this instance: store locally.
 	if r.isLocalPost(target) {
@@ -851,6 +895,7 @@ func (r *Router) react(ctx context.Context, accountID, postID, kind, emoji strin
 			Actor:        author,
 			Kind:         kind,
 			Emoji:        emoji,
+			EmojiURL:     emojiURL,
 			OriginalKind: kind,
 			Protocol:     model.ProtocolKnotia,
 			CreatedAt:    now,
@@ -875,6 +920,7 @@ func (r *Router) react(ctx context.Context, accountID, postID, kind, emoji strin
 			Actor:        author,
 			Kind:         kind,
 			Emoji:        emoji,
+			EmojiURL:     emojiURL,
 			OriginalKind: originalKind,
 			Protocol:     model.ProtocolKnotia,
 			Delegated:    true,
@@ -897,7 +943,7 @@ func (r *Router) react(ctx context.Context, accountID, postID, kind, emoji strin
 		}
 		rec := model.Reaction{
 			ID: model.NewID("reaction"), PostID: target.ID, Actor: author, Kind: kind, Emoji: emoji,
-			OriginalKind: originalKind, Protocol: model.ProtocolActivityPub, Delegated: true, CreatedAt: now,
+			EmojiURL: emojiURL, OriginalKind: originalKind, Protocol: model.ProtocolActivityPub, Delegated: true, CreatedAt: now,
 		}
 		if d != nil && d.Status == model.DeliveryDelivered {
 			rec.SourceObjectID = d.RemoteObjectID
@@ -963,7 +1009,7 @@ func (r *Router) react(ctx context.Context, accountID, postID, kind, emoji strin
 	case model.ReactionKindLike:
 		res, err = a.Like(ctx, adapter.LikeRequest{Actor: author, Target: ref})
 	case model.ReactionKindEmoji:
-		res, err = a.React(ctx, adapter.ReactRequest{Actor: author, Target: ref, Emoji: emoji})
+		res, err = a.React(ctx, adapter.ReactRequest{Actor: author, Target: ref, Emoji: emoji, EmojiURL: emojiURL})
 	case model.ReactionKindRepost:
 		res, err = a.Repost(ctx, adapter.RepostRequest{Actor: author, Target: ref})
 	default:
@@ -988,6 +1034,7 @@ func (r *Router) react(ctx context.Context, accountID, postID, kind, emoji strin
 		Actor:          author,
 		Kind:           effectiveKind,
 		Emoji:          emoji,
+		EmojiURL:       emojiURL,
 		OriginalKind:   originalKind,
 		Protocol:       protocol,
 		SourceObjectID: res.ObjectID,

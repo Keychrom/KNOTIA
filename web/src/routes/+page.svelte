@@ -801,7 +801,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.71');
+	let currentVersion = $state('0.8.72');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1532,6 +1532,8 @@
 	let likeBreakdownFor = $state<string | null>(null);
 	let composerEmojiOpen = $state(false);
 	let composerEmojiGroup = $state('faces');
+	let composerCustomQuery = $state('');
+	let composerCustomCategory = $state('all');
 	let composerRecentEmojis = $state<string[]>([]);
 	let customEmojis = $state<{ shortcode: string; url: string }[]>([]);
 	let serverEmojis = $state<CustomEmojiInfo[]>([]);
@@ -1702,6 +1704,37 @@
 		if (composerEmojiGroup === 'recent') return composerRecentEmojis;
 		if (composerEmojiGroup === 'custom') return [];
 		return COMPOSER_EMOJI_GROUPS.find((group) => group.id === composerEmojiGroup)?.emojis ?? [];
+	});
+	let composerCustomCategories = $derived.by(() => {
+		const cats = new Set<string>();
+		let hasUncategorized = false;
+		for (const emoji of allCustomEmojis) {
+			const cat = (emoji.category ?? '').trim();
+			if (cat) cats.add(cat);
+			else hasUncategorized = true;
+		}
+		const out = [{ id: 'all', label: 'すべて' }];
+		for (const cat of [...cats].sort((a, b) => a.localeCompare(b))) {
+			out.push({ id: cat, label: cat });
+		}
+		if (hasUncategorized) out.push({ id: '__none__', label: 'その他' });
+		return out;
+	});
+	let composerCustomEmojis = $derived.by(() => {
+		const activeCategory = composerCustomCategories.some((cat) => cat.id === composerCustomCategory)
+			? composerCustomCategory
+			: 'all';
+		const q = composerCustomQuery.trim().toLowerCase();
+		return allCustomEmojis.filter((emoji) => {
+			const cat = (emoji.category ?? '').trim();
+			if (activeCategory === '__none__') {
+				if (cat) return false;
+			} else if (activeCategory !== 'all' && cat !== activeCategory) {
+				return false;
+			}
+			if (!q) return true;
+			return emoji.shortcode.toLowerCase().includes(q) || cat.toLowerCase().includes(q);
+		});
 	});
 	let composerTextStats = $derived(textStats(composerText));
 	let composerLimitMessages = $derived.by(() => {
@@ -11262,6 +11295,15 @@
 			['e', targetEventID],
 			['p', post.author.id]
 		];
+		if (kind === 'react' && !removing) {
+			const custom = allCustomEmojis.find(
+				(item) => `:${item.shortcode}:` === emoji || item.shortcode === emoji
+			);
+			if (custom) {
+				tags.push(['emoji', custom.shortcode, custom.url]);
+				emoji = `:${custom.shortcode}:`;
+			}
+		}
 		let signed: NostrSignedEvent | null;
 		if (removing) {
 			const reactionEventID =
@@ -12040,6 +12082,21 @@
 						</button>
 					{/each}
 				</div>
+				{#if allCustomEmojis.length > 0}
+					<div class="emoji-row emoji-row-custom" aria-label="カスタム絵文字リアクション">
+						{#each allCustomEmojis as custom (custom.shortcode)}
+							<button
+								class="emoji-choice emoji-custom {post.reactions.viewer_emojis?.includes(':' + custom.shortcode + ':') ? 'active' : ''}"
+								onclick={() => toggleEmojiReaction(post, ':' + custom.shortcode + ':')}
+								title={post.reactions.viewer_emojis?.includes(':' + custom.shortcode + ':')
+									? 'クリックで取り消し'
+									: `リアクション :${custom.shortcode}:`}
+								aria-label={`:${custom.shortcode}: でリアクション`}>
+								<img src={custom.url} alt={`:${custom.shortcode}:`} loading="lazy" />
+							</button>
+						{/each}
+					</div>
+				{/if}
 			{/if}
 			{#if emojiEntries(post).length > 0}
 				<div class="reactions-row">
@@ -15290,18 +15347,43 @@
 									<p class="muted small">
 										カスタム絵文字がありません。管理コンソールの「カスタム絵文字」または設定 → プロフィール → 外観 から追加できます。
 									</p>
+								{:else}
+									<div class="composer-emoji-search-row">
+										<input
+											class="composer-emoji-search"
+											bind:value={composerCustomQuery}
+											placeholder="カスタム絵文字を検索（shortcode・カテゴリ）"
+											aria-label="カスタム絵文字を検索"
+											autocomplete="off" />
+										<span class="muted tiny">{composerCustomEmojis.length} 件</span>
+									</div>
+									{#if composerCustomCategories.length > 1}
+										<div class="composer-emoji-tabs composer-emoji-custom-cats">
+											{#each composerCustomCategories as cat (cat.id)}
+												<button
+													class="chip mini {composerCustomCategory === cat.id ? 'active' : ''}"
+													type="button"
+													onclick={() => (composerCustomCategory = cat.id)}>
+													{cat.label}
+												</button>
+											{/each}
+										</div>
+									{/if}
+									{#if composerCustomEmojis.length === 0}
+										<p class="muted small">一致するカスタム絵文字がありません。</p>
+									{/if}
+									<div class="composer-emoji-grid">
+										{#each composerCustomEmojis as custom (custom.shortcode)}
+											<button
+												class="emoji-choice emoji-custom"
+												type="button"
+												title=":{custom.shortcode}:"
+												onclick={() => insertCustomEmoji(custom.shortcode)}>
+												<img src={custom.url} alt=":{custom.shortcode}:" loading="lazy" />
+											</button>
+										{/each}
+									</div>
 								{/if}
-								<div class="composer-emoji-grid">
-									{#each allCustomEmojis as custom (custom.shortcode)}
-										<button
-											class="emoji-choice emoji-custom"
-											type="button"
-											title=":{custom.shortcode}:"
-											onclick={() => insertCustomEmoji(custom.shortcode)}>
-											<img src={custom.url} alt=":{custom.shortcode}:" loading="lazy" />
-										</button>
-									{/each}
-								</div>
 							{:else}
 								<div class="composer-emoji-grid">
 									{#each composerEmojiList as emoji}

@@ -1,7 +1,7 @@
 # KNOTIA Core — Custom Emoji Catalog
 
 - Spec: `core/custom-emoji`
-- Version: 0.1 (v0.8.71)
+- Version: 0.2 (v0.8.72)
 
 KNOTIA instances can maintain a shared catalog of custom emoji. Users write
 `:shortcode:` in posts and previews; enabled catalog entries (plus a user's
@@ -71,7 +71,35 @@ Secrets are not involved.
 - File uploads reuse `POST /api/v1/media` and fill the URL field with the
   returned `/media/...` URL.
 
-## 6. Deferred
+## 6. Reactions (v0.8.72)
 
-- Federation distribution (ActivityPub Emoji tags, Nostr NIP-30, KNP) and
-  custom emoji reactions are planned for later releases.
+- `POST /api/v1/posts/{id}/react` accepts a custom emoji as `:shortcode:` or a
+  bare catalog shortcode. The server resolves enabled catalog entries to the
+  canonical `:shortcode:` form and stores the image URL on the reaction
+  (`emoji_url`), which appears in `reactions.emoji_urls` and `by_protocol`
+  summaries.
+- Unknown `:shortcode:` tokens, disabled catalog entries, and empty emoji
+  values are rejected with `400 invalid_input`.
+- `DELETE /api/v1/posts/{id}/react` matches the exact token, the resolved
+  canonical form, or the colon-wrapped form of a bare shortcode, so clients
+  can remove using either representation.
+- Disabling or deleting a catalog entry after a reaction keeps the stored URL
+  visible; the emoji remains a normal reaction record.
+- Local records on delegated (remote) reactions keep the resolved URL, and
+  `adapter.ReactRequest` carries `emoji_url` for plugin adapters.
+- Nostr client-signed reactions send `:shortcode:` content plus a NIP-30
+  `["emoji", shortcode, url]` tag. Full ActivityPub/KNP outbound emoji tags
+  are deferred to a later release.
+
+## 7. Picker and UI (v0.8.72)
+
+- Composer カスタム tab: search input (shortcode/category), category chips
+  (すべて, each category, その他 for uncategorized), and filtered count.
+- Post reaction picker: standard emoji row followed by a scrollable custom
+  emoji row; selecting a custom emoji sends the `:shortcode:` reaction and
+  active state reflects `viewer_emojis`.
+
+## 8. Deferred
+
+- Full federation distribution (ActivityPub Emoji tags, KNP emoji_url) is
+  planned for a later release.

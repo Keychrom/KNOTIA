@@ -579,3 +579,13 @@ For viewports `<= 760px`:
 - Admin console → カスタム絵文字 tab (settings.read/write) manages the catalog:
   summary tiles, create form with shortcode/category/URL/file upload, search,
   entry cards with preview/badges/URL and enable, edit, delete actions.
+
+## 30. Custom emoji reactions and picker search (v0.8.72)
+
+- Composer カスタム tab includes a search box (shortcode/category) and
+  category chips (すべて / category / その他) with a filtered count.
+- The post reaction picker shows the standard emoji row plus a scrollable
+  custom-emoji row. Selecting a catalog emoji sends `:shortcode:`; active state
+  uses `viewer_emojis`. Reaction pills render the stored `emoji_urls` image.
+- Nostr client-signed custom emoji reactions use `:shortcode:` content and a
+  NIP-30 `["emoji", shortcode, url]` tag.

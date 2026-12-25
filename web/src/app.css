@@ -4094,6 +4094,36 @@ body {
 	padding: 3px 0;
 	cursor: pointer;
 }
+.composer-emoji-search-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.composer-emoji-search {
+	flex: 1;
+	min-width: 0;
+	padding: 5px 9px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--bg-elev);
+	color: var(--text);
+	font-size: 12px;
+}
+
+.composer-emoji-custom-cats {
+	margin-bottom: 4px;
+}
+
+.emoji-row {
+	flex-wrap: wrap;
+}
+
+.emoji-row-custom {
+	max-height: 150px;
+	overflow-y: auto;
+}
 
 .composer-stats-row {
 	display: flex;

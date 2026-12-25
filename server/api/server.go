@@ -1113,6 +1113,21 @@ func (s *Server) handleInteraction(w http.ResponseWriter, r *http.Request, kind 
 		s.writeBlockedError(w)
 		return
 	}
+	if kind == "react" {
+		req.Emoji = strings.TrimSpace(req.Emoji)
+		if req.Emoji == "" {
+			s.writeError(w, newInvalidInput("emoji is required"))
+			return
+		}
+		if looksLikeCustomEmojiToken(req.Emoji) {
+			code := normalizeCustomEmojiShortcode(req.Emoji)
+			entry, gerr := s.store.GetCustomEmoji(code)
+			if gerr != nil || !entry.Enabled {
+				s.writeError(w, newInvalidInput("unknown or disabled custom emoji"))
+				return
+			}
+		}
+	}
 	var (
 		res *interop.InteractionResult
 		err error

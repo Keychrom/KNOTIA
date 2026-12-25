@@ -30,6 +30,13 @@ func normalizeCustomEmojiShortcode(raw string) string {
 	return code
 }
 
+func looksLikeCustomEmojiToken(raw string) bool {
+	if len(raw) < 3 || !strings.HasPrefix(raw, ":") || !strings.HasSuffix(raw, ":") {
+		return false
+	}
+	return customEmojiShortcodePattern.MatchString(strings.ToLower(raw[1 : len(raw)-1]))
+}
+
 func validateCustomEmojiShortcode(raw string) (string, error) {
 	code := normalizeCustomEmojiShortcode(raw)
 	if code == "" {

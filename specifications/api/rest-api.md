@@ -30,8 +30,10 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
 - **API tokens (recommended for scripts and third-party clients):**
   `POST /api/v1/auth/tokens` (authenticated browser session) creates a token
   with optional `scopes` (`read`/`write`/`admin`) and `expires_in_days`; send
-  it as `Authorization: Bearer <token>`. `GET /api/v1/auth/tokens` lists tokens
-  and `DELETE /api/v1/auth/tokens/{id}` revokes one. Tokens cannot manage
+  it as `Authorization: Bearer <token>`. `GET /api/v1/auth/tokens` lists tokens,
+  `POST /api/v1/auth/tokens/{id}/rotate` issues a replacement with the same
+  name/scopes/expiry and revokes the old token, and `DELETE
+  /api/v1/auth/tokens/{id}` revokes one. Tokens cannot manage
   credentials/sessions and legacy tokens without scopes retain full access.
   See `core/sessions-tokens.md`.
 - **Sessions:** `GET /api/v1/auth/sessions` lists active login sessions with
@@ -45,9 +47,13 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
   / `all`) requires in-scope accounts to enroll TOTP; until confirmed, their
   authenticated requests except `/api/v1/auth/me`, `/api/v1/auth/2fa`, TOTP
   setup/confirm and logout return `403 two_factor_enrollment_required`. TOTP
-  setup responses include `qr_svg`. Admins with `users.reset` can clear a
-  user's TOTP state via `POST /api/v1/admin/users/{id}/2fa/reset`; see
-  `core/two-factor.md` §3–4.
+  setup responses include `qr_svg`. `POST /api/v1/auth/2fa/totp/recovery-codes`
+  replaces all recovery codes after password + TOTP/recovery-code verification.
+  Admins with `users.reset` can clear a user's TOTP state via
+  `POST /api/v1/admin/users/{id}/2fa/reset`; see `core/two-factor.md` §3–4.
+- **Login alerts:** successful password, TOTP and passkey logins add an
+  in-app `login_alert` notification (method + client IP) to the account; see
+  `core/sessions-tokens.md` §4.
 - Endpoints marked *required* need a session or token; *optional* endpoints
   use auth only to add viewer state (reactions, bookmarks, poll votes).
   Admin endpoints require an account with role `admin`.

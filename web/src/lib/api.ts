@@ -1411,6 +1411,11 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ password, code })
 		}),
+	twoFactorRegenerateRecoveryCodes: (password: string, code: string) =>
+		request<TOTPConfirmResponse>('/api/v1/auth/2fa/totp/recovery-codes', {
+			method: 'POST',
+			body: JSON.stringify({ password, code })
+		}),
 	resetPassword: (username: string, code: string, newPassword: string) =>
 		request<{ status: string; message: string }>('/api/v1/auth/password-reset', {
 			method: 'POST',
@@ -1424,6 +1429,11 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify(body)
 		}),
+	rotateToken: (id: string) =>
+		request<{ token: string; token_info: APITokenInfo; note: string }>(
+			`/api/v1/auth/tokens/${encodeURIComponent(id)}/rotate`,
+			{ method: 'POST' }
+		),
 	revokeToken: (id: string) =>
 		request<void>(`/api/v1/auth/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 	sessions: () => request<{ sessions: SessionInfo[]; count: number }>('/api/v1/auth/sessions'),

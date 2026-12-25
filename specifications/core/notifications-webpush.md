@@ -1,7 +1,7 @@
 # KNOTIA Core — Web Push Notifications
 
 - Spec: `core/notifications-webpush`
-- Version: 0.1 (v0.8.65)
+- Version: 0.2 (v0.8.77)
 
 Web Push lets KNOTIA deliver notifications to browsers and installed PWAs while
 the app is closed. Delivery uses VAPID (RFC 8292) and aes128gcm payload
@@ -28,7 +28,7 @@ encryption (RFC 8291), implemented with the Go standard library only.
   types default to enabled), `updated_at`.
 - Known preference types (`model.PushPreferenceTypes`): `follow`, `reply`,
   `mention`, `like`, `reaction`, `repost`, `direct_message`, `poll_vote`,
-  `scheduled_post`, `feedback_update`.
+  `scheduled_post`, `feedback_update`, `login_alert`.
 - Snapshot fields: `push_subscriptions`, `push_preferences`,
   `web_push_vapid_public_key`, `web_push_vapid_private_key`.
 - Subscriptions are unique per account+endpoint (re-subscribing updates keys in
@@ -44,7 +44,7 @@ All endpoints require an authenticated account.
 | `GET` | `/api/v1/push/subscriptions` | `{ "subscriptions": [{ id, endpoint, user_agent, created_at, last_used_at, failure_count }], "count" }` |
 | `POST` | `/api/v1/push/subscriptions` | `{ "endpoint", "keys": { "p256dh", "auth" }, "user_agent"? }` → `201 { "subscription", "count" }` |
 | `DELETE` | `/api/v1/push/subscriptions/{id}` | Remove own subscription (`204`, `404` otherwise) |
-| `GET` | `/api/v1/push/preferences` | `{ "types": { ...all 10 types... }, "updated_at"? }` |
+| `GET` | `/api/v1/push/preferences` | `{ "types": { ...all 11 types... }, "updated_at"? }` |
 | `PUT` | `/api/v1/push/preferences` | `{ "types": { key: bool } }` (validated, merged) → effective map |
 | `POST` | `/api/v1/push/test` | Send test notification synchronously → `{ "sent", "failed", "removed", "subscriptions" }` |
 
@@ -62,7 +62,8 @@ Returned errors: `400 invalid_input`, `503 push_disabled`, `404 not_found`.
   (10 s per subscription, 20 s total) without blocking the originating request.
 - Payload JSON: `{ title, body, url: "/?view=notifications", tag, icon,
   badge }`. Bodies are generic summaries (actor + event type); post and DM
-  content is not included.
+  content is not included. `login_alert` notifications use their summary
+  (login method and client IP) as the body.
 - A 404/410 response deletes the subscription; success updates `last_used_at`
   and resets `failure_count`; other failures increment `failure_count`.
 

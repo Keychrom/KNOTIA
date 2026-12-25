@@ -201,7 +201,7 @@ func TestWebPushSubscriptionPreferencesAndDelivery(t *testing.T) {
 		t.Fatalf("get prefs: %d", rec.Code)
 	}
 	types := out["types"].(map[string]any)
-	if len(types) != 10 || types["like"] != true || types["reply"] != true {
+	if len(types) != 11 || types["like"] != true || types["reply"] != true || types["login_alert"] != true {
 		t.Errorf("default prefs = %v", types)
 	}
 	rec, out = doJSON(t, h, http.MethodPut, "/api/v1/push/preferences", map[string]any{"types": map[string]bool{"like": false}}, bobToken)

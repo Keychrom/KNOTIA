@@ -320,6 +320,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.store.RecordLogin(account.ID, now)
 	token, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, s.sessionMetaForRequest(r))
 	s.setSessionCookie(w, r, token)
+	s.emitLoginAlert(account, r, "パスワード")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account": s.accountViewWithAuthState(account),
 		"token":   token,
@@ -464,6 +465,25 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		expiresAt = &t
 	}
 	token, meta := s.store.CreateAPITokenWithOptions(account.ID, name, s.clock().UTC(), scopes, expiresAt)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"token":      token,
+		"token_info": meta,
+		"note":       "store this token now; it will not be shown again",
+	})
+}
+
+// handleRotateToken revokes an API token and issues a replacement with the
+// same name, scopes and expiry, returning the new plaintext token once.
+func (s *Server) handleRotateToken(w http.ResponseWriter, r *http.Request) {
+	account, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	token, meta, err := s.store.RotateAPIToken(account.ID, r.PathValue("id"), s.clock().UTC())
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"token":      token,
 		"token_info": meta,

@@ -37,6 +37,7 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"POST", "/api/v1/auth/2fa/totp/setup", "Authentication", "required", "Start TOTP enrollment (returns secret, otpauth URI and SVG QR code)."},
 	{"POST", "/api/v1/auth/2fa/totp/confirm", "Authentication", "required", "Confirm TOTP enrollment with a code and receive recovery codes."},
 	{"POST", "/api/v1/auth/2fa/totp/disable", "Authentication", "required", "Disable TOTP after confirming password and a TOTP/recovery code."},
+	{"POST", "/api/v1/auth/2fa/totp/recovery-codes", "Authentication", "required", "Regenerate one-time recovery codes after confirming password and a TOTP/recovery code."},
 	{"POST", "/api/v1/auth/password-reset", "Authentication", "public", "Reset a password with an administrator-issued one-time reset code."},
 	{"POST", "/api/v1/auth/logout", "Authentication", "optional", "Revoke the current session."},
 	{"GET", "/api/v1/auth/me", "Authentication", "required", "Current account with linked identities, stats and admin_scopes for admin roles."},
@@ -45,6 +46,7 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"DELETE", "/api/v1/auth/sessions/{id}", "Authentication", "required", "Revoke one of the current account's login sessions."},
 	{"POST", "/api/v1/auth/sessions/revoke-others", "Authentication", "required", "Revoke all login sessions of the current account except the current session."},
 	{"POST", "/api/v1/auth/tokens", "Authentication", "required", "Create an API token (optional scopes read/write/admin and expires_in_days; Bearer authentication for third-party clients)."},
+	{"POST", "/api/v1/auth/tokens/{id}/rotate", "Authentication", "required", "Rotate an API token: revoke it and issue a replacement with the same name, scopes and expiry."},
 	{"DELETE", "/api/v1/auth/tokens/{id}", "Authentication", "required", "Revoke an API token."},
 	// Accounts
 	{"GET", "/api/v1/accounts", "Accounts", "public", "List local accounts."},

@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.76 — Two-factor hardening: QR enrollment, admin TOTP reset & instance policy (current)
+## v0.8.77 — Account security self-service: login alerts, recovery-code regeneration & token rotation (current)
+
+- [x] Login alerts: successful password (without TOTP), TOTP and passkey logins emit `login_alert` notifications with method + client IP (via `emitLoginAlert`); failed logins/registration skip; `login_alert` added to `PushPreferenceTypes` and push payloads; notifications view gains セキュリティ filter + 「セッションを確認」 button; Web Push settings gain ログイン通知 toggle
+- [x] Recovery code regeneration: `POST /api/v1/auth/2fa/totp/recovery-codes` verifies password + TOTP/recovery code (rate limited), replaces all hashes with 8 new codes via `store.SetTOTPRecoveryCodes`; settings TOTP enabled card gains 「リカバリーコードを再発行…」 form and one-time display
+- [x] Token rotation: store `RotateAPIToken` + `POST /api/v1/auth/tokens/{id}/rotate` keeps name/scopes/absolute expiry, replaces ID/prefix/secret and revokes the old token; expired→404, cross-account→403, API tokens blocked (`session_required`); token rows gain 「再発行」
+- [x] Tests `server/api/security_v0877_test.go`, `server/store/security_v0877_test.go`; spec `core/two-factor.md` v0.3, `core/sessions-tokens.md` v0.2, `core/notifications-webpush.md` v0.2, web-pwa §35, rest-api/meta/READMEs/roadmap; release `0.8.77.json`; svelte-check + build
+
+## v0.8.76 — Two-factor hardening: QR enrollment, admin TOTP reset & instance policy
 
 - [x] QR: pure-Go QR encoder (`server/auth/qrcode.go`, byte mode, ECC level M, versions 1–10) renders `otpauth_url` as an inline SVG; `POST /api/v1/auth/2fa/totp/setup` returns `qr_svg`; verified against a reference generator across versions and all 8 masks
 - [x] Policy: `two_factor_policy` setting (`off` / `admins` / `all`, env `KNOTIA_TWO_FACTOR_POLICY`) in admin settings; in-scope accounts without TOTP get a restricted session (`403 two_factor_enrollment_required` outside `/auth/me`, `/auth/2fa`, setup/confirm, logout); enforced for existing sessions and API tokens; Web UI shows a blocking enrollment gate with QR, code confirmation and recovery codes

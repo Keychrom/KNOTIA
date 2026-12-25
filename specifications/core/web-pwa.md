@@ -635,3 +635,15 @@ For viewports `<= 760px`:
   「2段階認証（TOTP）」 card with enabled status, remaining recovery codes and
   「2段階認証をリセット」 for other accounts (when the signed-in admin has
   `users.reset` and may manage the target).
+
+## 35. Account security self-service (v0.8.77)
+
+- Notifications view gains a セキュリティ filter (`login_alert`). Login alert
+  rows show the method/IP summary and a 「セッションを確認」 button opening
+  Settings → 認証・API → セッション・端末.
+- Settings → 通知・Web Push adds a 「ログイン通知」 toggle (`login_alert`).
+- Settings → 認証・API → 2段階認証（TOTP） enabled card adds
+  「リカバリーコードを再発行…」: password + current TOTP/recovery code, then the
+  new 8 codes appear once in the recovery-code box at the top.
+- Settings → 認証・API → API トークン rows add 「再発行」 (confirmation dialog);
+  the rotated token is revealed once in the same banner used for new tokens.

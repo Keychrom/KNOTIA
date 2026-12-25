@@ -166,7 +166,8 @@
 		{ key: 'direct_message', label: 'ダイレクトメッセージ', description: '新しい DM' },
 		{ key: 'poll_vote', label: '投票', description: '投票への参加' },
 		{ key: 'scheduled_post', label: '予約投稿の公開', description: '予約投稿が公開されたとき' },
-		{ key: 'feedback_update', label: 'フィードバック返信', description: 'フィードバックへの返信' }
+		{ key: 'feedback_update', label: 'フィードバック返信', description: 'フィードバックへの返信' },
+		{ key: 'login_alert', label: 'ログイン通知', description: '新しい端末・IP からログインしたとき' }
 	];
 	const PROTOCOL_LABELS: Record<string, string> = {
 		knotia: 'KNOTIA',
@@ -807,7 +808,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.76');
+	let currentVersion = $state('0.8.77');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1023,6 +1024,10 @@
 	let twoFactorDisablePassword = $state('');
 	let twoFactorDisableCode = $state('');
 	let twoFactorDisableBusy = $state(false);
+	let twoFactorRegenOpen = $state(false);
+	let twoFactorRegenPassword = $state('');
+	let twoFactorRegenCode = $state('');
+	let twoFactorRegenBusy = $state(false);
 	let twoFactorNotice = $state('');
 	let feeds = $state<FeedInfo[]>([]);
 	let feedPosts = $state<PostView[]>([]);
@@ -3042,6 +3047,32 @@
 		}
 	}
 
+	async function regenerateRecoveryCodes() {
+		if (twoFactorRegenBusy) return;
+		const password = twoFactorRegenPassword;
+		const code = twoFactorRegenCode.trim();
+		if (!password || !code) {
+			error = 'パスワードと認証コードを入力してください。';
+			return;
+		}
+		twoFactorRegenBusy = true;
+		error = '';
+		twoFactorNotice = '';
+		try {
+			const res = await api.twoFactorRegenerateRecoveryCodes(password, code);
+			twoFactorRecoveryCodes = res.recovery_codes ?? [];
+			twoFactorRegenOpen = false;
+			twoFactorRegenPassword = '';
+			twoFactorRegenCode = '';
+			twoFactorNotice = 'リカバリーコードを再発行しました。以前のコードは無効になりました。';
+			await loadTwoFactorStatus();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			twoFactorRegenBusy = false;
+		}
+	}
+
 	async function loadPasskeys() {
 		try {
 			const res = await api.listPasskeys();
@@ -4185,6 +4216,9 @@
 		twoFactorSetupData = null;
 		twoFactorSetupCode = '';
 		twoFactorRecoveryCodes = [];
+		twoFactorRegenOpen = false;
+		twoFactorRegenPassword = '';
+		twoFactorRegenCode = '';
 		twoFactorNotice = '';
 		twoFactorStatus = null;
 		timeline = [];
@@ -11783,6 +11817,29 @@
 		}
 	}
 
+	async function rotateToken(id: string, name: string) {
+		if (!me || busy) return;
+		if (
+			!window.confirm(
+				`API トークン「${name || 'API token'}」を再発行しますか？\n現在のトークンは直ちに失効し、同じ権限・有効期限の新しいトークンが発行されます。`
+			)
+		) {
+			return;
+		}
+		busy = true;
+		error = '';
+		newToken = '';
+		try {
+			const res = await api.rotateToken(id);
+			newToken = res.token;
+			await loadTokens();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function revokeToken(id: string) {
 		if (!me || busy) return;
 		busy = true;
@@ -13610,7 +13667,8 @@
 								{ key: 'reply', label: '返信' },
 								{ key: 'mention', label: 'メンション' },
 								{ key: 'follow', label: 'フォロー' },
-								{ key: 'dm', label: 'DM' }
+								{ key: 'dm', label: 'DM' },
+								{ key: 'login_alert', label: 'セキュリティ' }
 							] as typeFilter (typeFilter.key)}
 								<button
 									class="chip mini {notifTypeFilter === typeFilter.key ? 'active' : ''}"
@@ -13662,6 +13720,10 @@
 								<button class="ghost sm" onclick={() => openDM(group.primary.conversation_id!)}>開く</button>
 							{:else if group.primary.type === 'feedback_update'}
 								<button class="ghost sm" onclick={() => openFeedbackView()}>開く</button>
+							{:else if group.primary.type === 'login_alert'}
+								<button class="ghost sm" onclick={() => void openSettings('security', 'sessions')}>
+									セッションを確認
+								</button>
 							{/if}
 							{#if !group.read}
 								<button class="link-btn" onclick={() => void markNotificationGroupRead(group)}>既読</button>
@@ -17441,6 +17503,62 @@
 												{twoFactorDisableBusy ? '無効化中…' : '2段階認証を無効にする'}
 											</button>
 										</div>
+										<div class="twofactor-regen-section">
+											<p class="muted small">
+												リカバリーコードを再発行すると、以前のコードはすべて無効になります。パスワードと現在の認証コードまたはリカバリーコードで確認します。
+											</p>
+											{#if twoFactorRegenOpen}
+												<div class="twofactor-disable-form">
+													<label class="field">
+														パスワード
+														<input
+															type="password"
+															bind:value={twoFactorRegenPassword}
+															autocomplete="current-password" />
+													</label>
+													<label class="field">
+														認証コード / リカバリーコード
+														<input
+															bind:value={twoFactorRegenCode}
+															autocomplete="one-time-code"
+															placeholder="123456 または ABCDE-FGHIJ"
+															spellcheck="false" />
+													</label>
+												</div>
+												<div class="twofactor-regen-actions">
+													<button
+														class="ghost sm"
+														type="button"
+														onclick={() => void regenerateRecoveryCodes()}
+														disabled={twoFactorRegenBusy ||
+															!twoFactorRegenPassword ||
+															!twoFactorRegenCode.trim()}>
+														{twoFactorRegenBusy ? '再発行中…' : 'リカバリーコードを再発行'}
+													</button>
+													<button
+														class="ghost sm"
+														type="button"
+														onclick={() => {
+															twoFactorRegenOpen = false;
+															twoFactorRegenPassword = '';
+															twoFactorRegenCode = '';
+														}}
+														disabled={twoFactorRegenBusy}>
+														キャンセル
+													</button>
+												</div>
+											{:else}
+												<button
+													class="ghost sm"
+													type="button"
+													onclick={() => {
+														twoFactorRegenOpen = true;
+														twoFactorNotice = '';
+													}}>
+													リカバリーコードを再発行…
+												</button>
+											{/if}
+										</div>
 									{:else if twoFactorSetupData}
 										<div class="twofactor-setup">
 											<p class="muted small">
@@ -17652,7 +17770,17 @@
 													{/if}
 												</span>
 											</div>
-											<button class="ghost sm" onclick={() => revokeToken(t.id)} disabled={busy}>失効</button>
+											<div class="token-row-actions">
+												<button
+													class="ghost sm"
+													onclick={() => void rotateToken(t.id, t.name)}
+													disabled={busy}>
+													再発行
+												</button>
+												<button class="ghost sm" onclick={() => void revokeToken(t.id)} disabled={busy}>
+													失効
+												</button>
+											</div>
 										</div>
 									{/each}
 									{#if tokens.length === 0}

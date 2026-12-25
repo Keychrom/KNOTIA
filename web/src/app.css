@@ -8965,3 +8965,26 @@ textarea {
 		height: 180px;
 	}
 }
+
+/* ---------- v0.8.77: login alerts, recovery-code regen & token rotation ---------- */
+
+.twofactor-regen-section {
+	margin-top: 12px;
+	padding-top: 10px;
+	border-top: 1px solid var(--border);
+}
+
+.twofactor-regen-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.token-row-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	flex-shrink: 0;
+}

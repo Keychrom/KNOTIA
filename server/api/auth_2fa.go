@@ -217,6 +217,63 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": false})
 }
 
+// handleTOTPRegenerateRecoveryCodes replaces all recovery codes after
+// confirming the account password plus a current TOTP or unused recovery code.
+func (s *Server) handleTOTPRegenerateRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	account, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	if !s.twoFactorLimiter.allow("totp-recovery|"+clientIP(r), s.clock()) {
+		w.Header().Set("Retry-After", "300")
+		s.writeError(w, newAPIError(http.StatusTooManyRequests, "rate_limited", "too many attempts; try again later"))
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}
+	if err := s.decodeJSON(r, &req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if !s.store.TOTPEnabled(account.ID) {
+		s.writeError(w, newAPIError(http.StatusBadRequest, "totp_not_enabled", "two-factor authentication is not enabled"))
+		return
+	}
+	hash, err := s.store.GetPasswordHash(account.ID)
+	if err != nil || !auth.VerifyPassword(req.Password, hash) {
+		s.writeError(w, newAPIError(http.StatusUnauthorized, "invalid_credentials", "invalid password"))
+		return
+	}
+	now := s.clock().UTC()
+	secret, _ := s.store.GetTOTPSecret(account.ID)
+	valid := false
+	if _, ok := auth.VerifyTOTPCode(secret, req.Code, now); ok {
+		valid = true
+	} else if s.store.ConsumeTOTPRecoveryCode(account.ID, auth.HashRecoveryCode(req.Code)) {
+		valid = true
+	}
+	if !valid {
+		s.writeError(w, newAPIError(http.StatusBadRequest, "invalid_totp_code", "invalid authentication or recovery code"))
+		return
+	}
+	codes, hashes, err := auth.GenerateRecoveryCodes(totpRecoveryCodes)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if !s.store.SetTOTPRecoveryCodes(account.ID, hashes) {
+		s.writeError(w, newAPIError(http.StatusBadRequest, "totp_not_enabled", "two-factor authentication is not enabled"))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enabled":                  true,
+		"recovery_codes":           codes,
+		"recovery_codes_remaining": len(codes),
+	})
+}
+
 // handleLoginTwoFactor completes a password login by verifying a TOTP or
 // one-time recovery code against the challenge issued by handleLogin.
 func (s *Server) handleLoginTwoFactor(w http.ResponseWriter, r *http.Request) {
@@ -285,6 +342,7 @@ func (s *Server) handleLoginTwoFactor(w http.ResponseWriter, r *http.Request) {
 	s.store.RecordLogin(account.ID, now)
 	sessionToken, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, s.sessionMetaForRequest(r))
 	s.setSessionCookie(w, r, sessionToken)
+	s.emitLoginAlert(account, r, "2段階認証")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account":                  s.accountViewWithAuthState(account),
 		"token":                    sessionToken,
@@ -298,5 +356,6 @@ func (s *Server) registerTwoFactorRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/2fa/totp/setup", s.handleTOTPSetup)
 	mux.HandleFunc("POST /api/v1/auth/2fa/totp/confirm", s.handleTOTPConfirm)
 	mux.HandleFunc("POST /api/v1/auth/2fa/totp/disable", s.handleTOTPDisable)
+	mux.HandleFunc("POST /api/v1/auth/2fa/totp/recovery-codes", s.handleTOTPRegenerateRecoveryCodes)
 	mux.HandleFunc("POST /api/v1/auth/login/2fa", s.handleLoginTwoFactor)
 }

@@ -1,7 +1,7 @@
 # KNOTIA Core — Sessions & Scoped API Tokens
 
 - Spec: `core/sessions-tokens`
-- Version: 0.1 (v0.8.75)
+- Version: 0.2 (v0.8.77)
 
 ## 1. Sessions
 
@@ -35,6 +35,12 @@
 - `admin` scope may only be requested by an account with an admin role
   (`admin`, `moderator`, `operator`).
 - Expired tokens are rejected at authentication and removed from the store.
+- `POST /api/v1/auth/tokens/{id}/rotate` revokes a token and issues a new
+  plaintext token with a new ID and prefix, keeping the same `name`, `scopes`
+  and absolute `expires_at`. The old token stops working immediately. Expired
+  tokens return `404 not_found` and are pruned; other accounts' tokens return
+  `403 forbidden`. API tokens cannot call this endpoint (`403 session_required`).
+  Legacy tokens with empty scopes keep full access after rotation.
 
 ### Enforcement at authentication
 
@@ -75,13 +81,25 @@ credentials.
 - Settings → セキュリティ → API トークン: creation form with name, scope preset
   (読み取り専用 / 読み書き / フルアクセス for admin roles), expiry preset
   (30日 / 90日 / 1年 / 無期限; default read-only + 90日). The token list shows
-  name, prefix, scope label, expiry (with 期限切れ marker), last used and a
-  revoke button.
-- Token management remains session-only; opening these tabs from an API token
-  context is not applicable to the browser UI.
+  name, prefix, scope label, expiry (with 期限切れ marker), last used and
+  revoke/再発行 buttons. Rotating asks for confirmation and reveals the new
+  token once in the same one-time banner used for creation.
 
-## 4. Deferred
+## 4. Login alerts (v0.8.77)
 
-- Session-level details such as OS/browser parsing on the server, login
-  notification emails/webhooks, per-token IP allowlists and token rotation are
-  candidates for later security releases.
+- Successful password logins (when TOTP is disabled), completed TOTP
+  two-factor logins and passkey logins create a per-account in-app notification
+  of type `login_alert` with the login method and client IP in `summary`
+  (User-Agent stays on the session row). Failed logins and initial registration
+  do not create alerts.
+- `login_alert` is part of `model.PushPreferenceTypes` (Web Push preference
+  key `login_alert`, default enabled) and notification push payloads use the
+  notification summary as the body.
+- The notifications view adds a セキュリティ filter (`login_alert`) and a
+  「セッションを確認」 action that opens Settings → 認証・API → セッション・端末.
+
+## 5. Deferred
+
+- Session-level details such as server-side OS/browser parsing, login
+  notification emails/webhooks and per-token IP allowlists are candidates for
+  later security releases.

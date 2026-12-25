@@ -38,6 +38,7 @@ var PushPreferenceTypes = []string{
 	"poll_vote",
 	"scheduled_post",
 	NotificationFeedback,
+	NotificationLoginAlert,
 }
 
 // IsPushPreferenceType reports whether key is a known push preference type.

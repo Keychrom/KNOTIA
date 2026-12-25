@@ -67,9 +67,10 @@ const (
 	NotificationLike     = "like"
 	NotificationReaction = "reaction"
 	NotificationRepost   = "repost"
-	NotificationMention  = "mention"
-	NotificationDM       = "direct_message"
-	NotificationFeedback = "feedback_update"
+	NotificationMention    = "mention"
+	NotificationDM         = "direct_message"
+	NotificationFeedback   = "feedback_update"
+	NotificationLoginAlert = "login_alert"
 )
 
 // Notification is a unified per-account notification.

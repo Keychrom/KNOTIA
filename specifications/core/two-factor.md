@@ -1,7 +1,7 @@
 # KNOTIA Core — Two-Factor Authentication (TOTP)
 
 - Spec: `core/two-factor`
-- Version: 0.2 (v0.8.76)
+- Version: 0.3 (v0.8.77)
 
 Accounts can enable time-based one-time password (TOTP, RFC 6238) as a second
 factor for password logins, with one-time recovery codes for lost devices.
@@ -32,6 +32,7 @@ Authenticated account (session or API token) required.
 | `POST` | `/api/v1/auth/2fa/totp/setup` | Start enrollment; returns `{ secret, otpauth_url, qr_svg, expires_at }`. Fails `409 totp_already_enabled` when already enabled. Pending setup expires after 10 minutes. |
 | `POST` | `/api/v1/auth/2fa/totp/confirm` | Body `{ code }`. Verifies the pending secret and enables TOTP; returns `{ enabled: true, recovery_codes: [8 codes], recovery_codes_remaining: 8 }` once. Errors: `400 totp_setup_expired`, `400 invalid_totp_code`. |
 | `POST` | `/api/v1/auth/2fa/totp/disable` | Body `{ password, code }` (TOTP or recovery code). Errors: `401 invalid_credentials`, `400 invalid_totp_code`, `400 totp_not_enabled`. Clears secret, recovery codes, pending setup and replay state. |
+| `POST` | `/api/v1/auth/2fa/totp/recovery-codes` | Body `{ password, code }` (TOTP or unused recovery code). Replaces all recovery codes with 8 new codes and returns `{ enabled: true, recovery_codes: [8 codes], recovery_codes_remaining: 8 }` once. Errors: `401 invalid_credentials`, `400 invalid_totp_code`, `400 totp_not_enabled`; rate limited. |
 
 - `otpauth_url` uses issuer `KNOTIA` and label `KNOTIA:<username>` with
   `algorithm=SHA1`, `digits=6`, `period=30`.
@@ -39,6 +40,9 @@ Authenticated account (session or API token) required.
   zone) encoded from `otpauth_url` by the server's byte-mode encoder (error
   correction level M, versions 1–10, automatic mask selection). The field is
   omitted if the URI does not fit (not reachable with valid usernames).
+- Regenerating recovery codes invalidates every previous code immediately; a
+  TOTP code confirms without consuming its time step, while confirming with a
+  recovery code consumes that code. The new codes are shown once.
 - Account anonymization also clears TOTP state.
 
 ## 3. Instance enrollment policy (v0.8.76)
@@ -115,8 +119,9 @@ Authenticated account (session or API token) required.
   - Disabled: status badge and 「2段階認証をセットアップ」.
   - Setup: QR code, secret and otpauth URI with copy buttons, 6-digit code
     input, 「確認して有効にする」/キャンセル.
-  - Enabled: 有効 badge, remaining recovery codes, and disable form
-    (password + TOTP/recovery code).
+  - Enabled: 有効 badge, remaining recovery codes, disable form
+    (password + TOTP/recovery code), and 「リカバリーコードを再発行…」 form
+    (password + TOTP/recovery code; new codes shown once at the top).
   - Recovery codes are displayed once after confirmation with copy-all; they
     can be dismissed and are not shown again.
 - Admin → ユーザー詳細: TOTP 状態 (有効/無効, remaining recovery codes) and
@@ -125,6 +130,5 @@ Authenticated account (session or API token) required.
 
 ## 7. Deferred
 
-- Recovery code regeneration from settings, login notification
-  emails/webhooks, and policy options that treat passkeys as satisfying a
-  TOTP requirement are candidates for later security releases.
+- Login notification emails/webhooks and policy options that treat passkeys as
+  satisfying a TOTP requirement are candidates for later security releases.

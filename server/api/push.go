@@ -388,6 +388,12 @@ func (s *Server) notificationPushPayload(n model.Notification) []byte {
 		body = "予約投稿を公開しました"
 	case model.NotificationFeedback:
 		body = "フィードバックに返信がありました"
+	case model.NotificationLoginAlert:
+		if strings.TrimSpace(n.Summary) != "" {
+			body = n.Summary
+		} else {
+			body = "新しいログインがありました"
+		}
 	default:
 		if strings.TrimSpace(n.Summary) != "" {
 			body = n.Summary

@@ -250,6 +250,73 @@ func (m *Memory) FindAPIToken(token string) (*model.APIToken, bool) {
 	return &cp, true
 }
 
+// RotateAPIToken replaces an API token owned by accountID with a fresh token
+// that keeps the same name, scopes and absolute expiry. The old token stops
+// working immediately. Expired tokens are removed and reported as not found.
+func (m *Memory) RotateAPIToken(accountID, tokenID string, now time.Time) (string, *model.APIToken, error) {
+	now = now.UTC()
+	token := auth.NewToken("knotia_")
+	prefix := token[:12]
+	hash := auth.HashToken(token)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var oldHash string
+	var old *model.APIToken
+	for h, t := range m.tokens {
+		if t != nil && t.ID == tokenID {
+			if t.AccountID != accountID {
+				return "", nil, ErrForbidden
+			}
+			oldHash = h
+			old = t
+			break
+		}
+	}
+	if old == nil {
+		return "", nil, ErrNotFound
+	}
+	removeFromOrder := func(h string) {
+		for i, existing := range m.tokenOrder {
+			if existing == h {
+				m.tokenOrder = append(m.tokenOrder[:i], m.tokenOrder[i+1:]...)
+				return
+			}
+		}
+	}
+	if old.ExpiresAt != nil && !old.ExpiresAt.After(now) {
+		delete(m.tokens, oldHash)
+		removeFromOrder(oldHash)
+		return "", nil, ErrNotFound
+	}
+	meta := &model.APIToken{
+		ID:        model.NewID("token"),
+		AccountID: accountID,
+		Name:      old.Name,
+		Prefix:    prefix,
+		Scopes:    append([]string(nil), old.Scopes...),
+		CreatedAt: now,
+	}
+	if old.ExpiresAt != nil {
+		t := old.ExpiresAt.UTC()
+		meta.ExpiresAt = &t
+	}
+	delete(m.tokens, oldHash)
+	replaced := false
+	for i, existing := range m.tokenOrder {
+		if existing == oldHash {
+			m.tokenOrder[i] = hash
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		m.tokenOrder = append(m.tokenOrder, hash)
+	}
+	m.tokens[hash] = meta
+	cp := cloneAPIToken(meta)
+	return token, &cp, nil
+}
+
 // RevokeAPIToken removes an API token owned by accountID.
 func (m *Memory) RevokeAPIToken(accountID, tokenID string) error {
 	m.mu.Lock()

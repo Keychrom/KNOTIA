@@ -78,6 +78,21 @@ func (m *Memory) GetTOTPSecret(accountID string) (string, bool) {
 	return secret, strings.TrimSpace(secret) != ""
 }
 
+// SetTOTPRecoveryCodes replaces the recovery code hashes for an account with
+// TOTP enabled. It returns false when TOTP is not enabled.
+func (m *Memory) SetTOTPRecoveryCodes(accountID string, recoveryHashes []string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if strings.TrimSpace(m.totpSecrets[accountID]) == "" {
+		return false
+	}
+	if m.totpRecovery == nil {
+		m.totpRecovery = make(map[string][]string)
+	}
+	m.totpRecovery[accountID] = append([]string(nil), recoveryHashes...)
+	return true
+}
+
 // TOTPRecoveryCodeCount returns the number of unused recovery codes.
 func (m *Memory) TOTPRecoveryCodeCount(accountID string) int {
 	m.mu.RLock()

@@ -667,6 +667,8 @@ export interface SessionInfo {
 	current: boolean;
 	user_agent?: string;
 	ip?: string;
+	new_device?: boolean;
+	trusted?: boolean;
 	created_at: string;
 	expires_at: string;
 	last_used_at?: string;
@@ -1445,6 +1447,10 @@ export const api = {
 	sessions: () => request<{ sessions: SessionInfo[]; count: number }>('/api/v1/auth/sessions'),
 	revokeSession: (id: string) =>
 		request<void>(`/api/v1/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	trustSession: (id: string) =>
+		request<SessionInfo>(`/api/v1/auth/sessions/${encodeURIComponent(id)}/trust`, { method: 'POST' }),
+	untrustSession: (id: string) =>
+		request<SessionInfo>(`/api/v1/auth/sessions/${encodeURIComponent(id)}/trust`, { method: 'DELETE' }),
 	revokeOtherSessions: () =>
 		request<{ revoked: number; count: number }>('/api/v1/auth/sessions/revoke-others', {
 			method: 'POST'

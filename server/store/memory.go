@@ -99,11 +99,12 @@ type Memory struct {
 	totpLastStep             map[string]int64
 	totpPending              map[string]*model.TOTPSetup
 
-	passwords  map[string]string
-	sessions   map[string]*model.Session  // key: hash of session token
-	tokens     map[string]*model.APIToken // key: hash of API token
-	tokenOrder []string
-	actorKeys  map[string]model.ActorKey // accountID -> ActivityPub RSA key pair
+	passwords    map[string]string
+	sessions     map[string]*model.Session                        // key: hash of session token
+	knownClients map[string]map[string]*model.KnownClient         // accountID -> fingerprint -> client
+	tokens       map[string]*model.APIToken                       // key: hash of API token
+	tokenOrder   []string
+	actorKeys    map[string]model.ActorKey // accountID -> ActivityPub RSA key pair
 
 	federationMode   string // "open" or "allowlist"
 	blockedInstances map[string]bool
@@ -124,6 +125,7 @@ func NewMemory() *Memory {
 		notifications:         make(map[string]*model.Notification),
 		passwords:             make(map[string]string),
 		sessions:              make(map[string]*model.Session),
+		knownClients:          make(map[string]map[string]*model.KnownClient),
 		tokens:                make(map[string]*model.APIToken),
 		actorKeys:             make(map[string]model.ActorKey),
 		reports:               make(map[string]*model.Report),

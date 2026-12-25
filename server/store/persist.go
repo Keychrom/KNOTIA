@@ -54,6 +54,7 @@ type snapshot struct {
 	PasswordResets       map[string]model.PasswordReset `json:"password_resets,omitempty"`
 	Passwords            map[string]string              `json:"passwords,omitempty"`
 	Sessions             map[string]model.Session       `json:"sessions,omitempty"`
+	KnownClients         map[string][]model.KnownClient `json:"known_clients,omitempty"`
 	Tokens               map[string]model.APIToken      `json:"tokens,omitempty"`
 	TokenOrder           []string                       `json:"token_order,omitempty"`
 	ActorKeys            map[string]model.ActorKey      `json:"actor_keys,omitempty"`
@@ -283,6 +284,30 @@ func (m *Memory) SaveToFile(path string) error {
 	for k, v := range m.sessions {
 		if v != nil {
 			snap.Sessions[k] = *v
+		}
+	}
+	if len(m.knownClients) > 0 {
+		snap.KnownClients = make(map[string][]model.KnownClient, len(m.knownClients))
+		accountIDs := make([]string, 0, len(m.knownClients))
+		for accountID := range m.knownClients {
+			accountIDs = append(accountIDs, accountID)
+		}
+		sort.Strings(accountIDs)
+		for _, accountID := range accountIDs {
+			clients := m.knownClients[accountID]
+			if len(clients) == 0 {
+				continue
+			}
+			keys := make([]string, 0, len(clients))
+			for key := range clients {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				if client := clients[key]; client != nil {
+					snap.KnownClients[accountID] = append(snap.KnownClients[accountID], *client)
+				}
+			}
 		}
 	}
 	snap.Tokens = make(map[string]model.APIToken, len(m.tokens))
@@ -654,6 +679,20 @@ func (m *Memory) LoadFromJSON(data []byte) error {
 	for k, v := range snap.Sessions {
 		s := v
 		m.sessions[k] = &s
+	}
+	m.knownClients = make(map[string]map[string]*model.KnownClient, len(snap.KnownClients))
+	for accountID, clients := range snap.KnownClients {
+		byKey := make(map[string]*model.KnownClient, len(clients))
+		for i := range clients {
+			c := clients[i]
+			if c.Key == "" {
+				c.Key = loginClientKey(c.IP, c.UserAgent)
+			}
+			byKey[c.Key] = &c
+		}
+		if len(byKey) > 0 {
+			m.knownClients[accountID] = byKey
+		}
 	}
 	m.tokens = make(map[string]*model.APIToken, len(snap.Tokens))
 	for k, v := range snap.Tokens {

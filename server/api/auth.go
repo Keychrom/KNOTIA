@@ -252,7 +252,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
-	token, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, s.sessionMetaForRequest(r))
+	meta := s.loginSessionMeta(r, account.ID, now, false)
+	token, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, meta)
 	s.setSessionCookie(w, r, token)
 	s.emitWebhookEvent(model.WebhookEventAccountCreated, map[string]any{
 		"account_id": account.ID, "username": account.Username,
@@ -318,9 +319,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.RecordLogin(account.ID, now)
-	token, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, s.sessionMetaForRequest(r))
+	meta := s.loginSessionMeta(r, account.ID, now, true)
+	token, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, meta)
 	s.setSessionCookie(w, r, token)
-	s.emitLoginAlert(account, r, "パスワード")
+	s.emitLoginAlert(account, r, "パスワード", meta.NewDevice)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account": s.accountViewWithAuthState(account),
 		"token":   token,

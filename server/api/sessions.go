@@ -108,6 +108,8 @@ type sessionView struct {
 	Current    bool       `json:"current"`
 	UserAgent  string     `json:"user_agent,omitempty"`
 	IP         string     `json:"ip,omitempty"`
+	NewDevice  bool       `json:"new_device,omitempty"`
+	Trusted    bool       `json:"trusted,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
 	ExpiresAt  time.Time  `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
@@ -119,6 +121,8 @@ func sessionToView(sess model.Session, currentID string) sessionView {
 		Current:    sess.ID != "" && sess.ID == currentID,
 		UserAgent:  sess.UserAgent,
 		IP:         sess.IP,
+		NewDevice:  sess.NewDevice,
+		Trusted:    sess.Trusted,
 		CreatedAt:  sess.CreatedAt,
 		ExpiresAt:  sess.ExpiresAt,
 		LastUsedAt: sess.LastUsedAt,
@@ -177,9 +181,33 @@ func (s *Server) handleRevokeOtherSessions(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+// handleSessionTrust marks the session's device as trusted (POST) or
+// untrusted (DELETE). Trust applies to all active sessions with the same IP
+// and User-Agent and is inherited by future logins from that device.
+func (s *Server) handleSessionTrust(w http.ResponseWriter, r *http.Request) {
+	account, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	sessionID := strings.TrimSpace(r.PathValue("id"))
+	if sessionID == "" {
+		s.writeError(w, newInvalidInput("session id is required"))
+		return
+	}
+	trusted := r.Method == http.MethodPost
+	sess, err := s.store.SetSessionTrusted(account.ID, sessionID, trusted)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sessionToView(*sess, s.currentSessionID(r)))
+}
+
 func (s *Server) registerSessionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/auth/sessions", s.handleListSessions)
 	mux.HandleFunc("POST /api/v1/auth/sessions/revoke-others", s.handleRevokeOtherSessions)
+	mux.HandleFunc("POST /api/v1/auth/sessions/{id}/trust", s.handleSessionTrust)
+	mux.HandleFunc("DELETE /api/v1/auth/sessions/{id}/trust", s.handleSessionTrust)
 	mux.HandleFunc("DELETE /api/v1/auth/sessions/{id}", s.handleRevokeSession)
 }
 

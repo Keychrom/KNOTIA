@@ -656,3 +656,14 @@ For viewports `<= 760px`:
   the token may be used, and that an empty value is unrestricted.
 - Token rows show 「IP制限: 203.0.113.0/24, 198.51.100.7/32」 when the token
   has `allowed_ips`; rotated tokens keep the allowlist.
+
+## 37. Session anomaly detection & trusted devices (v0.8.79)
+
+- Settings → 認証・API → セッション・端末 shows a 「信頼済み」 badge for trusted
+  devices and a 「新しい端末」 warning badge for sessions created from an unseen
+  IP + User-Agent (when not trusted). Each row has 「信頼済みにする」 or
+  「信頼を解除」 (applies to matching sessions and future logins from the same
+  device) plus 失効 for non-current sessions.
+- Notifications view marks new-device login alerts with a 「新しい端末」 tag;
+  the login alert summary distinguishes new-device logins from known-device
+  logins.

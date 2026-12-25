@@ -341,6 +341,7 @@ func (m *Memory) AnonymizeAccount(accountID string, now time.Time) (*model.Accou
 	m.revokeSessionsLocked(accountID)
 	m.revokeTokensLocked(accountID)
 	m.revokePasskeysLocked(accountID)
+	delete(m.knownClients, accountID)
 	for hash, reset := range m.passwordResets {
 		if reset != nil && reset.AccountID == accountID {
 			delete(m.passwordResets, hash)

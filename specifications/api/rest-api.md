@@ -54,8 +54,11 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
   Admins with `users.reset` can clear a user's TOTP state via
   `POST /api/v1/admin/users/{id}/2fa/reset`; see `core/two-factor.md` §3–4.
 - **Login alerts:** successful password, TOTP and passkey logins add an
-  in-app `login_alert` notification (method + client IP) to the account; see
-  `core/sessions-tokens.md` §4.
+  in-app `login_alert` notification (method + client IP) to the account;
+  logins from an unseen IP + User-Agent are prefixed 「新しい端末からのログイン」
+  and sessions expose `new_device` / `trusted`, with
+  `POST|DELETE /api/v1/auth/sessions/{id}/trust` to manage trusted devices;
+  see `core/sessions-tokens.md` §4–5.
 - Endpoints marked *required* need a session or token; *optional* endpoints
   use auth only to add viewer state (reactions, bookmarks, poll votes).
   Admin endpoints require an account with role `admin`.

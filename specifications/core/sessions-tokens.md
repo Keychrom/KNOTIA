@@ -1,13 +1,14 @@
 # KNOTIA Core — Sessions & Scoped API Tokens
 
 - Spec: `core/sessions-tokens`
-- Version: 0.3 (v0.8.78)
+- Version: 0.4 (v0.8.79)
 
 ## 1. Sessions
 
 - Every password login/registration, 2FA login and passkey login creates a
   session token (`ks_…`). Sessions are stored hashed and persist in the state
-  snapshot with `user_agent`, `ip`, `created_at`, `expires_at` and `last_used_at`.
+  snapshot with `user_agent`, `ip`, `new_device`, `trusted`, `created_at`,
+  `expires_at` and `last_used_at`.
 - `last_used_at` is updated on authenticated use, throttled to at most once
   every 30 seconds. User-Agent is capped at 300 characters, IP at 64.
 - Default session TTL remains 30 days (`sessionTTL`).
@@ -16,9 +17,11 @@
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `GET` | `/api/v1/auth/sessions` | `{ sessions: [{ id, current, user_agent, ip, created_at, expires_at, last_used_at }], count }`, newest first; `current` marks the session used for this request. |
+| `GET` | `/api/v1/auth/sessions` | `{ sessions: [{ id, current, user_agent, ip, new_device, trusted, created_at, expires_at, last_used_at }], count }`, newest first; `current` marks the session used for this request. |
 | `DELETE` | `/api/v1/auth/sessions/{id}` | Revoke one session owned by the account (`204`). Revoking the current session also clears the session cookie. Other accounts' sessions return `403 forbidden`; unknown IDs `404 not_found`. |
 | `POST` | `/api/v1/auth/sessions/revoke-others` | Revoke all sessions of the account except the current one; returns `{ revoked, count }`. |
+| `POST` | `/api/v1/auth/sessions/{id}/trust` | Mark the session's device as trusted; applies to matching sessions and the remembered known-client entry; returns the updated session view. |
+| `DELETE` | `/api/v1/auth/sessions/{id}/trust` | Remove trusted status from the session's device; returns the updated session view. |
 
 - Session management endpoints are not reachable with API tokens (see §3).
 
@@ -84,8 +87,9 @@ credentials.
 
 - Settings → セキュリティ → セッション・端末: lists active sessions with a
   browser/OS device label derived from the User-Agent, 現在のセッション badge,
-  IP, created/last-used/expiry timestamps, raw User-Agent, individual 失効 for
-  other sessions and 他のセッションをすべて失効.
+  信頼済み / 新しい端末 badges, IP, created/last-used/expiry timestamps, raw
+  User-Agent, 信頼済みにする / 信頼を解除, individual 失効 for other sessions
+  and 他のセッションをすべて失効.
 - Settings → セキュリティ → API トークン: creation form with name, scope preset
   (読み取り専用 / 読み書き / フルアクセス for admin roles), expiry preset
   (30日 / 90日 / 1年 / 無期限; default read-only + 90日) and an optional
@@ -100,16 +104,40 @@ credentials.
 - Successful password logins (when TOTP is disabled), completed TOTP
   two-factor logins and passkey logins create a per-account in-app notification
   of type `login_alert` with the login method and client IP in `summary`
-  (User-Agent stays on the session row). Failed logins and initial registration
-  do not create alerts.
+  (User-Agent stays on the session row). Logins from an unseen device use the
+  prefix 「新しい端末からのログインがありました」; known devices use
+  「新しいログインがありました」. Failed logins and initial registration do not
+  create alerts.
 - `login_alert` is part of `model.PushPreferenceTypes` (Web Push preference
   key `login_alert`, default enabled) and notification push payloads use the
   notification summary as the body.
 - The notifications view adds a セキュリティ filter (`login_alert`) and a
   「セッションを確認」 action that opens Settings → 認証・API → セッション・端末.
 
-## 5. Deferred
+## 5. Session anomaly detection & trusted devices (v0.8.79)
+
+- Known clients: each account remembers login fingerprints of client IP +
+  User-Agent in `known_clients` (`model.KnownClient`: `key`, `ip`,
+  `user_agent`, `trusted`, `first_seen_at`, `last_seen_at`, `login_count`),
+  capped at 50 per account (oldest `last_seen_at` evicted). The history is
+  persisted in the snapshot and cleared on account anonymization.
+- Registration records the initial client without flagging the session as a
+  new device. Password, TOTP and passkey logins record the client and set
+  `new_device: true` on the session when the fingerprint was unseen and not
+  trusted; the login alert summary then uses the 「新しい端末からのログイン」
+  wording. Re-logins from known fingerprints set `new_device: false`.
+- Trusted devices: `trusted: true` on a session means its device was marked
+  trusted. `POST /api/v1/auth/sessions/{id}/trust` / `DELETE .../trust` update
+  the target session, all active sessions of the same account with the same
+  IP and User-Agent, and the remembered known-client entry. Future logins from
+  a trusted fingerprint are created with `trusted: true` and
+  `new_device: false`. Removing trust clears matching sessions and future
+  logins inherit `trusted: false`.
+- Trust operations are session-only (API tokens receive `403 session_required`);
+  other accounts' sessions return `403 forbidden` and unknown IDs `404 not_found`.
+
+## 6. Deferred
 
 - Session-level details such as server-side OS/browser parsing, login
-  notification emails/webhooks and per-token IP allowlists are candidates for
-  later security releases.
+  notification emails/webhooks and automatic blocking of suspicious logins are
+  candidates for later security releases.

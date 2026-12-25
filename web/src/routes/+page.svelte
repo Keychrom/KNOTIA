@@ -808,7 +808,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.78');
+	let currentVersion = $state('0.8.79');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -7226,6 +7226,27 @@
 		try {
 			await api.revokeSession(id);
 			notice = 'セッションを失効させました';
+			await loadSessions();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			sessionsBusy = false;
+		}
+	}
+
+	async function toggleSessionTrust(sess: SessionInfo) {
+		if (sessionsBusy) return;
+		sessionsBusy = true;
+		error = '';
+		notice = '';
+		try {
+			if (sess.trusted) {
+				await api.untrustSession(sess.id);
+				notice = '端末の信頼を解除しました';
+			} else {
+				await api.trustSession(sess.id);
+				notice = 'この端末を信頼済みにしました';
+			}
 			await loadSessions();
 		} catch (e) {
 			error = describeError(e);
@@ -13720,6 +13741,9 @@
 										<span class="muted"> {notificationGroupSummary(group)}</span>
 									{/if}
 									{#if group.count > 1}<span class="vis-tag notif-count">×{group.count}</span>{/if}
+									{#if group.primary.type === 'login_alert' && (group.primary.summary || '').includes('新しい端末')}
+										<span class="vis-tag session-tag-warn">新しい端末</span>
+									{/if}
 								</div>
 								<div class="muted small">
 									{timeAgo(group.primary.created_at)} · <span class="vis-tag">{protocolLabel(group.primary.actor.protocol)}</span>
@@ -17660,7 +17684,7 @@
 								<div class="settings-card {settingsSub === 'sessions' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="shield" size={16} /> セッション・端末</h2>
 									<p class="muted small">
-										このアカウントでログイン中のセッション一覧です。見覚えのないセッションは失効させてください。
+										このアカウントでログイン中のセッション一覧です。新しい端末からのログインには「新しい端末」、信頼した端末には「信頼済み」が表示されます。見覚えのないセッションは失効させてください。
 									</p>
 									<div class="session-toolbar">
 										<button class="ghost sm" type="button" onclick={() => void loadSessions()} disabled={sessionsBusy}>
@@ -17685,6 +17709,12 @@
 													{#if sess.current}
 														<span class="vis-tag webhook-enabled">現在のセッション</span>
 													{/if}
+													{#if sess.trusted}
+														<span class="vis-tag webhook-enabled">信頼済み</span>
+													{/if}
+													{#if sess.new_device && !sess.trusted}
+														<span class="vis-tag session-tag-warn">新しい端末</span>
+													{/if}
 												</div>
 												<div class="muted small session-meta">
 													IP: {sess.ip || '不明'} · 作成: {new Date(sess.created_at).toLocaleString('ja-JP')}
@@ -17697,15 +17727,24 @@
 													<div class="muted tiny session-ua">{sess.user_agent}</div>
 												{/if}
 											</div>
-											{#if !sess.current}
+											<div class="session-row-actions">
 												<button
 													class="ghost sm"
 													type="button"
-													onclick={() => void revokeSessionById(sess.id)}
+													onclick={() => void toggleSessionTrust(sess)}
 													disabled={sessionsBusy}>
-													失効
+													{sess.trusted ? '信頼を解除' : '信頼済みにする'}
 												</button>
-											{/if}
+												{#if !sess.current}
+													<button
+														class="ghost sm"
+														type="button"
+														onclick={() => void revokeSessionById(sess.id)}
+														disabled={sessionsBusy}>
+														失効
+													</button>
+												{/if}
+											</div>
 										</div>
 									{/each}
 								</div>

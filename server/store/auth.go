@@ -54,6 +54,8 @@ func (m *Memory) CreateSessionWithMeta(accountID string, now time.Time, ttl time
 		AccountID: accountID,
 		UserAgent: ua,
 		IP:        ip,
+		NewDevice: meta.NewDevice,
+		Trusted:   meta.Trusted,
 		CreatedAt: now.UTC(),
 		ExpiresAt: now.UTC().Add(ttl),
 	}
@@ -122,6 +124,62 @@ func (m *Memory) ListSessions(accountID string) []model.Session {
 		return out[i].ID > out[j].ID
 	})
 	return out
+}
+
+// SetSessionTrusted marks a session's device as trusted or untrusted. Trust
+// is applied to every active session of the account sharing the same IP and
+// User-Agent, and to the remembered known-client entry so future logins from
+// that device inherit the trust state.
+func (m *Memory) SetSessionTrusted(accountID, sessionID string, trusted bool) (*model.Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var target *model.Session
+	for _, s := range m.sessions {
+		if s == nil || s.ID != sessionID {
+			continue
+		}
+		if s.AccountID != accountID {
+			return nil, ErrForbidden
+		}
+		target = s
+		break
+	}
+	if target == nil {
+		return nil, ErrNotFound
+	}
+	for _, s := range m.sessions {
+		if s == nil || s.AccountID != accountID {
+			continue
+		}
+		if s == target || (s.IP == target.IP && s.UserAgent == target.UserAgent) {
+			s.Trusted = trusted
+		}
+	}
+	key := loginClientKey(target.IP, target.UserAgent)
+	if m.knownClients == nil {
+		m.knownClients = make(map[string]map[string]*model.KnownClient)
+	}
+	clients := m.knownClients[accountID]
+	if clients == nil {
+		clients = make(map[string]*model.KnownClient)
+		m.knownClients[accountID] = clients
+	}
+	if kc, ok := clients[key]; ok && kc != nil {
+		kc.Trusted = trusted
+	} else {
+		clients[key] = &model.KnownClient{
+			AccountID:   accountID,
+			Key:         key,
+			IP:          target.IP,
+			UserAgent:   target.UserAgent,
+			Trusted:     trusted,
+			FirstSeenAt: target.CreatedAt,
+			LastSeenAt:  target.CreatedAt,
+			LoginCount:  1,
+		}
+	}
+	cp := *target
+	return &cp, nil
 }
 
 // RevokeSessionByID removes a session owned by accountID.

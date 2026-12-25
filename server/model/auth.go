@@ -19,6 +19,8 @@ type Session struct {
 	AccountID  string     `json:"account_id"`
 	UserAgent  string     `json:"user_agent,omitempty"`
 	IP         string     `json:"ip,omitempty"`
+	NewDevice  bool       `json:"new_device,omitempty"`
+	Trusted    bool       `json:"trusted,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
 	ExpiresAt  time.Time  `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
@@ -28,6 +30,8 @@ type Session struct {
 type SessionMeta struct {
 	UserAgent string
 	IP        string
+	NewDevice bool
+	Trusted   bool
 }
 
 // APIToken is a long-lived token for third-party clients and the SDK. The

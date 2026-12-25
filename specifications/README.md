@@ -14,7 +14,7 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [core/webhooks.md](core/webhooks.md) — admin-managed outbound webhooks, HMAC signatures, delivery log and retry
 - [core/custom-emoji.md](core/custom-emoji.md) — instance-managed custom emoji catalog, rendering and admin API
 - [core/two-factor.md](core/two-factor.md) — TOTP two-factor authentication, QR enrollment, login challenge, recovery-code regeneration, instance policy and admin reset
-- [core/sessions-tokens.md](core/sessions-tokens.md) — login session/device management, scoped expiring & rotatable API tokens with IP allowlists, and login alerts
+- [core/sessions-tokens.md](core/sessions-tokens.md) — login session/device management, anomaly detection & trusted devices, scoped expiring & rotatable API tokens with IP allowlists, and login alerts
 - [core/interactions.md](core/interactions.md) — reactions, follows, notifications, deliveries
 - [core/timeline-views.md](core/timeline-views.md) — multi-protocol timeline filters and saved custom federation tabs
 - [core/updates.md](core/updates.md) — release versioning, release notes files, `/api/v1/updates` and `/updates` pages

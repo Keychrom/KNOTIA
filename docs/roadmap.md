@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.78 — API token IP allowlists (CIDR restrictions) (current)
+## v0.8.79 — Session anomaly detection & trusted devices (current)
+
+- [x] Known clients: `model.KnownClient` + store `RecordLoginClient`/`ListKnownClients` (IP + User-Agent SHA-256 fingerprint, max 50 per account with oldest eviction, `trusted`, first/last seen, login count); snapshot `known_clients` persistence and anonymize cleanup
+- [x] Detection & alerts: registration records the initial client without flagging; password/2FA/passkey logins set `new_device` on unseen untrusted fingerprints; `login_alert` summary uses 「新しい端末からのログインがありました」 for new devices and 「新しいログインがありました」 otherwise
+- [x] Trust: session `trusted` snapshot + `store.SetSessionTrusted`; `POST|DELETE /api/v1/auth/sessions/{id}/trust` updates the target, matching active sessions and known-client entry; future logins from trusted devices inherit `trusted: true`; API tokens blocked (`session_required`)
+- [x] Frontend: session rows show 信頼済み / 新しい端末 badges + 信頼済みにする / 信頼を解除 buttons; notifications tag new-device login alerts; CSS
+- [x] Tests `server/api/security_v0879_test.go`, `server/store/security_v0879_test.go`; spec `core/sessions-tokens.md` v0.4, web-pwa §37, rest-api/meta/READMEs/roadmap; release `0.8.79.json`; svelte-check + build
+
+## v0.8.78 — API token IP allowlists (CIDR restrictions)
 
 - [x] Model/store: `APIToken.AllowedIPs` (`allowed_ips`), `CreateAPITokenWithPolicy` + clone/persist/rotate preservation; `CreateAPITokenWithOptions` remains a wrapper
 - [x] API: `POST /api/v1/auth/tokens` accepts optional `allowed_ips` (max 20 IPv4/IPv6 addresses or CIDRs; bare IP→/32 or /128, CIDR normalized, duplicates removed, invalid→400); authentication checks client IP (CF-Connecting-IP → X-Forwarded-For → RemoteAddr) and returns `403 token_ip_not_allowed` outside the list

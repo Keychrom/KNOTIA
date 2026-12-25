@@ -340,9 +340,10 @@ func (s *Server) handleLoginTwoFactor(w http.ResponseWriter, r *http.Request) {
 	}
 	s.deleteTOTPChallenge(token)
 	s.store.RecordLogin(account.ID, now)
-	sessionToken, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, s.sessionMetaForRequest(r))
+	meta := s.loginSessionMeta(r, account.ID, now, true)
+	sessionToken, _ := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, meta)
 	s.setSessionCookie(w, r, sessionToken)
-	s.emitLoginAlert(account, r, "2段階認証")
+	s.emitLoginAlert(account, r, "2段階認証", meta.NewDevice)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account":                  s.accountViewWithAuthState(account),
 		"token":                    sessionToken,

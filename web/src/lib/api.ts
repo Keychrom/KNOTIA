@@ -1038,6 +1038,52 @@ export interface AdminOverview {
 	federation: FederationPolicy;
 }
 
+export interface AdminSystemStatus {
+	version: string;
+	go_version: string;
+	os: string;
+	arch: string;
+	started_at: string;
+	server_time: string;
+	uptime_seconds: number;
+	goroutines: number;
+	sse_clients: number;
+	memory: {
+		alloc_bytes: number;
+		sys_bytes: number;
+		heap_objects: number;
+		gc_cycles: number;
+		gc_pause_seconds: number;
+	};
+	store: {
+		accounts: number;
+		posts: number;
+		media_count: number;
+		media_bytes: number;
+		media_orphans: number;
+		media_orphan_bytes: number;
+		deliveries: number;
+		failed_deliveries: number;
+		dead_letters: number;
+		pending_retries: number;
+		reports_open: number;
+		feedback_open: number;
+		pending_registrations: number;
+	};
+	plugins: {
+		total: number;
+		healthy: number;
+		degraded: number;
+		suspended: number;
+		unknown: number;
+		requests: number;
+		successful: number;
+		failures: number;
+	};
+	metrics_enabled: boolean;
+	metrics_token_required: boolean;
+}
+
 export type SupportLevel = 'full' | 'partial' | 'unsupported';
 
 export interface CapabilitySet {
@@ -1380,6 +1426,7 @@ export const api = {
 
 	// ---- Admin ----
 	adminOverview: () => request<AdminOverview>('/api/v1/admin/overview'),
+	adminSystem: () => request<AdminSystemStatus>('/api/v1/admin/system'),
 	adminUsers: () => request<{ users: AdminUser[]; count: number }>('/api/v1/admin/users'),
 	adminUserDetail: (id: string) =>
 		request<AdminUserDetail>(`/api/v1/admin/users/${encodeURIComponent(id)}`),

@@ -1,0 +1,42 @@
+{
+  "version": "0.8.69",
+  "released_at": "2026-12-26T03:00:00+09:00",
+  "title": "アップデート: 監視・メトリクス（Prometheus /metrics と管理画面のシステム状態）",
+  "summary": "運用監視向けの機能を追加しました。GET /metrics で Prometheus 形式のメトリクス（バージョン、稼働時間、goroutine、メモリ・GC、SSE 接続数、アカウント・投稿・メディア・配信・モデレーション件数、プラグイン統計）を公開します。管理画面の運用状況には「システム状態」カードを追加し、実行時情報やストア統計を確認できます。",
+  "sections": [
+    {
+      "title": "Prometheus メトリクス",
+      "items": [
+        "GET /metrics を追加しました。Prometheus 0.0.4 テキスト形式で knotia_build_info、knotia_uptime_seconds、knotia_goroutines、knotia_sse_clients などを出力します。",
+        "メモリと GC（alloc/sys/heap_objects/gc_cycles_total/gc_pause_seconds_total）、ストア統計（アカウント・投稿・メディア数／容量・孤立メディア・配信・失敗・デッドレター・再試行待ち・未対応通報・未対応フィードバック・承認待ち登録）、プラグイン統計（構成数・正常／劣化／停止・リクエスト数／成功／失敗）を公開します。",
+        "管理設定に「監視・メトリクス」グループを追加しました。metrics_enabled（環境変数 KNOTIA_METRICS_ENABLED、既定で有効）で公開をオン／オフでき、無効時は 404 を返します。",
+        "metrics_token（KNOTIA_METRICS_TOKEN）を設定すると、Authorization: Bearer <token> または X-Metrics-Token ヘッダーによる認証が必要になります。トークン未設定なら認証なしで公開します。"
+      ]
+    },
+    {
+      "title": "管理画面のシステム状態",
+      "items": [
+        "GET /api/v1/admin/system を追加しました。バージョン、Go バージョン、OS/アーキテクチャ、起動時刻、稼働時間、goroutine 数、SSE クライアント数、メモリ／GC、ストア統計、プラグイン健全性、メトリクス設定を返します。",
+        "概要（overview）スコープを持つ管理者であれば全ロール（admin / moderator / operator）で参照できます。",
+        "管理コンソールの運用状況に「システム状態」カードを追加しました。稼働時間・メモリ・GC・SSE クライアント・メディア／孤立メディア・再試行待ち・デッドレター・プラグイン正常数などを一覧表示し、/metrics へのリンクとメトリクス公開状態（公開／認証あり／無効）を表示します。",
+        "30秒ごとの自動更新と「最新情報に更新」で、概要とシステム状態をまとめて更新します。"
+      ]
+    },
+    {
+      "title": "確認",
+      "items": [
+        "Go テスト全体を実行（TestSystemStatusAndMetrics / TestMetricsStreamClosedCount を追加：認証・スコープ、ストア件数、孤立メディア、SSE 接続数の増減、メトリクス出力、Bearer／ヘッダートークン認証、無効時の 404、設定項目の公開を検証）。",
+        "Svelte チェック（0エラー/0警告）と本番ビルドを実行。",
+        "一時サーバーで /metrics と管理画面のシステム状態カードを確認しました。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "metrics_token を設定しない場合、/metrics は誰でも取得できます。公開インスタンスではトークン設定を推奨します。",
+        "メトリクスはリクエスト時にストアを走査して集計するため、投稿・メディアが非常に多いインスタンスではスクレイプ間隔にご注意ください。",
+        "既存の環境変数や設定ファイルで metrics_enabled / metrics_token を指定していない場合、メトリクスは有効・認証なしで動作します。"
+      ]
+    }
+  ]
+}

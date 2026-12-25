@@ -110,6 +110,8 @@ func main() {
 		"admin_reauth_required":    boolString(boolSetting(envOr("KNOTIA_ADMIN_REAUTH_REQUIRED", "1"))),
 		"web_push_enabled":         boolString(boolSetting(envOr("KNOTIA_WEB_PUSH_ENABLED", "1"))),
 		"web_push_vapid_subject":   envOr("KNOTIA_WEB_PUSH_SUBJECT", ""),
+		"metrics_enabled":          boolString(boolSetting(envOr("KNOTIA_METRICS_ENABLED", "1"))),
+		"metrics_token":            envOr("KNOTIA_METRICS_TOKEN", ""),
 		"registration_policy":      model.NormalizeRegistrationPolicy(envOr("KNOTIA_REGISTRATION_POLICY", model.RegistrationPolicyOpen)),
 		"rpid":                     envOr("KNOTIA_RPID", defaultDomain),
 		"rp_origins":               envOr("KNOTIA_RP_ORIGINS", defaultInstanceURL),

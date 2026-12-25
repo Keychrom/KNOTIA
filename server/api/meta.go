@@ -22,6 +22,7 @@ type apiEndpointDoc struct {
 var apiEndpointDocs = []apiEndpointDoc{
 	// Discovery
 	{"GET", "/healthz", "Discovery", "public", "Service health and running version."},
+	{"GET", "/metrics", "Discovery", "optional", "Prometheus text metrics (instance, runtime, store, delivery and plugin gauges/counters). Bearer/X-Metrics-Token auth when metrics_token is set."},
 	{"GET", "/api/v1/meta", "Discovery", "public", "Instance metadata, API version, protocols and documentation links."},
 	{"GET", "/api/v1/capabilities", "Discovery", "public", "Capability matrix for every registered protocol adapter."},
 	{"GET", "/api/v1/updates", "Discovery", "public", "List release notes (newest first)."},
@@ -177,6 +178,7 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"DELETE", "/api/v1/integrations/{provider}/messages/{eventID}", "Integrations", "required", "Delete an external message."},
 	// Admin
 	{"GET", "/api/v1/admin/overview", "Admin", "admin", "Instance statistics overview including the caller's admin role and scopes."},
+	{"GET", "/api/v1/admin/system", "Admin", "admin", "Runtime and store system status snapshot (version, uptime, goroutines, memory, SSE clients, store/media/delivery counts, plugin health, metrics settings)."},
 	{"GET", "/api/v1/admin/users", "Admin", "admin", "List users with moderation metadata and counters."},
 	{"GET", "/api/v1/admin/users/{id}", "Admin", "admin", "Get user detail with sessions, tokens, passkeys and recent audit."},
 	{"PATCH", "/api/v1/admin/users/{id}", "Admin", "admin", "Change role (admin/moderator/operator/user; requires users.role), note, or suspend/unsuspend a user."},

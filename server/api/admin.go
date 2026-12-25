@@ -17,7 +17,7 @@ import (
 func requiredAdminScope(method, path string) string {
 	p := strings.TrimSuffix(path, "/")
 	switch p {
-	case "/api/v1/admin/overview":
+	case "/api/v1/admin/overview", "/api/v1/admin/system":
 		return model.ScopeOverview
 	case "/api/v1/admin/reauth":
 		return ""

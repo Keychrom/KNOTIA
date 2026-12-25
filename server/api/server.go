@@ -135,6 +135,7 @@ type Server struct {
 	reauthMu         sync.Mutex
 	reauthTokens     map[string]adminReauthGrant
 	pushMu           sync.Mutex
+	startedAt        time.Time
 }
 
 // SetCORSOrigin changes the allowed browser origin at runtime.
@@ -294,6 +295,7 @@ func New(
 		logger:          logger,
 		clock:           clock,
 		hub:             newEventHub(),
+		startedAt:       clock().UTC(),
 		loginLimiter:    newRateLimiter(5, 5*time.Minute),
 		registerLimiter: newRateLimiter(10, time.Hour),
 		feedbackLimiter: newRateLimiter(10, time.Hour),
@@ -308,6 +310,7 @@ func New(
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /metrics", s.handleMetrics)
 	mux.HandleFunc("GET /api/v1/meta", s.handleAPIMeta)
 	mux.HandleFunc("GET /api/docs", s.handleAPIDocs)
 	mux.HandleFunc("GET /api/openapi.json", s.handleOpenAPI)
@@ -421,6 +424,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/deliveries", s.handleDeliveries)
 
 	mux.HandleFunc("GET /api/v1/admin/overview", s.handleAdminOverview)
+	mux.HandleFunc("GET /api/v1/admin/system", s.handleAdminSystem)
 	mux.HandleFunc("GET /api/v1/admin/users", s.handleAdminUsers)
 	mux.HandleFunc("GET /api/v1/admin/users/{id}", s.handleAdminUserDetail)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", s.handleAdminUpdateUser)

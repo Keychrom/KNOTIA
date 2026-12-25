@@ -12,6 +12,7 @@ wraps the same endpoints.
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/healthz` | Service health and running version |
+| `GET` | `/metrics` | Prometheus text metrics (optional Bearer/`X-Metrics-Token` when `metrics_token` is set; 404 when disabled) |
 | `GET` | `/api/v1/meta` | Instance metadata, API version, protocols, features and links |
 | `GET` | `/api/v1/capabilities` | Protocol adapter capability matrix |
 | `GET` | `/api/v1/updates` | Release notes list |
@@ -126,10 +127,12 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
   `channels/{id}/topics`, `channels/{id}/messages` (`limit`, `before_seq`,
   `after_seq`, `topic` query on GET; `content`, optional `topic` on POST),
   `messages/{id}` (optional `channel_id` query for Fluxer).
-- **Admin:** overview, users, instance settings, relays, external adapter
-  plugins (`GET/PUT /api/v1/admin/plugins`, sandbox status included, and
+- **Admin:** overview, system status (`GET /api/v1/admin/system`), users,
+  instance settings, relays, external adapter plugins
+  (`GET/PUT /api/v1/admin/plugins`, sandbox status included, and
   `POST /api/v1/admin/plugins/{protocol}/reset`), deliveries, audit. Admin
-  routes require the `admin` role. Registration management (v0.8.45):
+  routes require an admin role; scoped admins need the matching scope
+  (`overview`, `users.read`, …). See `core/observability.md`. Registration management (v0.8.45):
   `GET/PUT /api/v1/admin/registration`, pending approvals
   (`POST /api/v1/admin/registration/pending/{id}/approve|reject`), invites
   (`GET/POST /api/v1/admin/invites`, `DELETE /api/v1/admin/invites/{id}`).

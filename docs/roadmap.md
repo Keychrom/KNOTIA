@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.68 — Advanced search: operators, filters, sorting & result tabs (current)
+## v0.8.69 — Observability: Prometheus metrics & admin system status (current)
+
+- [x] `GET /metrics` (Prometheus 0.0.4 text): build info, uptime, goroutines, SSE clients, memory/GC, store/media/orphan/delivery/moderation counts and plugin health/request counters; `metrics_enabled` (404 when off) and constant-time `metrics_token` auth via Bearer or `X-Metrics-Token`
+- [x] `GET /api/v1/admin/system` (overview scope): version/Go/OS/arch, started_at/server_time/uptime, goroutines/SSE clients, memory, store, plugin summary and metrics flags; `Server.startedAt`, `eventHub.clientCount()`
+- [x] Settings group 監視・メトリクス: `metrics_enabled` (`KNOTIA_METRICS_ENABLED`, default true) and `metrics_token` (`KNOTIA_METRICS_TOKEN`), runtime apply
+- [x] Admin overview システム状態 card: runtime badges, metrics status/link, tiles for goroutines, SSE, memory, GC, media/orphans, retries/dead letters and plugins; refreshed with the 30s overview refresh
+- [x] Tests `server/api/system_test.go`; spec `core/observability.md`, settings/web-pwa §27/READMEs/roadmap/meta/env; release `0.8.69.json`; svelte-check + build + full Go tests
+
+## v0.8.68 — Advanced search: operators, filters, sorting & result tabs
 
 - [x] Query parser (`server/api/search.go`): tokenizer with `"quoted phrases"`, `-exclusions`, operators `from:`, `has:` (media/image/video/audio/poll/quote/cw), `is:` (reply/original/quote), `since:`/`until:` (date or RFC3339), `protocol:`, `sort:`; merged with URL parameters `from/has/is/since/until/protocol/sort`; strict validation (`400 invalid_input`)
 - [x] Search handler rewritten: filters all non-deleted posts by terms/excludes/author/date/has/is/protocol/scope, applies viewer mute/block filter, sorts latest/oldest, returns `post_total` and `parsed`; account search seeded by `from` or first term with term/exclude filtering; tag aggregation preserved

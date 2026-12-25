@@ -41,6 +41,13 @@ func (h *eventHub) unsubscribe(ch chan streamEvent) {
 	h.mu.Unlock()
 }
 
+// clientCount returns the number of currently connected SSE clients.
+func (h *eventHub) clientCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.clients)
+}
+
 // publish sends an event to all subscribers without blocking on slow clients.
 func (h *eventHub) publish(typ string, data any) {
 	ev := streamEvent{Type: typ, Data: data, Time: time.Now().UTC()}

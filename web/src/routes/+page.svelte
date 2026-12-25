@@ -85,6 +85,7 @@
 		type AdminMediaStats,
 		type AdminMediaItem,
 		type AdminOverview,
+		type AdminSystemStatus,
 		type CommunityInfo,
 		type AdminSettingsResponse,
 		type AdminSettingGroup,
@@ -795,7 +796,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.68');
+	let currentVersion = $state('0.8.69');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1041,6 +1042,7 @@
 	let adminTab = $state<AdminTab>('overview');
 	let mobileAdminDetail = $state(false);
 	let adminOverview = $state<AdminOverview | null>(null);
+	let adminSystem = $state<AdminSystemStatus | null>(null);
 	let adminUsers = $state<AdminUser[]>([]);
 	let adminUserQuery = $state('');
 	let adminUserRoleFilter = $state<string>('all');
@@ -7144,6 +7146,18 @@
 		return `${value.toFixed(1)} ${units[index]}`;
 	}
 
+	function formatUptime(seconds: number) {
+		const total = Math.max(0, Math.floor(seconds));
+		const days = Math.floor(total / 86400);
+		const hours = Math.floor((total % 86400) / 3600);
+		const minutes = Math.floor((total % 3600) / 60);
+		const secs = total % 60;
+		if (days > 0) return `${days}日 ${hours}時間`;
+		if (hours > 0) return `${hours}時間 ${minutes}分`;
+		if (minutes > 0) return `${minutes}分 ${secs}秒`;
+		return `${secs}秒`;
+	}
+
 	async function deleteOwnMedia(item: MediaListItem) {
 		if (mediaBusy) return;
 		if (
@@ -7236,7 +7250,12 @@
 		if (typeof document !== 'undefined' && document.hidden) return;
 		adminOverviewRefreshing = true;
 		try {
-			adminOverview = await api.adminOverview();
+			const [ov, sys] = await Promise.all([
+				api.adminOverview(),
+				api.adminSystem().catch(() => null)
+			]);
+			adminOverview = ov;
+			if (sys) adminSystem = sys;
 			adminOverviewUpdatedAt = Date.now();
 		} catch {
 			// Keep the last successful snapshot; background refresh failures stay silent.
@@ -7633,9 +7652,10 @@
 
 	async function loadAdmin() {
 		const empty = Promise.resolve(null);
-		const [ov, users, fed, reports, audit, relaysRes, feedbackRes, announcementsRes, settingsRes, pluginsRes, registrationRes] =
+		const [ov, sys, users, fed, reports, audit, relaysRes, feedbackRes, announcementsRes, settingsRes, pluginsRes, registrationRes] =
 			await Promise.all([
 				api.adminOverview(),
+				hasAdminScope('overview') ? api.adminSystem() : empty,
 				hasAdminScope('users.read') ? api.adminUsers() : empty,
 				hasAdminScope('federation') ? api.adminFederation() : empty,
 				hasAdminScope('reports') ? api.adminReports(adminReportFilter) : empty,
@@ -7648,6 +7668,7 @@
 				hasAdminScope('registration') ? api.adminRegistration() : empty
 			]);
 		adminOverview = ov;
+		if (sys) adminSystem = sys;
 		adminOverviewUpdatedAt = Date.now();
 		if (settingsRes) applyAdminSettingsResponse(settingsRes);
 		if (registrationRes) {
@@ -17045,6 +17066,79 @@
 									<dt>許可</dt><dd>{adminOverview.federation.allowed.length} 件</dd>
 								</dl>
 							</div>
+							{#if adminSystem}
+								<div class="settings-card admin-system-card">
+									<div class="admin-system-head">
+										<h2>システム状態</h2>
+										<a class="ghost sm" href="/metrics" target="_blank" rel="noopener">/metrics を開く ↗</a>
+									</div>
+									<div class="admin-system-meta">
+										<span class="vis-tag">v{adminSystem.version}</span>
+										<span class="vis-tag">{adminSystem.go_version}</span>
+										<span class="vis-tag">{adminSystem.os}/{adminSystem.arch}</span>
+										<span class="vis-tag">稼働 {formatUptime(adminSystem.uptime_seconds)}</span>
+										{#if !adminSystem.metrics_enabled}
+											<span class="vis-tag admin-tag-danger">メトリクス無効</span>
+										{:else if adminSystem.metrics_token_required}
+											<span class="vis-tag">メトリクス認証あり</span>
+										{:else}
+											<span class="vis-tag">メトリクス公開</span>
+										{/if}
+									</div>
+									<div class="system-summary-grid">
+										<div><strong>{adminSystem.goroutines}</strong><span>Goroutines</span></div>
+										<div><strong>{adminSystem.sse_clients}</strong><span>SSE クライアント</span></div>
+										<div>
+											<strong>{formatMediaSize(adminSystem.memory.alloc_bytes)}</strong>
+											<span>メモリ Alloc</span>
+										</div>
+										<div>
+											<strong>{formatMediaSize(adminSystem.memory.sys_bytes)}</strong>
+											<span>メモリ Sys</span>
+										</div>
+										<div>
+											<strong>{adminSystem.memory.heap_objects.toLocaleString('ja-JP')}</strong>
+											<span>ヒープオブジェクト</span>
+										</div>
+										<div><strong>{adminSystem.memory.gc_cycles}</strong><span>GC 回数</span></div>
+										<div>
+											<strong>{(adminSystem.memory.gc_pause_seconds * 1000).toFixed(1)} ms</strong>
+											<span>GC 一時停止合計</span>
+										</div>
+										<div>
+											<strong>{adminSystem.store.media_count}</strong>
+											<span>メディア（{formatMediaSize(adminSystem.store.media_bytes)}）</span>
+										</div>
+										<div class={adminSystem.store.media_orphans > 0 ? 'warn' : ''}>
+											<strong>{adminSystem.store.media_orphans}</strong>
+											<span>孤立メディア（{formatMediaSize(adminSystem.store.media_orphan_bytes)}）</span>
+										</div>
+										<div>
+											<strong>{adminSystem.store.pending_retries}</strong><span>再試行待ち</span>
+										</div>
+										<div class={adminSystem.store.dead_letters > 0 ? 'danger' : ''}>
+											<strong>{adminSystem.store.dead_letters}</strong><span>デッドレター</span>
+										</div>
+										<div class={adminSystem.plugins.failures > 0 ? 'warn' : ''}>
+											<strong>{adminSystem.plugins.healthy}/{adminSystem.plugins.total}</strong>
+											<span>プラグイン正常</span>
+										</div>
+									</div>
+									{#if adminSystem.plugins.total > 0}
+										<p class="muted small admin-system-note">
+											プラグイン: 正常 {adminSystem.plugins.healthy} ・ 劣化 {adminSystem.plugins.degraded} ・
+											停止 {adminSystem.plugins.suspended} ・ 不明 {adminSystem.plugins.unknown} ／
+											リクエスト {adminSystem.plugins.requests.toLocaleString('ja-JP')} ・
+											成功 {adminSystem.plugins.successful.toLocaleString('ja-JP')} ・
+											失敗 {adminSystem.plugins.failures.toLocaleString('ja-JP')}
+										</p>
+									{/if}
+									<p class="muted small admin-system-note">
+										起動: {new Date(adminSystem.started_at).toLocaleString('ja-JP')} ・
+										取得: {new Date(adminSystem.server_time).toLocaleString('ja-JP')}
+									</p>
+								</div>
+							{/if}
 						{:else}
 							<p class="muted small">運用状況を読み込んでいます…</p>
 						{/if}

@@ -545,3 +545,14 @@ For viewports `<= 760px`:
   elements and pseudo-elements, including existing MFM emoji animations.
   Under `prefers-reduced-motion: reduce`, the same suppression applies unless
   the user explicitly chose `data-motion="on"`.
+
+## 27. Observability in the admin console (v0.8.69)
+
+- Overview (運用状況) shows a システム状態 card fed by `GET /api/v1/admin/system`.
+  It displays version, Go version, OS/arch and uptime badges, a metrics status
+  badge (公開 / 認証あり / 無効) and a `/metrics` link, plus tiles for goroutines,
+  SSE clients, memory alloc/sys, heap objects, GC cycles/pause, media
+  count/bytes, orphan media, pending retries, dead letters and healthy plugins.
+- The 30-second auto refresh and 最新情報に更新 refresh both the overview and the
+  system snapshot.
+- `GET /metrics` exposes Prometheus text metrics; see `core/observability.md`.

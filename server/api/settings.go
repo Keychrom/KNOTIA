@@ -73,6 +73,9 @@ func adminSettingDefs() []settingDef {
 		// 通知・Web Push
 		{Group: "通知・Web Push", Key: "web_push_enabled", Env: "KNOTIA_WEB_PUSH_ENABLED", Label: "Web Push 通知を有効にする", Description: "有効にすると、ユーザーはブラウザー／PWA で Web Push 通知を購読できます。無効にすると新規購読と通知送信を停止します（既存の購読情報は保持されます）。", Type: "bool", Runtime: true},
 		{Group: "通知・Web Push", Key: "web_push_vapid_subject", Env: "KNOTIA_WEB_PUSH_SUBJECT", Label: "VAPID 連絡先 (sub)", Description: "Web Push 認証で使用する連絡先。mailto:admin@example.com または https://example.com 形式。空欄で mailto:admin@<ドメイン> を使用します。", Type: "string", Runtime: true},
+		// 監視・メトリクス
+		{Group: "監視・メトリクス", Key: "metrics_enabled", Env: "KNOTIA_METRICS_ENABLED", Label: "Prometheus メトリクスを有効にする", Description: "有効にすると GET /metrics で Prometheus 形式のメトリクスを公開します。無効にすると 404 を返します。", Type: "bool", Runtime: true},
+		{Group: "監視・メトリクス", Key: "metrics_token", Env: "KNOTIA_METRICS_TOKEN", Label: "メトリクス取得トークン", Description: "設定すると /metrics の取得に Authorization: Bearer <token> または X-Metrics-Token ヘッダーが必要になります。空欄なら認証なしで公開します。", Type: "password", Runtime: true},
 	}
 }
 

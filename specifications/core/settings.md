@@ -52,6 +52,7 @@ optional `warning`, effective `value`, `default`, and `source`
 | 認証・投稿 | `admin_reauth_required`, `registration_policy`, `rpid`, `rp_origins`, `edit_window` | yes |
 | 外部サービス連携 | `linoa_client_id`, `linoa_default_server`, `linoa_redirect_uri` | yes |
 | 通知・Web Push | `web_push_enabled`, `web_push_vapid_subject` | yes |
+| 監視・メトリクス | `metrics_enabled`, `metrics_token` | yes |
 
 Startup-only values take effect on the next process start (the Web UI marks
 them 要再起動). Runtime values take effect immediately:

@@ -485,6 +485,13 @@ export interface ProfileLink {
 	url: string;
 }
 
+export interface EmailQuietHours {
+	enabled: boolean;
+	start: string;
+	end: string;
+	timezone_offset_minutes: number;
+}
+
 export interface AccountEmailStatus {
 	email: string;
 	verified: boolean;
@@ -493,6 +500,7 @@ export interface AccountEmailStatus {
 	code_expires_at?: string;
 	notify_types?: Record<string, boolean>;
 	frequency?: string;
+	quiet_hours?: EmailQuietHours;
 }
 
 export interface EmailFrequencyOption {
@@ -505,6 +513,7 @@ export interface EmailPreferencesResponse {
 	defaults?: Record<string, boolean>;
 	frequency?: string;
 	options?: EmailFrequencyOption[];
+	quiet_hours?: EmailQuietHours;
 }
 
 export interface CaptchaConfig {
@@ -1660,6 +1669,7 @@ export const api = {
 	updateAccountEmailPreferences: (body: {
 		types?: Record<string, boolean>;
 		frequency?: string;
+		quiet_hours?: EmailQuietHours;
 	}) =>
 		request<EmailPreferencesResponse>('/api/v1/accounts/me/email/preferences', {
 			method: 'PUT',

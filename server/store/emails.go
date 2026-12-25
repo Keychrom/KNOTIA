@@ -31,8 +31,15 @@ func cloneAccountEmail(e *model.AccountEmail) *model.AccountEmail {
 	cp.CodeExpiresAt = cloneTimePtr(e.CodeExpiresAt)
 	cp.LastSentAt = cloneTimePtr(e.LastSentAt)
 	cp.DigestSince = cloneTimePtr(e.DigestSince)
+	cp.DigestNotBefore = cloneTimePtr(e.DigestNotBefore)
 	cp.DigestLastSentAt = cloneTimePtr(e.DigestLastSentAt)
 	cp.DigestRetryAt = cloneTimePtr(e.DigestRetryAt)
+	if e.QuietHours != nil {
+		q := *e.QuietHours
+		cp.QuietHours = &q
+	} else {
+		cp.QuietHours = nil
+	}
 	if len(e.NotifyTypes) > 0 {
 		cp.NotifyTypes = make(map[string]bool, len(e.NotifyTypes))
 		for k, v := range e.NotifyTypes {
@@ -175,10 +182,26 @@ func (m *Memory) SetAccountEmailFrequency(accountID, frequency string, now time.
 	return cloneAccountEmail(rec), nil
 }
 
+// SetAccountEmailQuietHours stores the account's quiet-hours window, creating
+// the record when needed.
+func (m *Memory) SetAccountEmailQuietHours(accountID string, quiet model.EmailQuietHours, now time.Time) (*model.AccountEmail, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec := m.accountEmails[accountID]
+	if rec == nil {
+		rec = &model.AccountEmail{AccountID: accountID}
+		m.accountEmails[accountID] = rec
+	}
+	q := quiet
+	rec.QuietHours = &q
+	rec.UpdatedAt = now.UTC()
+	return cloneAccountEmail(rec), nil
+}
+
 // QueueAccountEmailDigest appends one notification summary to the account's
 // pending digest. When the queue is full the oldest entry is dropped and
-// counted as overflow.
-func (m *Memory) QueueAccountEmailDigest(accountID string, entry model.EmailDigestEntry, maxEntries int, now time.Time) (*model.AccountEmail, error) {
+// counted as overflow. A non-nil notBefore delays delivery until that time.
+func (m *Memory) QueueAccountEmailDigest(accountID string, entry model.EmailDigestEntry, maxEntries int, notBefore *time.Time, now time.Time) (*model.AccountEmail, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec := m.accountEmails[accountID]
@@ -204,9 +227,34 @@ func (m *Memory) QueueAccountEmailDigest(accountID string, entry model.EmailDige
 		t := rec.DigestQueue[0].CreatedAt
 		rec.DigestSince = &t
 	}
+	if notBefore != nil && !notBefore.IsZero() {
+		nb := notBefore.UTC()
+		if rec.DigestNotBefore == nil || nb.After(*rec.DigestNotBefore) {
+			rec.DigestNotBefore = &nb
+		}
+	}
 	rec.DigestRetryAt = nil
 	rec.UpdatedAt = nowUTC
 	return cloneAccountEmail(rec), nil
+}
+
+// SetAccountEmailDigestNotBefore replaces (or clears, with nil) the earliest
+// delivery time for queued digest entries.
+func (m *Memory) SetAccountEmailDigestNotBefore(accountID string, notBefore *time.Time, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec := m.accountEmails[accountID]
+	if rec == nil {
+		return ErrNotFound
+	}
+	if notBefore == nil || notBefore.IsZero() {
+		rec.DigestNotBefore = nil
+	} else {
+		nb := notBefore.UTC()
+		rec.DigestNotBefore = &nb
+	}
+	rec.UpdatedAt = now.UTC()
+	return nil
 }
 
 // CompleteAccountEmailDigest removes the sent prefix of the digest queue,
@@ -232,6 +280,7 @@ func (m *Memory) CompleteAccountEmailDigest(accountID string, sentCount, sentOve
 	if len(rec.DigestQueue) == 0 {
 		rec.DigestQueue = nil
 		rec.DigestSince = nil
+		rec.DigestNotBefore = nil
 		rec.DigestOverflow = 0
 	} else {
 		t := rec.DigestQueue[0].CreatedAt

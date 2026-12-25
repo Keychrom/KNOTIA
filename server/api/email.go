@@ -29,13 +29,14 @@ const (
 
 // accountEmailView is the private email status shown only to its owner.
 type accountEmailView struct {
-	Email         string          `json:"email"`
-	Verified      bool            `json:"verified"`
-	PendingEmail  string          `json:"pending_email,omitempty"`
-	VerifiedAt    *time.Time      `json:"verified_at,omitempty"`
-	CodeExpiresAt *time.Time      `json:"code_expires_at,omitempty"`
-	NotifyTypes   map[string]bool `json:"notify_types"`
-	Frequency     string          `json:"frequency"`
+	Email         string                `json:"email"`
+	Verified      bool                  `json:"verified"`
+	PendingEmail  string                `json:"pending_email,omitempty"`
+	VerifiedAt    *time.Time            `json:"verified_at,omitempty"`
+	CodeExpiresAt *time.Time            `json:"code_expires_at,omitempty"`
+	NotifyTypes   map[string]bool       `json:"notify_types"`
+	Frequency     string                `json:"frequency"`
+	QuietHours    model.EmailQuietHours `json:"quiet_hours"`
 }
 
 const (
@@ -64,6 +65,13 @@ var defaultEmailNotifyTypes = map[string]bool{
 	"poll_vote":                  false,
 	"scheduled_post":             false,
 	model.NotificationFeedback:   false,
+}
+
+var defaultEmailQuietHours = model.EmailQuietHours{
+	Enabled:               false,
+	Start:                 "22:00",
+	End:                   "07:00",
+	TimezoneOffsetMinutes: 0,
 }
 
 // resolvedEmailNotifyTypes returns all notification types with stored overrides
@@ -130,10 +138,89 @@ func emailFrequencyInterval(frequency string) time.Duration {
 	}
 }
 
+func parseClockMinutes(raw string) (int, bool) {
+	raw = strings.TrimSpace(raw)
+	if len(raw) != 5 || raw[2] != ':' {
+		return 0, false
+	}
+	h, errH := strconv.Atoi(raw[:2])
+	m, errM := strconv.Atoi(raw[3:])
+	if errH != nil || errM != nil || h < 0 || h > 23 || m < 0 || m > 59 {
+		return 0, false
+	}
+	return h*60 + m, true
+}
+
+func formatClockMinutes(minutes int) string {
+	return fmt.Sprintf("%02d:%02d", minutes/60, minutes%60)
+}
+
+func validateEmailQuietHours(q model.EmailQuietHours) (model.EmailQuietHours, bool) {
+	if q.TimezoneOffsetMinutes < -720 || q.TimezoneOffsetMinutes > 840 {
+		return model.EmailQuietHours{}, false
+	}
+	sm, okStart := parseClockMinutes(q.Start)
+	em, okEnd := parseClockMinutes(q.End)
+	if !okStart || !okEnd {
+		return model.EmailQuietHours{}, false
+	}
+	if q.Enabled && sm == em {
+		return model.EmailQuietHours{}, false
+	}
+	return model.EmailQuietHours{
+		Enabled:               q.Enabled,
+		Start:                 formatClockMinutes(sm),
+		End:                   formatClockMinutes(em),
+		TimezoneOffsetMinutes: q.TimezoneOffsetMinutes,
+	}, true
+}
+
+func resolvedEmailQuietHours(rec *model.AccountEmail) model.EmailQuietHours {
+	if rec == nil || rec.QuietHours == nil {
+		return defaultEmailQuietHours
+	}
+	q, ok := validateEmailQuietHours(*rec.QuietHours)
+	if !ok {
+		return defaultEmailQuietHours
+	}
+	return q
+}
+
+// emailQuietHoursActive reports whether now falls inside the enabled local
+// quiet window and, when active, the UTC time at which that window ends.
+func emailQuietHoursActive(q model.EmailQuietHours, now time.Time) (bool, time.Time) {
+	if !q.Enabled {
+		return false, time.Time{}
+	}
+	sm, okStart := parseClockMinutes(q.Start)
+	em, okEnd := parseClockMinutes(q.End)
+	if !okStart || !okEnd || sm == em {
+		return false, time.Time{}
+	}
+	loc := time.FixedZone("quiet", q.TimezoneOffsetMinutes*60)
+	localNow := now.UTC().In(loc)
+	minute := localNow.Hour()*60 + localNow.Minute()
+	var active bool
+	if sm < em {
+		active = minute >= sm && minute < em
+	} else {
+		active = minute >= sm || minute < em
+	}
+	if !active {
+		return false, time.Time{}
+	}
+	endLocal := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), em/60, em%60, 0, 0, loc)
+	if !endLocal.After(localNow) {
+		endLocal = endLocal.AddDate(0, 0, 1)
+	}
+	return true, endLocal.UTC()
+}
+
 func accountEmailViewFor(rec *model.AccountEmail) accountEmailView {
 	view := accountEmailView{
 		NotifyTypes: resolvedEmailNotifyTypes(rec),
 		Frequency:   resolvedEmailFrequency(rec),
+		QuietHours:  resolvedEmailQuietHours(rec),
 	}
 	if rec == nil {
 		return view
@@ -366,10 +453,11 @@ func (s *Server) handleGetEmailPreferences(w http.ResponseWriter, r *http.Reques
 	}
 	rec, _ := s.store.GetAccountEmail(current.ID)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"types":     resolvedEmailNotifyTypes(rec),
-		"defaults":  defaultEmailNotifyTypes,
-		"frequency": resolvedEmailFrequency(rec),
-		"options":   emailFrequencyOptions,
+		"types":       resolvedEmailNotifyTypes(rec),
+		"defaults":    defaultEmailNotifyTypes,
+		"frequency":   resolvedEmailFrequency(rec),
+		"options":     emailFrequencyOptions,
+		"quiet_hours": resolvedEmailQuietHours(rec),
 	})
 }
 
@@ -379,15 +467,16 @@ func (s *Server) handleUpdateEmailPreferences(w http.ResponseWriter, r *http.Req
 		return
 	}
 	var req struct {
-		Types     map[string]bool `json:"types"`
-		Frequency *string         `json:"frequency"`
+		Types      map[string]bool        `json:"types"`
+		Frequency  *string                `json:"frequency"`
+		QuietHours *model.EmailQuietHours `json:"quiet_hours"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
 		return
 	}
-	if len(req.Types) == 0 && req.Frequency == nil {
-		s.writeError(w, newInvalidInput("types or frequency is required"))
+	if len(req.Types) == 0 && req.Frequency == nil && req.QuietHours == nil {
+		s.writeError(w, newInvalidInput("types, frequency or quiet_hours is required"))
 		return
 	}
 	for typ := range req.Types {
@@ -404,6 +493,15 @@ func (s *Server) handleUpdateEmailPreferences(w http.ResponseWriter, r *http.Req
 			return
 		}
 		frequency = freq
+	}
+	var quietHours model.EmailQuietHours
+	if req.QuietHours != nil {
+		q, valid := validateEmailQuietHours(*req.QuietHours)
+		if !valid {
+			s.writeError(w, newInvalidInput("quiet_hours must use HH:MM times, a distinct enabled window and a timezone offset between -720 and 840 minutes"))
+			return
+		}
+		quietHours = q
 	}
 	now := s.clock().UTC()
 	rec, _ := s.store.GetAccountEmail(current.ID)
@@ -423,11 +521,32 @@ func (s *Server) handleUpdateEmailPreferences(w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
+	if req.QuietHours != nil {
+		var err error
+		rec, err = s.store.SetAccountEmailQuietHours(current.ID, quietHours, now)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		// Re-evaluate any delayed delivery so disabling or moving quiet hours
+		// takes effect on the next maintenance run.
+		active, quietEnd := emailQuietHoursActive(quietHours, now)
+		var notBefore *time.Time
+		if active {
+			nb := quietEnd
+			notBefore = &nb
+		}
+		if err := s.store.SetAccountEmailDigestNotBefore(current.ID, notBefore, now); err != nil {
+			s.writeError(w, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"types":     resolvedEmailNotifyTypes(rec),
-		"defaults":  defaultEmailNotifyTypes,
-		"frequency": resolvedEmailFrequency(rec),
-		"options":   emailFrequencyOptions,
+		"types":       resolvedEmailNotifyTypes(rec),
+		"defaults":    defaultEmailNotifyTypes,
+		"frequency":   resolvedEmailFrequency(rec),
+		"options":     emailFrequencyOptions,
+		"quiet_hours": resolvedEmailQuietHours(rec),
 	})
 }
 
@@ -688,13 +807,19 @@ func (s *Server) handleNotificationEmail(n model.Notification) {
 	if err != nil {
 		return
 	}
-	if resolvedEmailFrequency(rec) != emailFrequencyInstant {
-		now := s.clock().UTC()
+	now := s.clock().UTC()
+	quietActive, quietEnd := emailQuietHoursActive(resolvedEmailQuietHours(rec), now)
+	if resolvedEmailFrequency(rec) != emailFrequencyInstant || quietActive {
+		var notBefore *time.Time
+		if quietActive {
+			nb := quietEnd
+			notBefore = &nb
+		}
 		_, _ = s.store.QueueAccountEmailDigest(rec.AccountID, model.EmailDigestEntry{
 			Type:      n.Type,
 			Summary:   notificationSummaryText(n),
 			CreatedAt: now,
-		}, model.MaxEmailDigestEntries, now)
+		}, model.MaxEmailDigestEntries, notBefore, now)
 		return
 	}
 	account, _ := s.store.GetAccount(n.AccountID)
@@ -761,6 +886,9 @@ func (s *Server) ProcessDueEmailDigests(ctx context.Context) {
 			if rec.DigestSince != nil && now.Before(rec.DigestSince.Add(interval)) {
 				continue
 			}
+		}
+		if rec.DigestNotBefore != nil && now.Before(rec.DigestNotBefore.UTC()) {
+			continue
 		}
 		account, err := s.store.GetAccount(rec.AccountID)
 		if err != nil || account == nil || account.Disabled {

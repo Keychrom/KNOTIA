@@ -1,7 +1,7 @@
 # KNOTIA Core — Email Addresses, Login Alerts & SMTP
 
 - Spec: `core/email`
-- Version: 0.4 (v0.8.93)
+- Version: 0.5 (v0.8.94)
 
 KNOTIA can store a private, verified email address per account and send
 login alert emails through an administrator-configured SMTP server.
@@ -164,3 +164,35 @@ Endpoints:
   per hour per account (`429 rate_limited` + `Retry-After`); SMTP disabled
   returns `503 mail_not_configured`; delivery failure returns
   `502 mail_send_failed`.
+
+## 7. Quiet hours / do not disturb (v0.8.94)
+
+Each account email record may store a local-time quiet window:
+
+```json
+"quiet_hours": {
+  "enabled": true,
+  "start": "22:00",
+  "end": "07:00",
+  "timezone_offset_minutes": 540
+}
+```
+
+- Defaults: `enabled: false`, `start: "22:00"`, `end: "07:00"`,
+  `timezone_offset_minutes: 0`.
+- `start` and `end` must be `HH:MM` (00:00–23:59). When enabled they must
+  differ; overnight windows (`start > end`) are supported. The timezone
+  offset is in minutes east of UTC (−720 to 840).
+- `GET /api/v1/accounts/me/email/preferences` returns resolved `quiet_hours`;
+  `PUT` accepts `quiet_hours`, `types`, `frequency` or any combination of the
+  three and re-evaluates `digest_not_before` (when the new window is active the
+  not-before time becomes its end; otherwise pending entries become eligible).
+  `GET /api/v1/accounts/me/email` also includes `quiet_hours`.
+- While the quiet window is active, non-login notification emails are appended
+  to `digest_queue` even with `frequency: "instant"`, and `digest_not_before`
+  holds the UTC end of the current quiet window. Delivery waits until both the
+  quiet window and any hourly/daily digest window have elapsed; the queued
+  entries then go out as one `KNOTIA 通知まとめ（N件）` email.
+- Login alert emails bypass quiet hours and are always sent immediately.
+- Queue entries, quiet hours and the not-before time persist in the snapshot
+  within `account_emails` and are removed with the email record.

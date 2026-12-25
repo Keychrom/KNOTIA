@@ -828,3 +828,16 @@ For viewports `<= 760px`:
   the success notice (or the API error banner on failure).
 - The current `frequency` is loaded from `GET /api/v1/accounts/me/email` when
   the settings card opens and reset on logout.
+
+## 52. Email quiet hours / do not disturb (v0.8.94)
+
+- 設定 → 認証・API → メールアドレス (verified state) adds an おやすみ時間
+  (静音時間帯) block inside the notification section: an enable checkbox and
+  `type="time"` start/end inputs (disabled while the checkbox is off), plus the
+  browser timezone label computed from `-new Date().getTimezoneOffset()`.
+- Saving sends `quiet_hours` together with `types` and `frequency`; the
+  browser's current timezone offset is always attached to `quiet_hours`.
+- The loaded `quiet_hours` come from `GET /api/v1/accounts/me/email` and are
+  reset to the defaults (disabled, 22:00–07:00) on logout.
+- The email notification section uses a メール通知 heading followed by the
+  event checklist heading メール通知するイベント (no duplicate heading).

@@ -79,10 +79,13 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
   address; verified addresses receive login alert emails and per-event
   notification emails according to `GET/PUT
   /api/v1/accounts/me/email/preferences` (`{types: {event: bool}, frequency:
-  "instant"|"hourly"|"daily"}`) when SMTP is configured; `hourly`/`daily`
-  queue notifications and send one combined digest email after the window
-  (login alerts stay immediate). `POST /api/v1/accounts/me/email/test` sends a
-  test email to the verified address; see `core/email.md` §§5–6.
+  "instant"|"hourly"|"daily", quiet_hours: {enabled, start, end,
+  timezone_offset_minutes}}`) when SMTP is configured; `hourly`/`daily`
+  queue notifications and send one combined digest email after the window,
+  quiet hours (HH:MM local window with overnight support) hold notifications
+  until the window ends, and login alerts stay immediate.
+  `POST /api/v1/accounts/me/email/test` sends a test email to the verified
+  address; see `core/email.md` §§5–7.
 - Endpoints marked *required* need a session or token; *optional* endpoints
   use auth only to add viewer state (reactions, bookmarks, poll votes).
   Admin endpoints require an account with role `admin`.

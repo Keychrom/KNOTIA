@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.93 — Email notification digests & test emails (current)
+## v0.8.94 — Email quiet hours / do not disturb (current)
+
+- [x] `model.EmailQuietHours{Enabled,Start,End,TimezoneOffsetMinutes}` on `AccountEmail` plus `DigestNotBefore`; store helpers `SetAccountEmailQuietHours`, `SetAccountEmailDigestNotBefore`, deep-copied `QueueAccountEmailDigest` accepting an optional not-before time; snapshot-persisted and cleared with the email record
+- [x] API `GET/PUT /api/v1/accounts/me/email/preferences` return/accept `quiet_hours` (HH:MM validation, 00:00–23:59, start ≠ end when enabled, UTC offset −720..840, overnight windows supported); PUT accepts `types`, `frequency`, `quiet_hours` or combinations and re-evaluates `digest_not_before`; `GET /api/v1/accounts/me/email` includes `quiet_hours`; meta updated
+- [x] During quiet hours non-login notifications are queued (even in instant mode) and delivery waits for `digest_not_before`; combined with hourly/daily digests both windows must elapse; login alerts bypass quiet hours; disabling/changing quiet hours releases or delays queued entries on the next maintenance run
+- [x] Frontend 設定 → 認証・API → メールアドレス adds おやすみ時間 checkbox, start/end time inputs and browser timezone label; saved together with types/frequency using the browser offset; duplicate section heading fixed
+- [x] Tests `server/api/email_quiet_hours_test.go` (defaults, validation, outside-window immediate mail, quiet queueing + snapshot persistence, release at quiet end, login alert bypass, disable flush, hourly + quiet combined wait, no content leak); docs `core/email.md` v0.5 §7, web-pwa §52, rest-api/meta/READMEs/roadmap, release `0.8.94.json`; svelte-check + build
+
+## v0.8.93 — Email notification digests & test emails
 
 - [x] `AccountEmail.Frequency` (`instant` / `hourly` / `daily`, default `instant`), persisted digest queue (`DigestQueue`, `DigestOverflow` max 50, `DigestSince`, `DigestLastSentAt`, `DigestRetryAt`) with deep-copied store helpers (`SetAccountEmailFrequency`, `QueueAccountEmailDigest`, `CompleteAccountEmailDigest`, `DeferAccountEmailDigest`, `ListAccountEmails`); snapshot-persisted and cleared with the email record
 - [x] `GET/PUT /api/v1/accounts/me/email/preferences` add `frequency` and `options` (PUT accepts `types`, `frequency` or both; validates `instant|hourly|daily`); `GET /api/v1/accounts/me/email` includes resolved `frequency`

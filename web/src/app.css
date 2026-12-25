@@ -9441,6 +9441,41 @@ textarea {
 	max-width: 320px;
 }
 
+.email-quiet-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 10px 12px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--surface-2, rgba(127, 127, 127, 0.06));
+}
+
+.email-quiet-times {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px;
+}
+
+.email-quiet-times .field {
+	gap: 3px;
+	margin: 0;
+}
+
+.email-quiet-times input[type='time'] {
+	max-width: 130px;
+}
+
+.email-quiet-sep {
+	padding-bottom: 6px;
+	color: var(--muted);
+}
+
+.email-quiet-tz {
+	padding-bottom: 7px;
+}
+
 .email-notify-actions {
 	display: flex;
 	flex-wrap: wrap;

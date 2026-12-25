@@ -82,6 +82,7 @@
 		apiBaseLabel,
 		type Account,
 		type AccountEmailStatus,
+		type EmailQuietHours,
 		type CaptchaConfig,
 		type AdminUser,
 		type AdminUserDetail,
@@ -835,7 +836,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.93');
+	let currentVersion = $state('0.8.94');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1719,6 +1720,12 @@
 	let emailError = $state('');
 	let emailNotifyTypes = $state<Record<string, boolean>>({});
 	let emailFrequency = $state('instant');
+	let emailQuietHours = $state<EmailQuietHours>({
+		enabled: false,
+		start: '22:00',
+		end: '07:00',
+		timezone_offset_minutes: 0
+	});
 	let emailPrefsBusy = $state(false);
 	let emailTestBusy = $state(false);
 	let moveTarget = $state('');
@@ -3664,11 +3671,30 @@
 		}
 	}
 
+	function browserTimezoneOffsetMinutes(): number {
+		return -new Date().getTimezoneOffset();
+	}
+
+	function emailTimezoneLabel(offsetMinutes: number): string {
+		const sign = offsetMinutes >= 0 ? '+' : '-';
+		const abs = Math.abs(offsetMinutes);
+		const hours = String(Math.floor(abs / 60)).padStart(2, '0');
+		const minutes = String(abs % 60).padStart(2, '0');
+		return `UTC${sign}${hours}:${minutes}`;
+	}
+
 	async function loadAccountEmail() {
 		try {
 			emailStatus = await api.accountEmail();
 			emailNotifyTypes = { ...(emailStatus.notify_types ?? {}) };
 			emailFrequency = emailStatus.frequency || 'instant';
+			const quiet = emailStatus.quiet_hours;
+			emailQuietHours = {
+				enabled: quiet?.enabled ?? false,
+				start: quiet?.start || '22:00',
+				end: quiet?.end || '07:00',
+				timezone_offset_minutes: browserTimezoneOffsetMinutes()
+			};
 			if (!emailInput && emailStatus.email) emailInput = emailStatus.email;
 		} catch {
 			emailStatus = null;
@@ -3683,10 +3709,22 @@
 		try {
 			const res = await api.updateAccountEmailPreferences({
 				types: emailNotifyTypes,
-				frequency: emailFrequency
+				frequency: emailFrequency,
+				quiet_hours: {
+					...emailQuietHours,
+					timezone_offset_minutes: browserTimezoneOffsetMinutes()
+				}
 			});
 			emailNotifyTypes = { ...(res.types ?? emailNotifyTypes) };
 			emailFrequency = res.frequency || emailFrequency;
+			if (res.quiet_hours) {
+				emailQuietHours = {
+					enabled: res.quiet_hours.enabled,
+					start: res.quiet_hours.start,
+					end: res.quiet_hours.end,
+					timezone_offset_minutes: browserTimezoneOffsetMinutes()
+				};
+			}
 			emailNotice = 'メール通知の設定を保存しました';
 		} catch (e) {
 			emailError = describeError(e);
@@ -4703,6 +4741,12 @@
 		emailError = '';
 		emailNotifyTypes = {};
 		emailFrequency = 'instant';
+		emailQuietHours = {
+			enabled: false,
+			start: '22:00',
+			end: '07:00',
+			timezone_offset_minutes: 0
+		};
 		emailPrefsBusy = false;
 		emailTestBusy = false;
 		timelineViews = [];
@@ -18615,7 +18659,7 @@
 											<p class="muted small">変更待ち: {emailStatus.pending_email}（確認コードを入力してください）</p>
 										{/if}
 										<div class="email-notify-section">
-											<h3>メール通知するイベント</h3>
+											<h3>メール通知</h3>
 											<p class="muted small">
 												確認済みメールアドレスに、選択したイベントの通知メールを送信します。ログイン通知メールもここで切り替えられます。
 											</p>
@@ -18630,6 +18674,40 @@
 													まとめ配信では、最初の通知から設定時間が経過したときに一覧を1通で送信します。ログイン通知は常に即時送信されます。
 												</span>
 											</label>
+											<div class="email-quiet-section">
+												<label class="check-label email-notify-item">
+													<input type="checkbox" bind:checked={emailQuietHours.enabled} />
+													<span>
+														<strong>おやすみ時間（静音時間帯）</strong>
+														<span class="muted small">
+															指定した時間帯は通知メールを送信せず、終了後にまとめて送信します。
+														</span>
+													</span>
+												</label>
+												<div class="email-quiet-times">
+													<label class="field">
+														開始
+														<input
+															type="time"
+															bind:value={emailQuietHours.start}
+															disabled={!emailQuietHours.enabled} />
+													</label>
+													<span class="email-quiet-sep">〜</span>
+													<label class="field">
+														終了
+														<input
+															type="time"
+															bind:value={emailQuietHours.end}
+															disabled={!emailQuietHours.enabled} />
+													</label>
+													<span class="muted small email-quiet-tz">
+														タイムゾーン: {emailTimezoneLabel(browserTimezoneOffsetMinutes())}
+													</span>
+												</div>
+												<p class="muted small">
+													ログイン通知メールはおやすみ時間中も即時送信されます。まとめ配信と併用する場合は、まとめ時間とおやすみ時間の両方が過ぎてから送信されます。
+												</p>
+											</div>
 											<h3>メール通知するイベント</h3>
 											<div class="email-notify-grid">
 												{#each PUSH_PREF_TYPES as pref (pref.key)}

@@ -518,3 +518,30 @@ For viewports `<= 760px`:
   key `quote:<post id>`.
 - Editing a post accepts CW up to 300 characters; revision history displays
   the CW of previous versions.
+
+## 26. Motion system and animation preference (v0.8.67)
+
+- A CSS-only motion layer (`app.css`) defines `--motion-fast` 140ms,
+  `--motion-base` 220ms, `--motion-slow` 340ms and eased entry keyframes
+  (`knotia-fade-in`, `knotia-fade-up`, `knotia-fade-down`, `knotia-pop-in`,
+  `knotia-window-in`, `knotia-drawer-left`, `knotia-pill-pop`).
+- Entry animations with delays use `animation-fill-mode: backwards` so normal
+  hover/active transforms still apply after the animation ends. Motion is
+  limited to `transform`/`opacity` and short durations; there is no JavaScript
+  animation loop.
+- Animated elements include: `.center > section`, posts, notification/log
+  rows, settings/admin cards with 30–90ms stagger, overview stat cards and
+  alerts with stagger, modal/dialog and window backdrops/cards, lightbox
+  viewer, mobile drawer/backdrop, banners, announcement banners, new-posts
+  pill, composer panels, CW/poll editors, reply boxes, settings subtabs.
+  Hover/press transitions cover buttons, chips, nav/tab items, reaction pills,
+  tags, media controls, poll options, avatars and nav icons; inputs/selects/
+  textareas transition border/background.
+- Settings → 表示設定 → テーマ・外観 has an 「アニメーション効果」 checkbox.
+  State is stored in localStorage `knotia-motion` (`1` or `0`); the root
+  element carries `data-motion="on"` or `"off"`. When unset, the initial value
+  follows `prefers-reduced-motion: reduce`. `:root[data-motion='off']` sets
+  `animation: none !important` and `transition: none !important` for all
+  elements and pseudo-elements, including existing MFM emoji animations.
+  Under `prefers-reduced-motion: reduce`, the same suppression applies unless
+  the user explicitly chose `data-motion="on"`.

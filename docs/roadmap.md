@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.66 — Content warnings (CW), spoiler collapse & reply CW (current)
+## v0.8.67 — Global UI motion system & appearance toggle (current)
+
+- [x] CSS motion system (`web/src/app.css`): keyframes `knotia-fade-in/fade-up/fade-down/pop-in/window-in/drawer-left/pill-pop`, timing variables (140/220/340ms), `backwards` fill for entry animations
+- [x] Coverage: section/view fade, post/notification/log entry, settings/admin card & overview stat-card/alert stagger, modal/window/lightbox/mobile-drawer entrances, banners/pills/panels, hover lift + press scale on buttons/chips/nav/tabs, avatar and nav-icon hover, form control transitions
+- [x] Appearance toggle: 「アニメーション効果」 checkbox in Settings → 表示設定 → テーマ・外観; `animationsEnabled` state, `applyAnimations()` sets `<html data-motion="on|off">` and persists `knotia-motion` (`1`/`0`); defaults to OS `prefers-reduced-motion` when unset; CSS disables all animations/transitions when off (and under OS reduced motion unless explicitly on)
+- [x] Release `0.8.67.json`; web-pwa §26; READMEs/roadmap; svelte-check + build + full Go tests; temp browser verification of data-motion, computed animation-name and persistence
+
+## v0.8.66 — Content warnings (CW), spoiler collapse & reply CW
 
 - [x] Backend: `interop.NormalizeContentWarning` / `MaxContentWarningRunes=300`; `CreatePost`, `EditPost`, `ReplyWithWarning` (Reply wrapper kept) validate/trim CW and set it on local/remote/AP replies and adapter publish requests; `POST /posts/{id}/reply` accepts `content_warning`; drafts validate CW length
 - [x] Federation: ActivityPub Note `summary` ↔ CW (Create/Update already wired, covered by tests); KNP post JSON/updates carry CW; personal Nostr signing adds NIP-36 `content-warning` tag

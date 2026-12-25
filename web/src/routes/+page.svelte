@@ -422,6 +422,7 @@
 	let theme = $state<'dark' | 'light'>('dark');
 	let themeMode = $state<'dark' | 'light' | 'auto'>('dark');
 	let compactMode = $state(false);
+	let animationsEnabled = $state(true);
 	let systemThemeQuery: MediaQueryList | null = null;
 	let mobileMenuOpen = $state(false);
 	let installPrompt = $state<BeforeInstallPromptEvent | null>(null);
@@ -794,7 +795,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.66');
+	let currentVersion = $state('0.8.67');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1723,6 +1724,12 @@
 			systemThemeQuery.addEventListener('change', handleSystemThemeChange);
 		}
 		applyCompact(localStorage.getItem('knotia-compact') === '1');
+		const savedMotion = localStorage.getItem('knotia-motion');
+		const prefersReducedMotion =
+			typeof window !== 'undefined' &&
+			typeof window.matchMedia === 'function' &&
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		applyAnimations(savedMotion === null ? !prefersReducedMotion : savedMotion === '1');
 		loadNavConfig();
 		loadChatUnreadStore();
 		const savedFilter = localStorage.getItem('knotia-timeline-filter') ?? '';
@@ -1862,6 +1869,16 @@
 		document.documentElement.dataset.density = enabled ? 'compact' : 'comfortable';
 		try {
 			localStorage.setItem('knotia-compact', enabled ? '1' : '0');
+		} catch {
+			// ignore storage errors
+		}
+	}
+
+	function applyAnimations(enabled: boolean) {
+		animationsEnabled = enabled;
+		document.documentElement.dataset.motion = enabled ? 'on' : 'off';
+		try {
+			localStorage.setItem('knotia-motion', enabled ? '1' : '0');
 		} catch {
 			// ignore storage errors
 		}
@@ -15120,6 +15137,16 @@
 												onchange={(e) => applyCompact((e.currentTarget as HTMLInputElement).checked)} />
 											コンパクト表示（投稿の余白を詰める）
 										</label>
+										<label class="check-label" style="margin-top: 6px">
+											<input
+												type="checkbox"
+												checked={animationsEnabled}
+												onchange={(e) => applyAnimations((e.currentTarget as HTMLInputElement).checked)} />
+											アニメーション効果（画面遷移・ホバーなどに控えめな動きを付ける）
+										</label>
+										<p class="muted small" style="margin: 4px 0 0">
+											オフにするとアニメーションとトランジションをすべて無効化します。OS の「動きを減らす」設定は未指定時に自動で尊重されます。
+										</p>
 									</div>
 									<div class="field">
 										アクセントカラー

@@ -7947,3 +7947,314 @@ body {
 .reply-box .cw-input {
 	margin: 4px 0;
 }
+
+/* ---------- v0.8.67: motion system & animation toggle ---------- */
+
+:root {
+	--motion-fast: 140ms;
+	--motion-base: 220ms;
+	--motion-slow: 340ms;
+	--motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+	--motion-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes knotia-fade-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@keyframes knotia-fade-up {
+	from {
+		opacity: 0;
+		transform: translateY(8px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes knotia-fade-down {
+	from {
+		opacity: 0;
+		transform: translateY(-8px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes knotia-pop-in {
+	from {
+		opacity: 0;
+		transform: scale(0.96) translateY(6px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes knotia-window-in {
+	from {
+		opacity: 0;
+		transform: translateY(14px) scale(0.985);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes knotia-drawer-left {
+	from {
+		opacity: 0;
+		transform: translateX(-26px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes knotia-pill-pop {
+	from {
+		opacity: 0;
+		transform: translateY(-8px) scale(0.94);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+/* View & list entry animations */
+.center > section {
+	animation: knotia-fade-in var(--motion-base) var(--motion-ease) backwards;
+}
+
+.post {
+	animation: knotia-fade-up var(--motion-base) var(--motion-ease) backwards;
+	transition: background-color var(--motion-fast) ease;
+}
+
+.notif-row,
+.log-item {
+	animation: knotia-fade-up 200ms var(--motion-ease) backwards;
+}
+
+.window-section > .settings-card,
+.admin-main > .settings-card {
+	animation: knotia-fade-up 200ms var(--motion-ease) backwards;
+}
+
+.window-section > .settings-card:nth-child(2),
+.admin-main > .settings-card:nth-child(2) {
+	animation-delay: 30ms;
+}
+
+.window-section > .settings-card:nth-child(3),
+.admin-main > .settings-card:nth-child(3) {
+	animation-delay: 60ms;
+}
+
+.window-section > .settings-card:nth-child(4),
+.admin-main > .settings-card:nth-child(4) {
+	animation-delay: 90ms;
+}
+
+.stat-grid > * {
+	animation: knotia-fade-up 240ms var(--motion-spring) backwards;
+}
+
+.stat-grid > *:nth-child(2) {
+	animation-delay: 20ms;
+}
+
+.stat-grid > *:nth-child(3) {
+	animation-delay: 40ms;
+}
+
+.stat-grid > *:nth-child(4) {
+	animation-delay: 60ms;
+}
+
+.stat-grid > *:nth-child(5) {
+	animation-delay: 80ms;
+}
+
+.stat-grid > *:nth-child(6) {
+	animation-delay: 100ms;
+}
+
+.stat-grid > *:nth-child(n + 7) {
+	animation-delay: 120ms;
+}
+
+.admin-alert {
+	animation: knotia-fade-up 200ms var(--motion-ease) backwards;
+}
+
+.admin-alert:nth-child(2) {
+	animation-delay: 40ms;
+}
+
+.admin-alert:nth-child(3) {
+	animation-delay: 80ms;
+}
+
+/* Overlays, windows & drawers */
+.modal-backdrop,
+.window-backdrop,
+.lightbox-backdrop,
+.mobile-drawer-backdrop {
+	animation: knotia-fade-in 160ms ease backwards;
+}
+
+.modal-card,
+.lightbox-viewer {
+	animation: knotia-pop-in 210ms var(--motion-spring) backwards;
+}
+
+.app-window {
+	animation: knotia-window-in 260ms var(--motion-spring) backwards;
+}
+
+.mobile-drawer {
+	animation: knotia-drawer-left 240ms var(--motion-spring) backwards;
+}
+
+.banner,
+.announcement-banner,
+.new-posts-pill,
+.feed-filter-editor,
+.composer-emoji-panel,
+.composer-preview,
+.poll-editor,
+.cw-editor,
+.quote-preview,
+.reply-box,
+.settings-subtabs {
+	animation: knotia-fade-down 190ms var(--motion-ease) backwards;
+}
+
+/* Interactive transitions */
+button,
+.chip,
+.nav-item,
+.window-tab,
+.window-subtab,
+.mobile-drawer-item,
+.profile-tab,
+.reaction-pill,
+.tag,
+.media-open,
+.media-expand,
+.accent-swatch,
+.poll-option,
+.admin-user-open {
+	transition:
+		background-color var(--motion-fast) ease,
+		color var(--motion-fast) ease,
+		border-color var(--motion-fast) ease,
+		box-shadow var(--motion-fast) ease,
+		transform var(--motion-fast) var(--motion-ease),
+		opacity var(--motion-fast) ease;
+}
+
+.chip:not(:disabled):active,
+.ghost:not(:disabled):active,
+.primary:not(:disabled):active,
+.icon-btn:not(:disabled):active,
+.window-tab:not(:disabled):active,
+.window-subtab:not(:disabled):active,
+.nav-item:not(:disabled):active,
+.mobile-drawer-item:not(:disabled):active,
+.reaction-pill:not(:disabled):active,
+.tag:not(:disabled):active,
+.poll-option:not(:disabled):active,
+.media-open:not(:disabled):active,
+.media-expand:not(:disabled):active,
+.admin-user-open:not(:disabled):active {
+	transform: scale(0.965);
+}
+
+.ghost:not(:disabled):hover,
+.icon-btn:not(:disabled):hover {
+	transform: translateY(-1px);
+}
+
+.ghost:not(:disabled):active,
+.icon-btn:not(:disabled):active {
+	transform: translateY(0) scale(0.96);
+}
+
+.reaction-pill:hover {
+	transform: translateY(-1px) scale(1.03);
+}
+
+.stat-card-link:hover {
+	transform: translateY(-2px);
+	box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+}
+
+.stat-card-link:active {
+	transform: scale(0.97);
+}
+
+.avatar-btn {
+	transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+.avatar-btn:hover {
+	transform: scale(1.04);
+}
+
+.avatar-btn:active {
+	transform: scale(0.97);
+}
+
+.nav-item svg,
+.window-tab svg {
+	transition: transform var(--motion-fast) var(--motion-ease);
+}
+
+.nav-item:hover svg,
+.nav-item.active svg,
+.window-tab:hover svg,
+.window-tab.active svg {
+	transform: scale(1.06);
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='file']),
+select,
+textarea {
+	transition:
+		border-color var(--motion-fast) ease,
+		box-shadow var(--motion-fast) ease,
+		background-color var(--motion-fast) ease;
+}
+
+/* Motion off switch (user setting) and OS reduced-motion preference */
+:root[data-motion='off'] *,
+:root[data-motion='off'] *::before,
+:root[data-motion='off'] *::after {
+	animation: none !important;
+	transition: none !important;
+	scroll-behavior: auto !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:root:not([data-motion='on']) *,
+	:root:not([data-motion='on']) *::before,
+	:root:not([data-motion='on']) *::after {
+		animation: none !important;
+		transition: none !important;
+		scroll-behavior: auto !important;
+	}
+}

@@ -299,6 +299,15 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.clock().UTC()
+	if s.store.TOTPEnabled(account.ID) {
+		challengeToken, expiresAt := s.createTOTPChallenge(account.ID, now)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"totp_required":   true,
+			"challenge_token": challengeToken,
+			"expires_at":      expiresAt,
+		})
+		return
+	}
 	s.store.RecordLogin(account.ID, now)
 	token, _ := s.store.CreateSession(account.ID, now, sessionTTL)
 	s.setSessionCookie(w, r, token)

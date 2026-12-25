@@ -111,6 +111,7 @@ type Server struct {
 	concrntService    ConcrntService
 	passkeys          *passkeyService
 	loginLimiter      *rateLimiter
+	twoFactorLimiter  *rateLimiter
 	registerLimiter   *rateLimiter
 	feedbackLimiter   *rateLimiter
 	mediaStorage      mediapkg.Storage
@@ -138,6 +139,8 @@ type Server struct {
 	pushMu            sync.Mutex
 	startedAt         time.Time
 	webhookDispatcher *webhooks.Dispatcher
+	totpMu            sync.Mutex
+	totpChallenges    map[string]totpChallenge
 }
 
 // SetCORSOrigin changes the allowed browser origin at runtime.
@@ -299,7 +302,9 @@ func New(
 		hub:               newEventHub(),
 		startedAt:         clock().UTC(),
 		webhookDispatcher: webhooks.NewDispatcher(st, domain, logger, clock),
+		totpChallenges:    make(map[string]totpChallenge),
 		loginLimiter:      newRateLimiter(5, 5*time.Minute),
+		twoFactorLimiter:  newRateLimiter(10, 5*time.Minute),
 		registerLimiter:   newRateLimiter(10, time.Hour),
 		feedbackLimiter:   newRateLimiter(10, time.Hour),
 	}
@@ -335,6 +340,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
 	mux.HandleFunc("GET /api/v1/auth/registration", s.handleRegistrationInfo)
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
+	s.registerTwoFactorRoutes(mux)
 	mux.HandleFunc("POST /api/v1/auth/password-reset", s.handlePasswordReset)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)

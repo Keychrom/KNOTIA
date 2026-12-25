@@ -294,6 +294,7 @@ func (s *Server) handleAdminAnonymizeUser(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
+	s.store.DisableTOTP(targetID)
 	s.audit(current, "user.anonymize", "account", targetID, "username="+account.Username)
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
 	writeJSON(w, http.StatusOK, s.adminUserSummary(updated))

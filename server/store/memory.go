@@ -94,6 +94,10 @@ type Memory struct {
 	webhookDeliveries        []model.WebhookDelivery
 	customEmojis             map[string]*model.CustomEmoji
 	customEmojiOrder         []string
+	totpSecrets              map[string]string
+	totpRecovery             map[string][]string
+	totpLastStep             map[string]int64
+	totpPending              map[string]*model.TOTPSetup
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -154,6 +158,10 @@ func NewMemory() *Memory {
 		pushPrefs:             make(map[string]*model.PushPreference),
 		webhooks:              make(map[string]*model.Webhook),
 		customEmojis:          make(map[string]*model.CustomEmoji),
+		totpSecrets:           make(map[string]string),
+		totpRecovery:          make(map[string][]string),
+		totpLastStep:          make(map[string]int64),
+		totpPending:           make(map[string]*model.TOTPSetup),
 		federationMode:        FederationModeOpen,
 		blockedInstances:      make(map[string]bool),
 		allowedInstances:      make(map[string]bool),

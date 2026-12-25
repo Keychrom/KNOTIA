@@ -86,6 +86,7 @@
 		type AdminMediaItem,
 		type AdminOverview,
 		type AdminSystemStatus,
+		type TwoFactorStatus,
 		type AdminCustomEmoji,
 		type CustomEmojiInfo,
 		type AdminWebhook,
@@ -225,6 +226,7 @@
 			{ key: 'chats', label: 'チャット連携' }
 		],
 		security: [
+			{ key: 'twofactor', label: '2段階認証（TOTP）' },
 			{ key: 'passkeys', label: 'パスキー（WebAuthn）' },
 			{ key: 'tokens', label: 'API トークン' }
 		],
@@ -441,6 +443,8 @@
 	let authResetCode = $state('');
 	let authNotice = $state('');
 	let authBusy = $state(false);
+	let twoFactorChallenge = $state<{ token: string; expiresAt?: string } | null>(null);
+	let twoFactorCode = $state('');
 	let registrationInfo = $state<RegistrationPolicyInfo>({
 		policy: 'open',
 		configured_policy: 'open',
@@ -801,7 +805,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.73');
+	let currentVersion = $state('0.8.74');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1004,6 +1008,15 @@
 	let passkeys = $state<PasskeyInfo[]>([]);
 	let passkeysEnabled = $state(false);
 	let passkeyBusy = $state(false);
+	let twoFactorStatus = $state<TwoFactorStatus | null>(null);
+	let twoFactorSetupData = $state<{ secret: string; otpauth_url: string; expires_at: string } | null>(null);
+	let twoFactorSetupCode = $state('');
+	let twoFactorSetupBusy = $state(false);
+	let twoFactorRecoveryCodes = $state<string[]>([]);
+	let twoFactorDisablePassword = $state('');
+	let twoFactorDisableCode = $state('');
+	let twoFactorDisableBusy = $state(false);
+	let twoFactorNotice = $state('');
 	let feeds = $state<FeedInfo[]>([]);
 	let feedPosts = $state<PostView[]>([]);
 	let feedUrl = $state('');
@@ -2919,6 +2932,116 @@
 		}
 	}
 
+	async function submitTwoFactor() {
+		if (authBusy || !twoFactorChallenge) return;
+		error = '';
+		authNotice = '';
+		const code = twoFactorCode.trim();
+		if (!code) {
+			error = '認証コードまたはリカバリーコードを入力してください。';
+			return;
+		}
+		authBusy = true;
+		try {
+			const res = await api.loginTwoFactor(twoFactorChallenge.token, code);
+			twoFactorChallenge = null;
+			twoFactorCode = '';
+			authPassword = '';
+			authUsername = '';
+			me = res.account;
+			view = 'home';
+			if (res.used_recovery_code) {
+				notice = `リカバリーコードを使用しました（残り ${res.recovery_codes_remaining ?? 0} 件）`;
+			}
+			await afterLogin();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			authBusy = false;
+		}
+	}
+
+	function cancelTwoFactor() {
+		twoFactorChallenge = null;
+		twoFactorCode = '';
+		error = '';
+		authNotice = '';
+	}
+
+	async function loadTwoFactorStatus() {
+		try {
+			twoFactorStatus = await api.twoFactorStatus();
+		} catch {
+			twoFactorStatus = null;
+		}
+	}
+
+	async function copyTwoFactorText(value: string, message: string) {
+		try {
+			await navigator.clipboard.writeText(value);
+			twoFactorNotice = message;
+		} catch {
+			error = 'クリップボードにコピーできませんでした';
+		}
+	}
+
+	async function startTwoFactorSetup() {
+		if (twoFactorSetupBusy) return;
+		twoFactorSetupBusy = true;
+		error = '';
+		twoFactorNotice = '';
+		try {
+			twoFactorSetupData = await api.twoFactorSetup();
+			twoFactorSetupCode = '';
+			twoFactorRecoveryCodes = [];
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			twoFactorSetupBusy = false;
+		}
+	}
+
+	async function confirmTwoFactorSetup() {
+		if (twoFactorSetupBusy) return;
+		const code = twoFactorSetupCode.trim();
+		if (!code) return;
+		twoFactorSetupBusy = true;
+		error = '';
+		twoFactorNotice = '';
+		try {
+			const res = await api.twoFactorConfirm(code);
+			twoFactorRecoveryCodes = res.recovery_codes ?? [];
+			twoFactorSetupData = null;
+			twoFactorSetupCode = '';
+			twoFactorNotice = '2段階認証を有効にしました。リカバリーコードを安全な場所に保管してください。';
+			await loadTwoFactorStatus();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			twoFactorSetupBusy = false;
+		}
+	}
+
+	async function disableTwoFactor() {
+		if (twoFactorDisableBusy) return;
+		twoFactorDisableBusy = true;
+		error = '';
+		twoFactorNotice = '';
+		try {
+			await api.twoFactorDisable(twoFactorDisablePassword, twoFactorDisableCode.trim());
+			twoFactorDisablePassword = '';
+			twoFactorDisableCode = '';
+			twoFactorRecoveryCodes = [];
+			twoFactorSetupData = null;
+			twoFactorNotice = '2段階認証を無効にしました';
+			await loadTwoFactorStatus();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			twoFactorDisableBusy = false;
+		}
+	}
+
 	async function loadPasskeys() {
 		try {
 			const res = await api.listPasskeys();
@@ -3918,6 +4041,8 @@
 
 	function setAuthMode(mode: 'login' | 'register' | 'reset') {
 		authMode = mode;
+		twoFactorChallenge = null;
+		twoFactorCode = '';
 		error = '';
 		authNotice = '';
 		if (mode === 'register') void loadRegistrationInfo();
@@ -3969,6 +4094,15 @@
 			}
 			if (authMode === 'login') {
 				const res = await api.login(username, authPassword);
+				if (res.totp_required) {
+					twoFactorChallenge = { token: res.challenge_token ?? '', expiresAt: res.expires_at };
+					twoFactorCode = '';
+					authPassword = '';
+					return;
+				}
+				if (!res.account) {
+					throw new Error('ログイン応答が不正です');
+				}
 				me = res.account;
 				authPassword = '';
 				authUsername = '';
@@ -7247,6 +7381,7 @@
 	function selectSettingsSection(section: SettingsSection, sub?: string) {
 		settingsSection = section;
 		mobileSettingsDetail = true;
+		if (section === 'security') void loadTwoFactorStatus();
 		const items = settingsSubItems(section);
 		if (items.length === 0) {
 			settingsSub = '';
@@ -7286,7 +7421,13 @@
 		void loadAtprotoSessionStatus();
 		if (concrntReady) void loadConcrntCommunities();
 		try {
-			await Promise.all([loadTokens(), loadPasskeys(), loadSafety(), loadMediaLibrary()]);
+			await Promise.all([
+				loadTokens(),
+				loadPasskeys(),
+				loadTwoFactorStatus(),
+				loadSafety(),
+				loadMediaLibrary()
+			]);
 			me = await api.me();
 			syncProfileForm();
 		} catch (e) {
@@ -12200,7 +12341,31 @@
 			</div>
 			{#if error}<div class="banner error" role="alert">{error}</div>{/if}
 			{#if authNotice}<div class="banner info" role="status">{authNotice}</div>{/if}
-			{#if authMode === 'register' && registrationInfo.closed}
+			{#if twoFactorChallenge}
+				<div class="banner info" role="status">
+					2段階認証が必要です。認証アプリの6桁コード、またはリカバリーコードを入力してください。
+				</div>
+				<form
+					onsubmit={(e) => {
+						e.preventDefault();
+						void submitTwoFactor();
+					}}>
+					<label class="field">
+						認証コード / リカバリーコード
+						<input
+							bind:value={twoFactorCode}
+							autocomplete="one-time-code"
+							placeholder="123456 または ABCDE-FGHIJ"
+							spellcheck="false" />
+					</label>
+					<button class="primary auth-submit" type="submit" disabled={authBusy}>
+						{authBusy ? '確認中…' : '認証してログイン'}
+					</button>
+				</form>
+				<button class="ghost auth-submit" type="button" onclick={cancelTwoFactor} disabled={authBusy}>
+					ログインに戻る
+				</button>
+			{:else if authMode === 'register' && registrationInfo.closed}
 				<div class="banner info" role="status">
 					現在、このサーバーは新規登録を受け付けていません。既存のアカウントでログインしてください。
 				</div>
@@ -16905,6 +17070,162 @@
 								</div>
 					{:else if settingsSection === 'security'}
 						<div class="window-section">
+								<div class="settings-card {settingsSub === 'twofactor' ? '' : 'subpage-hidden'}">
+									<h2><Icon name="shield" size={16} /> 2段階認証（TOTP）</h2>
+									<p class="muted small">
+										認証アプリ（Google Authenticator、1Password など）の6桁コードをパスワードログイン時に要求します。
+										パスキーでログインする場合は追加のコードは不要です。
+									</p>
+									{#if twoFactorNotice}
+										<div class="banner info" style="margin: 8px 0" role="status">{twoFactorNotice}</div>
+									{/if}
+									{#if twoFactorRecoveryCodes.length > 0}
+										<div class="twofactor-recovery-box">
+											<strong>リカバリーコード（この画面でのみ表示されます）</strong>
+											<p class="muted small">
+												認証アプリを紛失した場合に1回ずつ使用できます。安全な場所に保存してください。
+											</p>
+											<div class="twofactor-code-grid">
+												{#each twoFactorRecoveryCodes as recoveryCode (recoveryCode)}
+													<code>{recoveryCode}</code>
+												{/each}
+											</div>
+											<div class="composer-row" style="gap: 8px; margin-top: 8px; flex-wrap: wrap">
+												<button
+													class="ghost sm"
+													type="button"
+													onclick={() =>
+														void copyTwoFactorText(
+															twoFactorRecoveryCodes.join('\n'),
+															'リカバリーコードをコピーしました'
+														)}>
+													すべてコピー
+												</button>
+												<button class="ghost sm" type="button" onclick={() => (twoFactorRecoveryCodes = [])}>
+													閉じる
+												</button>
+											</div>
+										</div>
+									{/if}
+									{#if twoFactorStatus?.totp_enabled}
+										<div class="twofactor-status-row">
+											<span class="vis-tag webhook-enabled">有効</span>
+											<span class="muted small">
+												残りリカバリーコード: {twoFactorStatus.recovery_codes_remaining} 件
+											</span>
+										</div>
+										<p class="muted small">
+											無効にするにはパスワードと、現在の認証コードまたはリカバリーコードを入力してください。
+										</p>
+										<div class="twofactor-disable-form">
+											<label class="field">
+												パスワード
+												<input
+													type="password"
+													bind:value={twoFactorDisablePassword}
+													autocomplete="current-password" />
+											</label>
+											<label class="field">
+												認証コード / リカバリーコード
+												<input
+													bind:value={twoFactorDisableCode}
+													autocomplete="one-time-code"
+													placeholder="123456 または ABCDE-FGHIJ"
+													spellcheck="false" />
+											</label>
+											<button
+												class="ghost sm"
+												type="button"
+												onclick={() => void disableTwoFactor()}
+												disabled={twoFactorDisableBusy ||
+													!twoFactorDisablePassword ||
+													!twoFactorDisableCode.trim()}>
+												{twoFactorDisableBusy ? '無効化中…' : '2段階認証を無効にする'}
+											</button>
+										</div>
+									{:else if twoFactorSetupData}
+										<div class="twofactor-setup">
+											<p class="muted small">
+												認証アプリに次のシークレットを登録するか、otpauth URI をインポートしてください（有効期限:
+												{new Date(twoFactorSetupData.expires_at).toLocaleString('ja-JP')}）。
+											</p>
+											<div class="field">
+												シークレット
+												<div class="twofactor-copy-row">
+													<code>{twoFactorSetupData.secret}</code>
+													<button
+														class="ghost sm"
+														type="button"
+														onclick={() =>
+															void copyTwoFactorText(
+																twoFactorSetupData?.secret ?? '',
+																'シークレットをコピーしました'
+															)}>
+														コピー
+													</button>
+												</div>
+											</div>
+											<div class="field">
+												otpauth URI
+												<div class="twofactor-copy-row">
+													<code class="twofactor-uri">{twoFactorSetupData.otpauth_url}</code>
+													<button
+														class="ghost sm"
+														type="button"
+														onclick={() =>
+															void copyTwoFactorText(
+																twoFactorSetupData?.otpauth_url ?? '',
+																'otpauth URI をコピーしました'
+															)}>
+														コピー
+													</button>
+												</div>
+											</div>
+											<label class="field">
+												認証アプリに表示された6桁コード
+												<input
+													bind:value={twoFactorSetupCode}
+													maxlength="6"
+													inputmode="numeric"
+													autocomplete="one-time-code"
+													placeholder="123456" />
+											</label>
+											<div class="composer-row" style="gap: 8px; flex-wrap: wrap">
+												<button
+													class="primary sm"
+													type="button"
+													onclick={() => void confirmTwoFactorSetup()}
+													disabled={twoFactorSetupBusy || !twoFactorSetupCode.trim()}>
+													{twoFactorSetupBusy ? '確認中…' : '確認して有効にする'}
+												</button>
+												<button
+													class="ghost sm"
+													type="button"
+													onclick={() => {
+														twoFactorSetupData = null;
+														twoFactorSetupCode = '';
+													}}
+													disabled={twoFactorSetupBusy}>
+													キャンセル
+												</button>
+											</div>
+										</div>
+									{:else}
+										<div class="twofactor-status-row">
+											<span class="vis-tag webhook-disabled">無効</span>
+											{#if twoFactorStatus?.setup_pending}
+												<span class="muted small">セットアップ途中</span>
+											{/if}
+										</div>
+										<button
+											class="primary sm"
+											type="button"
+											onclick={() => void startTwoFactorSetup()}
+											disabled={twoFactorSetupBusy}>
+											{twoFactorSetupBusy ? '準備中…' : '2段階認証をセットアップ'}
+										</button>
+									{/if}
+								</div>
 								<div class="settings-card {settingsSub === 'passkeys' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="lock" size={16} /> パスキー（WebAuthn）</h2>
 									{#if !passkeysEnabled}

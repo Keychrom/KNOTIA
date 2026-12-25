@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.73 — Federated custom emoji: ActivityPub Emoji tags, KNP emoji_url & remote rendering (current)
+## v0.8.74 — TOTP two-factor authentication: enrollment, login challenge & recovery codes (current)
+
+- [x] `server/auth/totp.go`: RFC 6238 SHA-1 6-digit/30s TOTP (20-byte Base32 secret, ±1 step skew), otpauth URL, 8 recovery codes (`XXXXX-XXXXX`) with SHA-256 hashes and normalization
+- [x] Store: pending setup, enabled secrets, recovery hashes, step replay protection; snapshot persistence `totp_secrets` / `totp_recovery_codes`; clear on disable/anonymize
+- [x] API: GET `/api/v1/auth/2fa`, POST `/auth/2fa/totp/setup|confirm|disable`, POST `/auth/login/2fa`; password login returns `totp_required` challenge (5 min, 5 attempts) for TOTP accounts; replay protection per step; recovery code single use; dedicated 2FA rate limiter
+- [x] Frontend: login second-factor form (TOTP or recovery code); Settings → セキュリティ → 2段階認証（TOTP） with setup (secret + otpauth URI copy, code confirm), one-time recovery codes, status, disable form; CSS
+- [x] Tests `server/auth/totp_test.go` (RFC vectors, skew, recovery), `server/api/two_factor_test.go`, `server/store/totp_test.go`; spec `core/two-factor.md`, web-pwa §32, rest-api/READMEs/roadmap/meta; release `0.8.74.json`; svelte-check + build
+
+## v0.8.73 — Federated custom emoji: ActivityPub Emoji tags, KNP emoji_url & remote rendering
 
 - [x] ActivityPub outbound: `Note.tag` Emoji entries (`type`, `name:":shortcode:"`, `icon.url` absolute) for enabled catalog shortcodes in `Create`/`Update`; EmojiReact and Undo EmojiReact carry the same tags
 - [x] ActivityPub inbound: Note Emoji tags stored as `Post.EmojiURLs` on Create/Update via `/ap/media?url=` proxy

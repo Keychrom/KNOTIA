@@ -8708,3 +8708,84 @@ textarea {
 		flex: 1;
 	}
 }
+
+/* ---------- v0.8.74: TOTP two-factor authentication ---------- */
+
+.twofactor-status-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin: 10px 0;
+}
+
+.twofactor-disable-form {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.twofactor-disable-form button {
+	justify-self: start;
+}
+
+.twofactor-setup {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 10px;
+}
+
+.twofactor-copy-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.twofactor-copy-row code {
+	flex: 1;
+	min-width: 0;
+	padding: 6px 8px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--bg-elev);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+	user-select: all;
+}
+
+.twofactor-copy-row .twofactor-uri {
+	font-size: 11px;
+}
+
+.twofactor-code-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+	gap: 6px;
+	margin-top: 8px;
+}
+
+.twofactor-code-grid code {
+	padding: 6px 8px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--bg-elev);
+	text-align: center;
+	user-select: all;
+}
+
+.twofactor-recovery-box {
+	margin: 10px 0;
+	padding: 12px;
+	border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+	border-radius: 12px;
+	background: var(--bg-elev-2);
+}
+
+@media (max-width: 640px) {
+	.twofactor-disable-form {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

@@ -32,7 +32,9 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
   `Authorization: Bearer <token>`. `GET /api/v1/auth/tokens` lists tokens and
   `DELETE /api/v1/auth/tokens/{id}` revokes one.
 - **Session cookies:** `POST /api/v1/auth/login` (or register) sets an HttpOnly
-  session cookie; browser clients use `credentials: 'include'`.
+  session cookie; browser clients use `credentials: 'include'`. Accounts with
+  TOTP enabled receive `{ totp_required, challenge_token, expires_at }` and
+  complete login via `POST /api/v1/auth/login/2fa`; see `core/two-factor.md`.
 - Endpoints marked *required* need a session or token; *optional* endpoints
   use auth only to add viewer state (reactions, bookmarks, poll votes).
   Admin endpoints require an account with role `admin`.

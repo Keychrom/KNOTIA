@@ -598,3 +598,13 @@ For viewports `<= 760px`:
   images in post bodies, quoted posts and quote previews.
 - Allowed emoji image URLs: `http(s)://`, `/media/` and `/ap/media?` (the
   ActivityPub media proxy). Text is HTML-escaped before replacement.
+
+## 32. Two-factor authentication UI (v0.8.74)
+
+- Login: a password login requiring TOTP shows a code input (6-digit TOTP or
+  `XXXXX-XXXXX` recovery code), 認証してログイン and ログインに戻る; passkey login
+  remains available without an extra code.
+- Settings → セキュリティ → 2段階認証（TOTP）: set up with secret + otpauth URI
+  (copy buttons) and 6-digit confirm; recovery codes are shown once with
+  copy-all; enabled state shows remaining codes and a disable form requiring
+  password + TOTP/recovery code.

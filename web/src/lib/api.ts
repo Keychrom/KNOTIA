@@ -557,6 +557,34 @@ export interface AuthResponse {
 	token: string;
 }
 
+export interface LoginResponse {
+	account?: Account;
+	token?: string;
+	totp_required?: boolean;
+	challenge_token?: string;
+	expires_at?: string;
+	used_recovery_code?: boolean;
+	recovery_codes_remaining?: number;
+}
+
+export interface TwoFactorStatus {
+	totp_enabled: boolean;
+	recovery_codes_remaining: number;
+	setup_pending?: boolean;
+}
+
+export interface TOTPSetupResponse {
+	secret: string;
+	otpauth_url: string;
+	expires_at: string;
+}
+
+export interface TOTPConfirmResponse {
+	enabled: boolean;
+	recovery_codes: string[];
+	recovery_codes_remaining: number;
+}
+
 export interface PendingRegistrationInfo {
 	id: string;
 	username: string;
@@ -1345,9 +1373,27 @@ export const api = {
 		request<RegisterResponse>('/api/v1/auth/register', { method: 'POST', body: JSON.stringify(body) }),
 	registrationInfo: () => request<RegistrationPolicyInfo>('/api/v1/auth/registration'),
 	login: (username: string, password: string) =>
-		request<AuthResponse>('/api/v1/auth/login', {
+		request<LoginResponse>('/api/v1/auth/login', {
 			method: 'POST',
 			body: JSON.stringify({ username, password })
+		}),
+	loginTwoFactor: (challengeToken: string, code: string) =>
+		request<LoginResponse & { account: Account; token: string }>('/api/v1/auth/login/2fa', {
+			method: 'POST',
+			body: JSON.stringify({ challenge_token: challengeToken, code })
+		}),
+	twoFactorStatus: () => request<TwoFactorStatus>('/api/v1/auth/2fa'),
+	twoFactorSetup: () =>
+		request<TOTPSetupResponse>('/api/v1/auth/2fa/totp/setup', { method: 'POST' }),
+	twoFactorConfirm: (code: string) =>
+		request<TOTPConfirmResponse>('/api/v1/auth/2fa/totp/confirm', {
+			method: 'POST',
+			body: JSON.stringify({ code })
+		}),
+	twoFactorDisable: (password: string, code: string) =>
+		request<{ enabled: boolean }>('/api/v1/auth/2fa/totp/disable', {
+			method: 'POST',
+			body: JSON.stringify({ password, code })
 		}),
 	resetPassword: (username: string, code: string, newPassword: string) =>
 		request<{ status: string; message: string }>('/api/v1/auth/password-reset', {

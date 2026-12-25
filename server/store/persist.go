@@ -64,6 +64,8 @@ type snapshot struct {
 	Webhooks             []model.Webhook                `json:"webhooks,omitempty"`
 	WebhookDeliveries    []model.WebhookDelivery        `json:"webhook_deliveries,omitempty"`
 	CustomEmojis         []model.CustomEmoji            `json:"custom_emojis,omitempty"`
+	TOTPSecrets          map[string]string              `json:"totp_secrets,omitempty"`
+	TOTPRecoveryCodes    map[string][]string            `json:"totp_recovery_codes,omitempty"`
 
 	FederationMode   string                           `json:"federation_mode,omitempty"`
 	BlockedInstances []string                         `json:"blocked_instances,omitempty"`
@@ -320,6 +322,22 @@ func (m *Memory) SaveToFile(path string) error {
 	for _, key := range m.customEmojiOrder {
 		if e := m.customEmojis[key]; e != nil {
 			snap.CustomEmojis = append(snap.CustomEmojis, model.CloneCustomEmoji(e))
+		}
+	}
+	if len(m.totpSecrets) > 0 {
+		snap.TOTPSecrets = make(map[string]string, len(m.totpSecrets))
+		for accountID, secret := range m.totpSecrets {
+			if secret != "" {
+				snap.TOTPSecrets[accountID] = secret
+			}
+		}
+	}
+	if len(m.totpRecovery) > 0 {
+		snap.TOTPRecoveryCodes = make(map[string][]string, len(m.totpRecovery))
+		for accountID, hashes := range m.totpRecovery {
+			if len(hashes) > 0 {
+				snap.TOTPRecoveryCodes[accountID] = append([]string(nil), hashes...)
+			}
 		}
 	}
 	snap.FederationMode = m.federationMode
@@ -689,6 +707,20 @@ func (m *Memory) LoadFromJSON(data []byte) error {
 		m.customEmojis[key] = &e
 		m.customEmojiOrder = append(m.customEmojiOrder, key)
 	}
+	m.totpSecrets = make(map[string]string, len(snap.TOTPSecrets))
+	for accountID, secret := range snap.TOTPSecrets {
+		if accountID != "" && secret != "" {
+			m.totpSecrets[accountID] = secret
+		}
+	}
+	m.totpRecovery = make(map[string][]string, len(snap.TOTPRecoveryCodes))
+	for accountID, hashes := range snap.TOTPRecoveryCodes {
+		if accountID != "" && len(hashes) > 0 {
+			m.totpRecovery[accountID] = append([]string(nil), hashes...)
+		}
+	}
+	m.totpLastStep = make(map[string]int64)
+	m.totpPending = make(map[string]*model.TOTPSetup)
 	m.federationMode = snap.FederationMode
 	if m.federationMode == "" {
 		m.federationMode = FederationModeOpen

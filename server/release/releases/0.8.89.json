@@ -1,0 +1,47 @@
+{
+  "version": "0.8.89",
+  "released_at": "2026-12-27T13:00:00+09:00",
+  "title": "アップデート: CAPTCHA対応（reCAPTCHA / Cloudflare Turnstile）",
+  "summary": "新規登録とログイン（パスワード・パスキー）に CAPTCHA を必須化できるようになりました。Google reCAPTCHA（v2 チェックボックス / v3 スコア）と Cloudflare Turnstile に対応し、管理画面の設定からプロバイダーとキーを設定できます。",
+  "sections": [
+    {
+      "title": "CAPTCHA 検証",
+      "items": [
+        "CAPTCHA プロバイダーとして none（無効）/ Google reCAPTCHA / Cloudflare Turnstile を選択できるようにしました。reCAPTCHA は v2（チェックボックスウィジェット）と v3（スコア評価）に対応しています。",
+        "サーバー側で各プロバイダーの siteverify エンドポイントを呼び出してトークンを検証します。reCAPTCHA v3 では最低スコア（既定 0.5、0.1〜0.9）と action（login / register）も検証します。",
+        "新規登録（POST /api/v1/auth/register）、パスワードログイン（POST /api/v1/auth/login）、パスキーログイン完了（POST /api/v1/auth/passkeys/login/finish）で captcha_token を要求します。2段階認証の完了ステップはパスワードログイン時の CAPTCHA に紐づくため再要求しません。",
+        "トークン未指定は 400 captcha_required、検証失敗は 403 captcha_failed、プロバイダー設定不足は 503 captcha_not_configured、検証サービス到達不能は 503 captcha_unavailable（フェイルクローズ）を返します。",
+        "公開設定エンドポイント GET /api/v1/auth/captcha が enabled / provider / site_key / recaptcha_mode を返します（シークレットキーは非公開）。"
+      ]
+    },
+    {
+      "title": "管理設定・Web UI",
+      "items": [
+        "管理画面のインスタンス設定に「CAPTCHA・ボット対策」グループを追加しました。プロバイダー、reCAPTCHA モード（v2 / v3）、サイトキー、シークレットキー、reCAPTCHA v3 の最低スコアを設定できます。",
+        "プロバイダーに recaptcha または turnstile を選んだとき、サイトキーとシークレットキーが未設定のまま保存すると 400 invalid_input で拒否します。",
+        "環境変数 KNOTIA_CAPTCHA_PROVIDER / KNOTIA_CAPTCHA_RECAPTCHA_MODE / KNOTIA_CAPTCHA_SITE_KEY / KNOTIA_CAPTCHA_SECRET_KEY / KNOTIA_CAPTCHA_MIN_SCORE でも設定できます。",
+        "ログイン・新規登録フォームに CAPTCHA ウィジェットを自動表示します（reCAPTCHA v2 チェックボックス / reCAPTCHA v3 自動実行 / Turnstile ウィジェット）。画面テーマ（ダーク／ライト）に追従します。",
+        "CAPTCHA 未完了時はクライアント側で送信を止めてエラーを表示し、認証失敗やログイン／新規登録の切り替え時はウィジェットをリセットして再認証を求めます。"
+      ]
+    },
+    {
+      "title": "確認",
+      "items": [
+        "server/captcha の単体テストを追加しました（reCAPTCHA v2 の成功・失敗、v3 のスコア／action 検証、Turnstile の成功・失敗、HTTP エラー・不正 JSON・不明プロバイダー）。",
+        "server/api の CAPTCHA テストを追加しました（登録・ログインの captcha_required、検証リクエスト内容、captcha_failed、captcha_unavailable、設定不足の captcha_not_configured、管理設定グループの表示・キー必須バリデーション・プロバイダー切替・無効化、シークレット非漏洩）。",
+        "Go テスト全体、Svelte チェック、本番ビルドを実行しました。",
+        "一時サーバー＋ブラウザーで CAPTCHA ウィジェット表示、未認証時の送信抑止、管理画面の設定グループ表示を確認しました。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "CAPTCHA を有効にするには、プロバイダーのサイトキーとシークレットキーの両方が必要です。",
+        "CAPTCHA 検証サービスに到達できない場合はフェイルクローズ（ログイン・登録を拒否）します。障害時はサーバーの設定ファイル（var/settings.json）で captcha_provider を none にするか、環境変数を変更して再起動してください。",
+        "パスワード再設定メールの送信、管理者操作、2段階認証コードの入力には CAPTCHA を要求しません。",
+        "既存のセッションやログイン済みユーザーには影響しません。本番環境では HTTPS で利用してください。",
+        "reCAPTCHA / Turnstile のサイトキーはブラウザーに公開されますが、シークレットキーはサーバー側にのみ保存され、API 応答や設定エクスポートには含まれません。"
+      ]
+    }
+  ]
+}

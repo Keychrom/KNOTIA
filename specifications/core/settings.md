@@ -231,3 +231,12 @@ Admin settings group **メール・SMTP** exposes `smtp_enabled` (default
 `smtp_security` (`starttls` / `tls` / `none`), `smtp_username`,
 `smtp_password` and `smtp_from`. Changes apply immediately to verification
 emails and login alert emails. See `core/email.md`.
+
+### CAPTCHA settings (v0.8.89)
+
+Admin settings group **CAPTCHA・ボット対策** exposes `captcha_provider`
+(`none` / `recaptcha` / `turnstile`), `captcha_recaptcha_mode` (`v2` / `v3`),
+`captcha_site_key`, `captcha_secret_key` and `captcha_min_score`
+(`0.1`–`0.9`). Selecting `recaptcha` or `turnstile` requires both keys to be
+present in the effective settings when CAPTCHA settings are updated. See
+`core/captcha.md`.

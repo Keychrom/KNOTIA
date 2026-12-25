@@ -43,6 +43,12 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
 - **Sessions:** `GET /api/v1/auth/sessions` lists active login sessions with
   device/IP/last-used metadata; `DELETE /api/v1/auth/sessions/{id}` revokes one
   and `POST /api/v1/auth/sessions/revoke-others` revokes all but the current.
+- **CAPTCHA:** `GET /api/v1/auth/captcha` (public) returns `{enabled, provider,
+  site_key, recaptcha_mode}`. When enabled, `POST /api/v1/auth/register`,
+  `POST /api/v1/auth/login` and `POST /api/v1/auth/passkeys/login/finish`
+  require `captcha_token` (reCAPTCHA v2/v3 or Cloudflare Turnstile verified via
+  siteverify; reCAPTCHA v3 also checks score and action); see
+  `core/captcha.md`.
 - **Session cookies:** `POST /api/v1/auth/login` (or register) sets an HttpOnly
   session cookie; browser clients use `credentials: 'include'`. Accounts with
   TOTP enabled receive `{ totp_required, challenge_token, expires_at }` and
@@ -90,7 +96,9 @@ Status codes follow HTTP semantics (`400`, `401`, `403`, `404`, `409`, `429`,
 (`429` + `Retry-After`), `duplicate_post` (`409`) and
 `new_account_link_restricted` (`403`); see `core/spam-protection.md`.
 Email endpoints add `mail_not_configured` (`503`), `mail_send_failed` (`502`)
-and `invalid_verification_code` (`400`); see `core/email.md`.
+and `invalid_verification_code` (`400`); see `core/email.md`. CAPTCHA adds
+`captcha_required` (`400`), `captcha_failed` (`403`), `captcha_not_configured`
+(`503`) and `captcha_unavailable` (`503`); see `core/captcha.md`.
 
 ## 4. Posting and targets
 

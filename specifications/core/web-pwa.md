@@ -766,3 +766,16 @@ For viewports `<= 760px`:
   password in the existing username / 再設定コード / 新しいパスワード fields to
   finish via `POST /api/v1/auth/password-reset`.
 - Administrator-issued reset codes remain supported in the same form.
+
+## 47. CAPTCHA on login and registration (v0.8.89)
+
+- When `GET /api/v1/auth/captcha` reports enabled, the auth card renders
+  `CaptchaWidget` above the submit button for both login and registration
+  modes: reCAPTCHA v2 checkbox, reCAPTCHA v3 automatic execution with action
+  `login`/`register`, or Turnstile widget. The widget follows the app
+  dark/light theme.
+- Submit and passkey login stay disabled logically until a token exists
+  (showing 「CAPTCHA 認証を完了してください。」); failed attempts and mode
+  switches reset the widget for a fresh token.
+- Admin console → インスタンス設定 shows the CAPTCHA・ボット対策 group with
+  provider, reCAPTCHA mode, site key, secret key and minimum score fields.

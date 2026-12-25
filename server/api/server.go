@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/knotia-project/knotia/server/adapter"
+	captchapkg "github.com/knotia-project/knotia/server/captcha"
 	feedssvc "github.com/knotia-project/knotia/server/feeds"
 	"github.com/knotia-project/knotia/server/integration"
 	"github.com/knotia-project/knotia/server/interop"
@@ -115,6 +116,7 @@ type Server struct {
 	registerLimiter   *rateLimiter
 	feedbackLimiter   *rateLimiter
 	emailLimiter      *rateLimiter
+	captchaVerifier   CaptchaVerifier
 	mediaStorage      mediapkg.Storage
 	feeds             *feedssvc.Service
 	instanceURL       string
@@ -160,6 +162,11 @@ func (s *Server) SetSettings(st *settingspkg.Store, defaults map[string]string, 
 	s.settingsStore = st
 	s.settingsDefaults = defaults
 	s.settingsApply = apply
+}
+
+// SetCaptchaVerifier overrides the CAPTCHA verifier (used by tests).
+func (s *Server) SetCaptchaVerifier(v CaptchaVerifier) {
+	s.captchaVerifier = v
 }
 
 // SetRelayHooks installs runtime hooks applied after admin relay changes.
@@ -311,6 +318,7 @@ func New(
 		registerLimiter:   newRateLimiter(10, time.Hour),
 		feedbackLimiter:   newRateLimiter(10, time.Hour),
 		emailLimiter:      newRateLimiter(10, time.Hour),
+		captchaVerifier:   captchapkg.New(),
 		postRateTimes:     make(map[string][]time.Time),
 	}
 	if st != nil {
@@ -344,6 +352,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
 	mux.HandleFunc("GET /api/v1/auth/registration", s.handleRegistrationInfo)
+	mux.HandleFunc("GET /api/v1/auth/captcha", s.handleCaptchaConfig)
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	s.registerTwoFactorRoutes(mux)
 	s.registerSessionRoutes(mux)

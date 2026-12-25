@@ -30,8 +30,9 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"GET", "/api/v1/emojis", "Discovery", "public", "List enabled custom emoji catalog entries (shortcode, url, category)."},
 	// Auth
 	{"GET", "/api/v1/auth/registration", "Authentication", "public", "Current registration policy (open/approval/invite/closed)."},
-	{"POST", "/api/v1/auth/register", "Authentication", "public", "Create an account (first account becomes admin). Honors registration policy; invite code or approval may be required."},
-	{"POST", "/api/v1/auth/login", "Authentication", "public", "Sign in with username and password."},
+	{"GET", "/api/v1/auth/captcha", "Authentication", "public", "Public CAPTCHA configuration (enabled, provider, site_key, recaptcha_mode)."},
+	{"POST", "/api/v1/auth/register", "Authentication", "public", "Create an account (first account becomes admin). Honors registration policy and CAPTCHA (captcha_token); invite code or approval may be required."},
+	{"POST", "/api/v1/auth/login", "Authentication", "public", "Sign in with username and password (captcha_token required when CAPTCHA is enabled)."},
 	{"POST", "/api/v1/auth/login/2fa", "Authentication", "public", "Complete a password login with a TOTP or one-time recovery code."},
 	{"GET", "/api/v1/auth/2fa", "Authentication", "required", "Current TOTP two-factor status and remaining recovery codes."},
 	{"POST", "/api/v1/auth/2fa/totp/setup", "Authentication", "required", "Start TOTP enrollment (returns secret, otpauth URI and SVG QR code)."},

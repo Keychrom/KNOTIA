@@ -66,6 +66,12 @@ func adminSettingDefs() []settingDef {
 		{Group: "認証・投稿", Key: "rpid", Env: "KNOTIA_RPID", Label: "パスキー RP ID", Description: "WebAuthn の Relying Party ID。空欄でドメインを使用。", Type: "string", Runtime: true, Warning: "変更すると既存のパスキーが使えなくなる場合があります。"},
 		{Group: "認証・投稿", Key: "rp_origins", Env: "KNOTIA_RP_ORIGINS", Label: "パスキー許可 Origin", Description: "WebAuthn で許可する Origin（カンマ区切り）。空欄で公開ベース URL を使用。", Type: "string", Runtime: true},
 		{Group: "認証・投稿", Key: "edit_window", Env: "KNOTIA_EDIT_WINDOW", Label: "投稿編集期限", Description: "Go duration 形式（例: 24h, 1h30m）。空欄または 0 で無制限。", Type: "duration", Runtime: true},
+		// CAPTCHA・ボット対策
+		{Group: "CAPTCHA・ボット対策", Key: "captcha_provider", Env: "KNOTIA_CAPTCHA_PROVIDER", Label: "CAPTCHA プロバイダー", Description: "none=無効 / recaptcha=Google reCAPTCHA（v2 または v3）/ turnstile=Cloudflare Turnstile。有効にするとログインと新規登録で CAPTCHA 認証が必要になります。", Type: "select", Options: []string{"none", "recaptcha", "turnstile"}, Runtime: true, Required: true},
+		{Group: "CAPTCHA・ボット対策", Key: "captcha_recaptcha_mode", Env: "KNOTIA_CAPTCHA_RECAPTCHA_MODE", Label: "reCAPTCHA モード", Description: "recaptcha 選択時の方式。v2=チェックボックスウィジェット / v3=スコア評価（action でログイン・登録を検証）。", Type: "select", Options: []string{"v2", "v3"}, Runtime: true, Required: true},
+		{Group: "CAPTCHA・ボット対策", Key: "captcha_site_key", Env: "KNOTIA_CAPTCHA_SITE_KEY", Label: "CAPTCHA サイトキー", Description: "ブラウザーに公開するサイトキー（reCAPTCHA または Turnstile の Site Key）。プロバイダー有効時は必須です。", Type: "string", Runtime: true},
+		{Group: "CAPTCHA・ボット対策", Key: "captcha_secret_key", Env: "KNOTIA_CAPTCHA_SECRET_KEY", Label: "CAPTCHA シークレットキー", Description: "サーバー側の検証に使うシークレットキー。プロバイダー有効時は必須です。", Type: "password", Runtime: true},
+		{Group: "CAPTCHA・ボット対策", Key: "captcha_min_score", Env: "KNOTIA_CAPTCHA_MIN_SCORE", Label: "reCAPTCHA v3 の最低スコア", Description: "recaptcha + v3 のときに受け入れる最低スコア。これ未満のトークンは拒否されます。", Type: "select", Options: []string{"0.1", "0.3", "0.5", "0.7", "0.9"}, Runtime: true, Required: true},
 		// メール・SMTP
 		{Group: "メール・SMTP", Key: "smtp_enabled", Env: "KNOTIA_SMTP_ENABLED", Label: "メール送信を有効にする", Description: "有効にすると、メールアドレスの確認コードやログイン通知メールを SMTP で送信します。オフの場合はメール関連 API が 503 mail_not_configured を返します。", Type: "bool", Runtime: true},
 		{Group: "メール・SMTP", Key: "smtp_host", Env: "KNOTIA_SMTP_HOST", Label: "SMTP ホスト", Description: "SMTP サーバーのホスト名（例: smtp.example.com）。", Type: "string", Runtime: true},
@@ -310,6 +316,26 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 			candidate[key] = normalized
 		}
 		changed = append(changed, key)
+	}
+	touchesCaptcha := false
+	for _, key := range []string{"captcha_provider", "captcha_site_key", "captcha_secret_key"} {
+		if _, ok := req.Values[key]; ok {
+			touchesCaptcha = true
+		}
+	}
+	if touchesCaptcha {
+		effectiveValue := func(key string) string {
+			if v, ok := candidate[key]; ok {
+				return strings.TrimSpace(v)
+			}
+			return strings.TrimSpace(s.settingsDefaults[key])
+		}
+		provider := strings.ToLower(effectiveValue("captcha_provider"))
+		if (provider == "recaptcha" || provider == "turnstile") &&
+			(effectiveValue("captcha_site_key") == "" || effectiveValue("captcha_secret_key") == "") {
+			s.writeError(w, newInvalidInput("captcha_site_key and captcha_secret_key are required when captcha_provider is recaptcha or turnstile"))
+			return
+		}
 	}
 	if err := s.settingsStore.Replace(candidate); err != nil {
 		s.writeError(w, fmt.Errorf("save settings: %w", err))

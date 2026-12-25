@@ -493,6 +493,13 @@ export interface AccountEmailStatus {
 	code_expires_at?: string;
 }
 
+export interface CaptchaConfig {
+	enabled: boolean;
+	provider: string;
+	site_key: string;
+	recaptcha_mode?: string;
+}
+
 export interface Account {
 	id: string;
 	username: string;
@@ -1408,13 +1415,22 @@ async function uploadMediaFile(file: File): Promise<{ media: MediaInfo; url: str
 
 export const api = {
 	// ---- Auth ----
-	register: (body: { username: string; password: string; display_name?: string; invite_code?: string }) =>
+	register: (body: {
+		username: string;
+		password: string;
+		display_name?: string;
+		invite_code?: string;
+		captcha_token?: string;
+	}) =>
 		request<RegisterResponse>('/api/v1/auth/register', { method: 'POST', body: JSON.stringify(body) }),
 	registrationInfo: () => request<RegistrationPolicyInfo>('/api/v1/auth/registration'),
-	login: (username: string, password: string) =>
+	captchaConfig: () => request<CaptchaConfig>('/api/v1/auth/captcha'),
+	login: (username: string, password: string, captchaToken?: string) =>
 		request<LoginResponse>('/api/v1/auth/login', {
 			method: 'POST',
-			body: JSON.stringify({ username, password })
+			body: JSON.stringify(
+				captchaToken ? { username, password, captcha_token: captchaToken } : { username, password }
+			)
 		}),
 	loginTwoFactor: (challengeToken: string, code: string) =>
 		request<LoginResponse & { account: Account; token: string }>('/api/v1/auth/login/2fa', {
@@ -1505,10 +1521,16 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ username })
 		}),
-	passkeyLoginFinish: (state: string, credential: Record<string, unknown>) =>
+	passkeyLoginFinish: (
+		state: string,
+		credential: Record<string, unknown>,
+		captchaToken?: string
+	) =>
 		request<AuthResponse>('/api/v1/auth/passkeys/login/finish', {
 			method: 'POST',
-			body: JSON.stringify({ state, credential })
+			body: JSON.stringify(
+				captchaToken ? { state, credential, captcha_token: captchaToken } : { state, credential }
+			)
 		}),
 	deletePasskey: (id: string) =>
 		request<void>(`/api/v1/auth/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),

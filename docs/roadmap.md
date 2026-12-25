@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.88 — Password reset by email (current)
+## v0.8.89 — CAPTCHA support: reCAPTCHA (v2/v3) & Cloudflare Turnstile (current)
+
+- [x] `server/captcha`: siteverify client for reCAPTCHA (v2 checkbox / v3 score+action) and Turnstile; `ErrVerificationFailed` vs transport errors; form encoding with secret/response/remoteip
+- [x] Settings group CAPTCHA・ボット対策 (provider none/recaptcha/turnstile, recaptcha_mode v2/v3, site_key, secret_key, min_score) with env vars, cross-field key-required validation and public `GET /api/v1/auth/captcha` (secret never exposed)
+- [x] Enforcement on `POST /api/v1/auth/register`, `POST /api/v1/auth/login` and `POST /api/v1/auth/passkeys/login/finish` (actions register/login): 400 captcha_required, 403 captcha_failed, 503 captcha_not_configured/captcha_unavailable (fail closed); 2FA completion not repeated
+- [x] Frontend `CaptchaWidget.svelte` (explicit reCAPTCHA v2 / automatic v3 / explicit Turnstile, theme-aware), auth card integration, token reset on failure/mode switch, CSS v0.8.89
+- [x] Tests `server/captcha/captcha_test.go`, `server/api/captcha_test.go`; spec `core/captcha.md`, settings/rest-api/web-pwa §47/READMEs/roadmap; release `0.8.89.json`; svelte-check + build
+
+## v0.8.88 — Password reset by email
 
 - [x] Store: `FindVerifiedAccountByEmail` lookup over verified `account_emails`
 - [x] API: public `POST /api/v1/auth/password-reset/email` with email validation, IP (5/5min) and per-address (10/h) rate limits, generic 200 response for unknown/unverified/disabled addresses, `kpr_…` one-time code via `CreatePasswordReset` (30min) mailed with username/expiry/guidance, SMTP errors 503/502; reuses existing `POST /api/v1/auth/password-reset` to change the password and revoke sessions/tokens

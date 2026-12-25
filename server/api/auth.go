@@ -135,12 +135,13 @@ func (s *Server) requireAccount(w http.ResponseWriter, r *http.Request) (*model.
 // returns a session token. The first account on an instance becomes admin.
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Username    string `json:"username"`
-		DisplayName string `json:"display_name"`
-		Password    string `json:"password"`
-		Bio         string `json:"bio"`
-		AvatarURL   string `json:"avatar_url"`
-		InviteCode  string `json:"invite_code"`
+		Username     string `json:"username"`
+		DisplayName  string `json:"display_name"`
+		Password     string `json:"password"`
+		Bio          string `json:"bio"`
+		AvatarURL    string `json:"avatar_url"`
+		InviteCode   string `json:"invite_code"`
+		CaptchaToken string `json:"captcha_token"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
@@ -149,6 +150,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !s.registerLimiter.allow("register|"+clientIP(r), s.clock()) {
 		w.Header().Set("Retry-After", "3600")
 		s.writeError(w, newAPIError(http.StatusTooManyRequests, "rate_limited", "too many registration attempts; try again later"))
+		return
+	}
+	if !s.enforceCaptcha(w, r, req.CaptchaToken, "register") {
 		return
 	}
 	_, policy, bootstrap := s.effectiveRegistrationPolicy()
@@ -268,8 +272,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 // handleLogin authenticates with username and password and starts a session.
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
+		Username     string `json:"username"`
+		Password     string `json:"password"`
+		CaptchaToken string `json:"captcha_token"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
@@ -279,6 +284,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !s.loginLimiter.allow("login|"+clientIP(r)+"|"+strings.ToLower(username), s.clock()) {
 		w.Header().Set("Retry-After", "300")
 		s.writeError(w, newAPIError(http.StatusTooManyRequests, "rate_limited", "too many login attempts; try again later"))
+		return
+	}
+	if !s.enforceCaptcha(w, r, req.CaptchaToken, "login") {
 		return
 	}
 	badCredentials := newAPIError(http.StatusUnauthorized, "invalid_credentials", "invalid username or password")

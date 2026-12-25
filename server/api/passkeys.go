@@ -260,11 +260,15 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req struct {
-		State      string          `json:"state"`
-		Credential json.RawMessage `json:"credential"`
+		State        string          `json:"state"`
+		Credential   json.RawMessage `json:"credential"`
+		CaptchaToken string          `json:"captcha_token"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
+		return
+	}
+	if !s.enforceCaptcha(w, r, req.CaptchaToken, "login") {
 		return
 	}
 	if strings.TrimSpace(req.State) == "" || len(req.Credential) == 0 {

@@ -53,6 +53,7 @@
 	import { SimplePool } from 'nostr-tools/pool';
 	import QRCode from 'qrcode';
 	import Icon from '$lib/Icon.svelte';
+	import CaptchaWidget from '$lib/CaptchaWidget.svelte';
 	import MatrixView from '$lib/MatrixView.svelte';
 	import {
 		MatrixClient,
@@ -81,6 +82,7 @@
 		apiBaseLabel,
 		type Account,
 		type AccountEmailStatus,
+		type CaptchaConfig,
 		type AdminUser,
 		type AdminUserDetail,
 		type AdminMediaStats,
@@ -450,6 +452,15 @@
 	let authResetCode = $state('');
 	let authResetEmail = $state('');
 	let authResetEmailBusy = $state(false);
+	let captchaConfig = $state<CaptchaConfig>({
+		enabled: false,
+		provider: '',
+		site_key: '',
+		recaptcha_mode: 'v2'
+	});
+	let captchaToken = $state('');
+	let captchaError = $state('');
+	let captchaWidgetKey = $state(0);
 	let authNotice = $state('');
 	let authBusy = $state(false);
 	let twoFactorChallenge = $state<{ token: string; expiresAt?: string } | null>(null);
@@ -821,7 +832,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.88');
+	let currentVersion = $state('0.8.89');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1977,6 +1988,7 @@
 		window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
 		window.addEventListener('appinstalled', handleAppInstalled);
 		window.addEventListener('message', handleIntegrationMessage);
+		void loadCaptchaConfig();
 		loadConcrntIdentity();
 		loadMatrixIdentity();
 		loadComposerDestinationPrefs();
@@ -2974,6 +2986,11 @@
 			error = 'パスキーログインにはユーザー名を入力してください。';
 			return;
 		}
+		const needsCaptcha = captchaConfig.enabled;
+		if (needsCaptcha && !captchaToken) {
+			error = 'CAPTCHA 認証を完了してください。';
+			return;
+		}
 		authBusy = true;
 		try {
 			if (!window.PublicKeyCredential || !navigator.credentials) {
@@ -2983,10 +3000,15 @@
 			const publicKey = decodeRequestOptions(begin.options);
 			const cred = await navigator.credentials.get({ publicKey });
 			if (!cred) throw new Error('パスキー認証がキャンセルされました。');
-			const res = await api.passkeyLoginFinish(begin.state, credentialToJSON(cred));
+			const res = await api.passkeyLoginFinish(
+				begin.state,
+				credentialToJSON(cred),
+				needsCaptcha ? captchaToken : undefined
+			);
 			await completeAuthentication(res.account);
 		} catch (e) {
 			error = describeError(e);
+			if (needsCaptcha) resetCaptchaChallenge();
 		} finally {
 			authBusy = false;
 		}
@@ -3020,6 +3042,7 @@
 	function cancelTwoFactor() {
 		twoFactorChallenge = null;
 		twoFactorCode = '';
+		resetCaptchaChallenge();
 		error = '';
 		authNotice = '';
 	}
@@ -4317,11 +4340,26 @@
 		}
 	}
 
+	async function loadCaptchaConfig() {
+		try {
+			captchaConfig = await api.captchaConfig();
+		} catch {
+			captchaConfig = { enabled: false, provider: '', site_key: '', recaptcha_mode: 'v2' };
+		}
+	}
+
+	function resetCaptchaChallenge() {
+		captchaToken = '';
+		captchaError = '';
+		captchaWidgetKey++;
+	}
+
 	function setAuthMode(mode: 'login' | 'register' | 'reset') {
 		authMode = mode;
 		twoFactorChallenge = null;
 		twoFactorCode = '';
 		authResetEmailBusy = false;
+		resetCaptchaChallenge();
 		error = '';
 		authNotice = '';
 		if (mode === 'register') void loadRegistrationInfo();
@@ -4383,6 +4421,11 @@
 				return;
 			}
 		}
+		const needsCaptcha = captchaConfig.enabled && (authMode === 'login' || authMode === 'register');
+		if (needsCaptcha && !captchaToken) {
+			error = 'CAPTCHA 認証を完了してください。';
+			return;
+		}
 		authBusy = true;
 		try {
 			if (authMode === 'reset') {
@@ -4394,7 +4437,7 @@
 				return;
 			}
 			if (authMode === 'login') {
-				const res = await api.login(username, authPassword);
+				const res = await api.login(username, authPassword, needsCaptcha ? captchaToken : undefined);
 				if (res.totp_required) {
 					twoFactorChallenge = { token: res.challenge_token ?? '', expiresAt: res.expires_at };
 					twoFactorCode = '';
@@ -4411,11 +4454,13 @@
 				username,
 				password: authPassword,
 				display_name: authDisplayName.trim() || undefined,
-				invite_code: authInviteCode.trim() || undefined
+				invite_code: authInviteCode.trim() || undefined,
+				captcha_token: needsCaptcha ? captchaToken : undefined
 			});
 			if (!('account' in res)) {
 				authPassword = '';
 				authInviteCode = '';
+				resetCaptchaChallenge();
 				authMode = 'login';
 				authNotice = res.message || '登録申請を受け付けました。管理者の承認後にログインできます。';
 				return;
@@ -4423,6 +4468,7 @@
 			await completeAuthentication(res.account);
 		} catch (e) {
 			error = describeError(e);
+			if (needsCaptcha) resetCaptchaChallenge();
 		} finally {
 			authBusy = false;
 		}
@@ -13044,6 +13090,27 @@
 								autocomplete="off"
 								spellcheck="false" />
 						</label>
+					{/if}
+					{#if captchaConfig.enabled && (authMode === 'login' || authMode === 'register')}
+						<div class="captcha-wrap">
+							{#if captchaConfig.site_key && captchaConfig.provider}
+								{#key `${captchaWidgetKey}:${authMode}`}
+									<CaptchaWidget
+										provider={captchaConfig.provider}
+										siteKey={captchaConfig.site_key}
+										mode={captchaConfig.recaptcha_mode || 'v2'}
+										action={authMode}
+										onToken={(token) => {
+											captchaToken = token;
+											if (token) captchaError = '';
+										}}
+										onError={(message) => (captchaError = message)} />
+								{/key}
+							{:else}
+								<div class="captcha-error" role="alert">CAPTCHA の設定が完了していません。</div>
+							{/if}
+							{#if captchaError}<div class="captcha-error" role="alert">{captchaError}</div>{/if}
+						</div>
 					{/if}
 					<button class="primary auth-submit" type="submit" disabled={authBusy}>
 						{authBusy ? '処理中…' : authMode === 'login' ? 'ログイン' : authMode === 'reset' ? 'パスワードを再設定' : 'アカウント作成'}

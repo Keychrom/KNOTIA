@@ -17,6 +17,7 @@ wraps the same endpoints.
 | `GET` | `/api/v1/capabilities` | Protocol adapter capability matrix |
 | `GET` | `/api/v1/updates` | Release notes list |
 | `GET` | `/api/v1/updates/{version}` | Release notes for one version |
+| `GET` | `/api/v1/emojis` | Enabled custom emoji catalog entries |
 | `GET` | `/api/docs` | Self-contained HTML API reference |
 | `GET` | `/api/openapi.json` | OpenAPI 3.1 description generated from the endpoint catalog |
 
@@ -128,7 +129,9 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
   `after_seq`, `topic` query on GET; `content`, optional `topic` on POST),
   `messages/{id}` (optional `channel_id` query for Fluxer).
 - **Admin:** overview, system status (`GET /api/v1/admin/system`), users,
-  instance settings, relays, outbound webhooks (`GET/POST
+  instance settings, relays, custom emoji catalog (`GET/POST
+  `/api/v1/admin/emojis`, `PATCH/DELETE /api/v1/admin/emojis/{shortcode}`; see
+  `core/custom-emoji.md`), outbound webhooks (`GET/POST
   `/api/v1/admin/webhooks`, `PATCH/DELETE /api/v1/admin/webhooks/{id}`,
   `/test`, `/rotate-secret`, `/deliveries`, `/deliveries/{id}/retry`; see
   `core/webhooks.md`), external adapter plugins

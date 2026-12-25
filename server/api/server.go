@@ -318,6 +318,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/docs", s.handleAPIDocs)
 	mux.HandleFunc("GET /api/openapi.json", s.handleOpenAPI)
 	mux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
+	s.registerEmojiRoutes(mux)
 	s.registerSafetyRoutes(mux)
 	s.registerDMRoutes(mux)
 	s.registerDraftRoutes(mux)

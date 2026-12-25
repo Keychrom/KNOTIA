@@ -27,6 +27,7 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"GET", "/api/v1/capabilities", "Discovery", "public", "Capability matrix for every registered protocol adapter."},
 	{"GET", "/api/v1/updates", "Discovery", "public", "List release notes (newest first)."},
 	{"GET", "/api/v1/updates/{version}", "Discovery", "public", "Get release notes for one version."},
+	{"GET", "/api/v1/emojis", "Discovery", "public", "List enabled custom emoji catalog entries (shortcode, url, category)."},
 	// Auth
 	{"GET", "/api/v1/auth/registration", "Authentication", "public", "Current registration policy (open/approval/invite/closed)."},
 	{"POST", "/api/v1/auth/register", "Authentication", "public", "Create an account (first account becomes admin). Honors registration policy; invite code or approval may be required."},
@@ -187,6 +188,10 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"POST", "/api/v1/admin/webhooks/{id}/rotate-secret", "Admin", "admin", "Rotate the webhook signing secret; returns the new secret once."},
 	{"GET", "/api/v1/admin/webhooks/deliveries", "Admin", "admin", "Webhook delivery log (filter by webhook_id, status, limit)."},
 	{"POST", "/api/v1/admin/webhooks/deliveries/{id}/retry", "Admin", "admin", "Resend a stored webhook delivery."},
+	{"GET", "/api/v1/admin/emojis", "Admin", "admin", "List custom emoji catalog entries (including disabled) with category summary."},
+	{"POST", "/api/v1/admin/emojis", "Admin", "admin", "Create a custom emoji catalog entry (shortcode, http(s)/media URL, category, enabled)."},
+	{"PATCH", "/api/v1/admin/emojis/{shortcode}", "Admin", "admin", "Update a custom emoji URL, category or enabled state."},
+	{"DELETE", "/api/v1/admin/emojis/{shortcode}", "Admin", "admin", "Delete a custom emoji catalog entry."},
 	{"GET", "/api/v1/admin/users", "Admin", "admin", "List users with moderation metadata and counters."},
 	{"GET", "/api/v1/admin/users/{id}", "Admin", "admin", "Get user detail with sessions, tokens, passkeys and recent audit."},
 	{"PATCH", "/api/v1/admin/users/{id}", "Admin", "admin", "Change role (admin/moderator/operator/user; requires users.role), note, or suspend/unsuspend a user."},

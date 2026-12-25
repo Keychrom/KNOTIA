@@ -1084,6 +1084,26 @@ export interface AdminSystemStatus {
 	metrics_token_required: boolean;
 }
 
+export interface CustomEmojiInfo {
+	shortcode: string;
+	url: string;
+	category?: string;
+}
+
+export interface AdminCustomEmoji extends CustomEmojiInfo {
+	enabled: boolean;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface AdminCustomEmojisResponse {
+	emojis: AdminCustomEmoji[];
+	count: number;
+	enabled: number;
+	categories: string[];
+	limit: number;
+}
+
 export interface AdminWebhook {
 	id: string;
 	name: string;
@@ -1489,6 +1509,23 @@ export const api = {
 	// ---- Admin ----
 	adminOverview: () => request<AdminOverview>('/api/v1/admin/overview'),
 	adminSystem: () => request<AdminSystemStatus>('/api/v1/admin/system'),
+	emojis: () => request<{ emojis: CustomEmojiInfo[]; count: number }>('/api/v1/emojis'),
+	adminEmojis: () => request<AdminCustomEmojisResponse>('/api/v1/admin/emojis'),
+	adminCreateEmoji: (body: { shortcode: string; url: string; category?: string; enabled?: boolean }) =>
+		request<{ emoji: AdminCustomEmoji }>('/api/v1/admin/emojis', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	adminUpdateEmoji: (
+		shortcode: string,
+		body: { url?: string; category?: string; enabled?: boolean }
+	) =>
+		request<{ emoji: AdminCustomEmoji }>(`/api/v1/admin/emojis/${encodeURIComponent(shortcode)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		}),
+	adminDeleteEmoji: (shortcode: string) =>
+		request<void>(`/api/v1/admin/emojis/${encodeURIComponent(shortcode)}`, { method: 'DELETE' }),
 	adminWebhooks: () => request<AdminWebhooksResponse>('/api/v1/admin/webhooks'),
 	adminCreateWebhook: (body: AdminWebhookInput & { url: string; events: string[] }) =>
 		request<{ webhook: AdminWebhook; secret: string }>('/api/v1/admin/webhooks', {

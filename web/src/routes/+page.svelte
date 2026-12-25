@@ -86,6 +86,8 @@
 		type AdminMediaItem,
 		type AdminOverview,
 		type AdminSystemStatus,
+		type AdminCustomEmoji,
+		type CustomEmojiInfo,
 		type AdminWebhook,
 		type AdminWebhookDelivery,
 		type AdminWebhookSummary,
@@ -799,7 +801,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.70');
+	let currentVersion = $state('0.8.71');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1036,6 +1038,7 @@
 		| 'federation'
 		| 'relays'
 		| 'plugins'
+		| 'emojis'
 		| 'webhooks'
 		| 'settings'
 		| 'deliveries'
@@ -1091,6 +1094,7 @@
 		federation: 'federation',
 		relays: 'federation',
 		plugins: 'settings.read',
+		emojis: 'settings.read',
 		webhooks: 'settings.read',
 		settings: 'settings.read',
 		announcements: 'announcements',
@@ -1267,6 +1271,35 @@
 		events: [] as string[],
 		enabled: true
 	});
+	let adminEmojis = $state<AdminCustomEmoji[]>([]);
+	let adminEmojiCategories = $state<string[]>([]);
+	let adminEmojiLimit = $state(500);
+	let adminEmojiQuery = $state('');
+	let adminEmojiBusy = $state(false);
+	let adminEmojiUploading = $state(false);
+	let adminEmojiNew = $state({
+		shortcode: '',
+		url: '',
+		category: '',
+		enabled: true
+	});
+	let adminEmojiEditCode = $state('');
+	let adminEmojiEdit = $state({
+		url: '',
+		category: '',
+		enabled: true
+	});
+	let adminEmojiFiltered = $derived.by(() => {
+		const q = adminEmojiQuery.trim().toLowerCase();
+		if (!q) return adminEmojis;
+		return adminEmojis.filter(
+			(emoji) =>
+				emoji.shortcode.includes(q) ||
+				(emoji.category ?? '').toLowerCase().includes(q) ||
+				emoji.url.toLowerCase().includes(q)
+		);
+	});
+	let adminEmojiEnabledCount = $derived(adminEmojis.filter((emoji) => emoji.enabled).length);
 	let adminSettings = $state<AdminSettingGroup[]>([]);
 	let adminSettingsConfigFile = $state('');
 	let adminSettingDraft = $state<Record<string, string>>({});
@@ -1501,6 +1534,22 @@
 	let composerEmojiGroup = $state('faces');
 	let composerRecentEmojis = $state<string[]>([]);
 	let customEmojis = $state<{ shortcode: string; url: string }[]>([]);
+	let serverEmojis = $state<CustomEmojiInfo[]>([]);
+	let allCustomEmojis = $derived.by(() => {
+		const seen = new Set<string>();
+		const out: CustomEmojiInfo[] = [];
+		for (const emoji of serverEmojis) {
+			if (seen.has(emoji.shortcode)) continue;
+			seen.add(emoji.shortcode);
+			out.push(emoji);
+		}
+		for (const emoji of customEmojis) {
+			if (seen.has(emoji.shortcode)) continue;
+			seen.add(emoji.shortcode);
+			out.push(emoji);
+		}
+		return out;
+	});
 	let newCustomEmojiCode = $state('');
 	let newCustomEmojiUrl = $state('');
 	let composerDragOver = $state(false);
@@ -1647,7 +1696,7 @@
 	let composerEmojiTabs = $derived([
 		...(composerRecentEmojis.length > 0 ? [{ id: 'recent', label: '最近' }] : []),
 		...COMPOSER_EMOJI_GROUPS.map((group) => ({ id: group.id, label: group.label })),
-		...(customEmojis.length > 0 ? [{ id: 'custom', label: 'カスタム' }] : [])
+		...(allCustomEmojis.length > 0 ? [{ id: 'custom', label: 'カスタム' }] : [])
 	]);
 	let composerEmojiList = $derived.by(() => {
 		if (composerEmojiGroup === 'recent') return composerRecentEmojis;
@@ -1800,6 +1849,7 @@
 		const savedFontSize = localStorage.getItem('knotia-font-size') ?? 'normal';
 		applyFontSize(FONT_SIZES.some((size) => size.id === savedFontSize) ? savedFontSize : 'normal');
 		loadEmojiPreferences();
+		void loadServerEmojis();
 		window.addEventListener('scroll', handleTimelineScroll, { passive: true });
 		try {
 			const rawDismissed = localStorage.getItem('knotia-dismissed-announcements');
@@ -1843,6 +1893,15 @@
 		stopChatWatch();
 		window.removeEventListener('message', handleIntegrationMessage);
 	});
+
+	async function loadServerEmojis() {
+		try {
+			const res = await api.emojis();
+			serverEmojis = res.emojis ?? [];
+		} catch {
+			// Keep the previous catalog; rendering falls back to local emojis.
+		}
+	}
 
 	function loadEmojiPreferences() {
 		try {
@@ -3429,7 +3488,7 @@
 			renderMfmToken(token, content)
 		);
 		// Custom emoji shortcodes (:name:).
-		for (const custom of customEmojis) {
+		for (const custom of allCustomEmojis) {
 			const token = `:${custom.shortcode}:`;
 			if (html.includes(token) && /^(https?:\/\/|\/media\/)/.test(custom.url)) {
 				html = html
@@ -3440,6 +3499,22 @@
 			}
 		}
 		html = html.replace(/\n/g, '<br />');
+		return html;
+	}
+
+	// renderEmojiContent escapes post text and replaces catalog/local custom
+	// emoji shortcodes with inline images (newlines are kept as-is for
+	// pre-wrap post bodies).
+	function renderEmojiContent(text: string): string {
+		let html = escapePreviewHtml(text);
+		if (allCustomEmojis.length === 0) return html;
+		for (const custom of allCustomEmojis) {
+			const token = `:${custom.shortcode}:`;
+			if (!html.includes(token) || !/^(https?:\/\/|\/media\/)/.test(custom.url)) continue;
+			const safeToken = escapePreviewHtml(token);
+			const img = `<img class="inline-emoji" src="${escapePreviewHtml(custom.url)}" alt="${safeToken}" title="${safeToken}" loading="lazy" />`;
+			html = html.split(token).join(img);
+		}
 		return html;
 	}
 
@@ -7242,6 +7317,8 @@
 				return 'リレー';
 			case 'plugins':
 				return 'プラグイン';
+			case 'emojis':
+				return 'カスタム絵文字';
 			case 'webhooks':
 				return 'Webhook';
 			case 'settings':
@@ -7269,6 +7346,7 @@
 		if (tab === 'settings' && !adminMediaStats) void loadAdminMediaStats();
 		if (tab === 'audit') void loadAdminAudit();
 		if (tab === 'webhooks') void loadAdminWebhooks();
+		if (tab === 'emojis') void loadAdminEmojis();
 	}
 
 	function adminUpdatedLabel(): string {
@@ -7913,6 +7991,126 @@
 			error = describeError(e);
 		} finally {
 			adminWebhookRetrying = '';
+		}
+	}
+
+	async function loadAdminEmojis() {
+		try {
+			const res = await api.adminEmojis();
+			adminEmojis = res.emojis ?? [];
+			adminEmojiCategories = res.categories ?? [];
+			adminEmojiLimit = res.limit ?? 500;
+			await loadServerEmojis();
+		} catch (e) {
+			error = describeError(e);
+		}
+	}
+
+	async function uploadAdminEmojiImage(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		adminEmojiUploading = true;
+		error = '';
+		try {
+			const res = await api.uploadMedia(file);
+			adminEmojiNew = { ...adminEmojiNew, url: res.url };
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminEmojiUploading = false;
+			input.value = '';
+		}
+	}
+
+	async function createAdminEmoji() {
+		if (adminEmojiBusy) return;
+		adminEmojiBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const body: { shortcode: string; url: string; category?: string; enabled: boolean } = {
+				shortcode: adminEmojiNew.shortcode.trim(),
+				url: adminEmojiNew.url.trim(),
+				enabled: adminEmojiNew.enabled
+			};
+			if (adminEmojiNew.category.trim()) body.category = adminEmojiNew.category.trim();
+			const res = await api.adminCreateEmoji(body);
+			adminEmojiNew = { shortcode: '', url: '', category: '', enabled: true };
+			adminNotice = `カスタム絵文字 :${res.emoji.shortcode}: を追加しました`;
+			await loadAdminEmojis();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminEmojiBusy = false;
+		}
+	}
+
+	function beginAdminEmojiEdit(emoji: AdminCustomEmoji) {
+		adminEmojiEditCode = emoji.shortcode;
+		adminEmojiEdit = {
+			url: emoji.url,
+			category: emoji.category ?? '',
+			enabled: emoji.enabled
+		};
+	}
+
+	function cancelAdminEmojiEdit() {
+		adminEmojiEditCode = '';
+	}
+
+	async function saveAdminEmojiEdit() {
+		if (adminEmojiBusy || !adminEmojiEditCode) return;
+		adminEmojiBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminUpdateEmoji(adminEmojiEditCode, {
+				url: adminEmojiEdit.url.trim(),
+				category: adminEmojiEdit.category.trim(),
+				enabled: adminEmojiEdit.enabled
+			});
+			adminEmojiEditCode = '';
+			adminNotice = `カスタム絵文字 :${res.emoji.shortcode}: を更新しました`;
+			await loadAdminEmojis();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminEmojiBusy = false;
+		}
+	}
+
+	async function toggleAdminEmoji(emoji: AdminCustomEmoji) {
+		if (adminEmojiBusy) return;
+		adminEmojiBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminUpdateEmoji(emoji.shortcode, { enabled: !emoji.enabled });
+			adminNotice = `カスタム絵文字 :${emoji.shortcode}: を${emoji.enabled ? '無効' : '有効'}にしました`;
+			await loadAdminEmojis();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminEmojiBusy = false;
+		}
+	}
+
+	async function deleteAdminEmoji(emoji: AdminCustomEmoji) {
+		if (adminEmojiBusy) return;
+		if (!window.confirm(`カスタム絵文字 :${emoji.shortcode}: を削除しますか？`)) return;
+		adminEmojiBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminDeleteEmoji(emoji.shortcode);
+			if (adminEmojiEditCode === emoji.shortcode) adminEmojiEditCode = '';
+			adminNotice = `カスタム絵文字 :${emoji.shortcode}: を削除しました`;
+			await loadAdminEmojis();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminEmojiBusy = false;
 		}
 	}
 
@@ -11524,11 +11722,11 @@
 				{#if !post.content_warning || cwRevealed[post.id]}
 				{#if post.content}
 					<p class="post-content">
-						{#if shouldCollapsePost(post.content, post.source.protocol) && !expandedPosts[post.id]}
-							{collapsedPostContent(post.content, post.source.protocol)}
-						{:else}
-							{post.content}
-						{/if}
+						{@html renderEmojiContent(
+							shouldCollapsePost(post.content, post.source.protocol) && !expandedPosts[post.id]
+								? collapsedPostContent(post.content, post.source.protocol)
+								: post.content
+						)}
 					</p>
 					{#if shouldCollapsePost(post.content, post.source.protocol)}
 						<button class="link-btn read-more" onclick={() => togglePostExpanded(post.id)}>
@@ -11587,11 +11785,12 @@
 							{#if !post.quoted_post.content_warning || cwRevealed[`quote:${post.quoted_post?.id ?? ''}`]}
 							{#if post.quoted_post.content}
 								<p class="quote-content">
-									{#if shouldCollapsePost(post.quoted_post.content, post.quoted_post.source.protocol) && !expandedPosts[`quote:${post.quoted_post.id}`]}
-										{collapsedPostContent(post.quoted_post.content, post.quoted_post.source.protocol)}
-									{:else}
-										{post.quoted_post.content}
-									{/if}
+									{@html renderEmojiContent(
+										shouldCollapsePost(post.quoted_post.content, post.quoted_post.source.protocol) &&
+											!expandedPosts[`quote:${post.quoted_post.id}`]
+											? collapsedPostContent(post.quoted_post.content, post.quoted_post.source.protocol)
+											: post.quoted_post.content
+									)}
 								</p>
 								{#if shouldCollapsePost(post.quoted_post.content, post.quoted_post.source.protocol)}
 									<button
@@ -15087,11 +15286,13 @@
 								{/each}
 							</div>
 							{#if composerEmojiGroup === 'custom'}
-								{#if customEmojis.length === 0}
-									<p class="muted small">カスタム絵文字がありません。設定 → プロフィール → 外観 から追加できます。</p>
+								{#if allCustomEmojis.length === 0}
+									<p class="muted small">
+										カスタム絵文字がありません。管理コンソールの「カスタム絵文字」または設定 → プロフィール → 外観 から追加できます。
+									</p>
 								{/if}
 								<div class="composer-emoji-grid">
-									{#each customEmojis as custom (custom.shortcode)}
+									{#each allCustomEmojis as custom (custom.shortcode)}
 										<button
 											class="emoji-choice emoji-custom"
 											type="button"
@@ -15129,7 +15330,7 @@
 								<span class="post-handle">{quotedPost.author.handle || ''}</span>
 							</div>
 							{#if quotedPost.content}
-								<p class="quote-content">{quotedPost.content}</p>
+								<p class="quote-content">{@html renderEmojiContent(quotedPost.content)}</p>
 							{/if}
 							<button class="ghost sm" type="button" onclick={() => (quotedPost = null)}>引用を解除</button>
 						</div>
@@ -15696,7 +15897,7 @@
 										</div>
 									</div>
 									<div class="field">
-										カスタム絵文字（絵文字ピッカーの「カスタム」とプレビューに表示）
+										ローカルカスタム絵文字（このブラウザー専用・絵文字ピッカーとプレビューに表示。インスタンス共通の絵文字は管理コンソールの「カスタム絵文字」で管理します）
 										<div class="custom-emoji-add">
 											<input
 												bind:value={newCustomEmojiCode}
@@ -17167,6 +17368,11 @@
 					</button>
 					{/if}
 					{#if hasAdminScope('settings.read')}
+<button class="window-tab {adminTab === 'emojis' ? 'active' : ''}" aria-current={adminTab === 'emojis' ? 'page' : undefined} onclick={() => selectAdminTab('emojis')}>
+						<Icon name="smile" size={16} /><span>カスタム絵文字</span><Icon name="chevronRight" size={16} />
+					</button>
+					{/if}
+					{#if hasAdminScope('settings.read')}
 <button class="window-tab {adminTab === 'webhooks' ? 'active' : ''}" aria-current={adminTab === 'webhooks' ? 'page' : undefined} onclick={() => selectAdminTab('webhooks')}>
 						<Icon name="share" size={16} /><span>Webhook</span><Icon name="chevronRight" size={16} />
 					</button>
@@ -18452,6 +18658,179 @@
 								</button>
 							</div>
 							</div>
+					{:else if adminTab === 'emojis'}
+						<div class="settings-card">
+							<div class="admin-section-head">
+								<div>
+									<h2><Icon name="smile" size={16} /> カスタム絵文字</h2>
+									<p class="muted small">
+										インスタンス共通のカスタム絵文字カタログ（最大 {adminEmojiLimit} 件）。有効な絵文字は全ユーザーの投稿・引用・プレビュー・絵文字ピッカーで
+										<code>:shortcode:</code> として描画されます。ローカル絵文字（このブラウザー専用）も引き続き利用できます。
+									</p>
+								</div>
+								<button class="ghost sm" onclick={() => void loadAdminEmojis()}>最新情報に更新</button>
+							</div>
+							<div class="webhook-summary-row">
+								<div class="plugin-health-tile"><strong>{adminEmojis.length}</strong><span>登録</span></div>
+								<div class="plugin-health-tile is-ok"><strong>{adminEmojiEnabledCount}</strong><span>有効</span></div>
+								<div class="plugin-health-tile"><strong>{adminEmojiCategories.length}</strong><span>カテゴリ</span></div>
+								<div class="plugin-health-tile"><strong>{adminEmojiLimit}</strong><span>上限</span></div>
+							</div>
+							{#if hasAdminScope('settings.write')}
+								<div class="emoji-admin-card emoji-admin-new">
+									<h3>絵文字を追加</h3>
+									<div class="webhook-form-grid">
+										<label class="field">
+											shortcode（1〜32文字・小文字英数字 / _ + -）
+											<input
+												bind:value={adminEmojiNew.shortcode}
+												placeholder="blobcat"
+												maxlength="32"
+												autocomplete="off" />
+										</label>
+										<label class="field">
+											カテゴリ（任意）
+											<input
+												bind:value={adminEmojiNew.category}
+												placeholder="cats"
+												maxlength="40"
+												list="admin-emoji-categories"
+												autocomplete="off" />
+										</label>
+										<label class="field" style="grid-column: 1 / -1">
+											画像 URL（http/https またはアップロードした /media/ URL）
+											<input
+												bind:value={adminEmojiNew.url}
+												placeholder="https://... または /media/..."
+												autocomplete="off" />
+										</label>
+										<label class="field" style="grid-column: 1 / -1">
+											画像をアップロード（任意・画像ファイル）
+											<input
+												type="file"
+												accept="image/*"
+												onchange={(e) => void uploadAdminEmojiImage(e)}
+												disabled={adminEmojiUploading || adminEmojiBusy} />
+										</label>
+									</div>
+									<datalist id="admin-emoji-categories">
+										{#each adminEmojiCategories as cat (cat)}
+											<option value={cat}></option>
+										{/each}
+									</datalist>
+									<div class="composer-row" style="margin-top: 8px; flex-wrap: wrap; gap: 8px; align-items: center">
+										<label class="check-label">
+											<input type="checkbox" bind:checked={adminEmojiNew.enabled} /> 有効にする
+										</label>
+										{#if adminEmojiUploading}<span class="muted small">アップロード中…</span>{/if}
+										{#if adminEmojiNew.url}
+											<img class="emoji-admin-new-preview" src={adminEmojiNew.url} alt="プレビュー" />
+										{/if}
+										<span class="spacer"></span>
+										<button
+											class="primary sm"
+											onclick={() => void createAdminEmoji()}
+											disabled={adminEmojiBusy ||
+												adminEmojiUploading ||
+												!adminEmojiNew.shortcode.trim() ||
+												!adminEmojiNew.url.trim()}>
+											{adminEmojiBusy ? '追加中…' : 'カスタム絵文字を追加'}
+										</button>
+									</div>
+								</div>
+							{/if}
+							<div class="emoji-admin-toolbar">
+								<input
+									bind:value={adminEmojiQuery}
+									placeholder="shortcode・カテゴリ・URL を検索"
+									aria-label="カスタム絵文字を検索"
+									autocomplete="off" />
+								<span class="muted small">{adminEmojiFiltered.length} / {adminEmojis.length} 件</span>
+							</div>
+							{#if adminEmojiFiltered.length === 0}
+								<p class="muted small">
+									{adminEmojis.length === 0
+										? '登録されているカスタム絵文字はありません。'
+										: '条件に一致するカスタム絵文字はありません。'}
+								</p>
+							{/if}
+							<div class="emoji-admin-list">
+								{#each adminEmojiFiltered as emoji (emoji.shortcode)}
+									<div class="emoji-admin-card {emoji.enabled ? '' : 'is-disabled'}">
+										{#if adminEmojiEditCode === emoji.shortcode}
+											<div class="emoji-admin-edit">
+												<div class="emoji-admin-edit-head">
+													<img class="emoji-admin-preview" src={emoji.url} alt=":{emoji.shortcode}:" />
+													<code>:{emoji.shortcode}:</code>
+												</div>
+												<div class="webhook-form-grid">
+													<label class="field">
+														画像 URL
+														<input bind:value={adminEmojiEdit.url} autocomplete="off" />
+													</label>
+													<label class="field">
+														カテゴリ（任意）
+														<input bind:value={adminEmojiEdit.category} maxlength="40" autocomplete="off" />
+													</label>
+												</div>
+												<div class="composer-row" style="margin-top: 8px; flex-wrap: wrap; gap: 8px; align-items: center">
+													<label class="check-label">
+														<input type="checkbox" bind:checked={adminEmojiEdit.enabled} /> 有効にする
+													</label>
+													<span class="spacer"></span>
+													<button class="ghost sm" onclick={cancelAdminEmojiEdit} disabled={adminEmojiBusy}>
+														キャンセル
+													</button>
+													<button class="primary sm" onclick={() => void saveAdminEmojiEdit()} disabled={adminEmojiBusy}>
+														{adminEmojiBusy ? '保存中…' : '保存'}
+													</button>
+												</div>
+											</div>
+										{:else}
+											<div class="emoji-admin-main">
+												<img
+													class="emoji-admin-preview"
+													src={emoji.url}
+													alt=":{emoji.shortcode}:"
+													loading="lazy" />
+												<div class="emoji-admin-info">
+													<div class="emoji-admin-title">
+														<code>:{emoji.shortcode}:</code>
+														{#if emoji.category}<span class="vis-tag">{emoji.category}</span>{/if}
+														<span class="vis-tag {emoji.enabled ? 'webhook-enabled' : 'webhook-disabled'}">
+															{emoji.enabled ? '有効' : '無効'}
+														</span>
+													</div>
+													<div class="muted small emoji-admin-url">{emoji.url}</div>
+												</div>
+												{#if hasAdminScope('settings.write')}
+													<div class="emoji-admin-actions">
+														<button
+															class="ghost sm"
+															onclick={() => void toggleAdminEmoji(emoji)}
+															disabled={adminEmojiBusy}>
+															{emoji.enabled ? '無効にする' : '有効にする'}
+														</button>
+														<button
+															class="ghost sm"
+															onclick={() => beginAdminEmojiEdit(emoji)}
+															disabled={adminEmojiBusy}>
+															編集
+														</button>
+														<button
+															class="ghost sm webhook-delete"
+															onclick={() => void deleteAdminEmoji(emoji)}
+															disabled={adminEmojiBusy}>
+															削除
+														</button>
+													</div>
+												{/if}
+											</div>
+										{/if}
+									</div>
+								{/each}
+							</div>
+						</div>
 					{:else if adminTab === 'webhooks'}
 						<div class="settings-card">
 							<div class="admin-section-head">

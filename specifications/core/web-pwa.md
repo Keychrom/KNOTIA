@@ -567,3 +567,15 @@ For viewports `<= 760px`:
 - Actions: test send (shows HTTP status/duration or error), enable/disable,
   edit, rotate secret, delete. The delivery log can be filtered by webhook and
   status; failed entries can be retried.
+
+## 29. Custom emoji catalog (v0.8.71)
+
+- Web clients call `GET /api/v1/emojis` on mount and keep enabled catalog entries
+  in memory alongside browser-local emojis. The merged list (server first,
+  deduped by shortcode) drives the composer カスタム picker and preview.
+- Post bodies, quoted posts and quote previews render `:shortcode:` tokens as
+  inline images (`inline-emoji`); text is escaped before replacement and only
+  http(s)/`/media/` URLs are rendered.
+- Admin console → カスタム絵文字 tab (settings.read/write) manages the catalog:
+  summary tiles, create form with shortcode/category/URL/file upload, search,
+  entry cards with preview/badges/URL and enable, edit, delete actions.

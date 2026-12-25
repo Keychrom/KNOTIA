@@ -63,6 +63,7 @@ type snapshot struct {
 	WebPushVAPIDPrivate  string                         `json:"web_push_vapid_private_key,omitempty"`
 	Webhooks             []model.Webhook                `json:"webhooks,omitempty"`
 	WebhookDeliveries    []model.WebhookDelivery        `json:"webhook_deliveries,omitempty"`
+	CustomEmojis         []model.CustomEmoji            `json:"custom_emojis,omitempty"`
 
 	FederationMode   string                           `json:"federation_mode,omitempty"`
 	BlockedInstances []string                         `json:"blocked_instances,omitempty"`
@@ -316,6 +317,11 @@ func (m *Memory) SaveToFile(path string) error {
 		}
 	}
 	snap.WebhookDeliveries = append(snap.WebhookDeliveries, m.webhookDeliveries...)
+	for _, key := range m.customEmojiOrder {
+		if e := m.customEmojis[key]; e != nil {
+			snap.CustomEmojis = append(snap.CustomEmojis, model.CloneCustomEmoji(e))
+		}
+	}
 	snap.FederationMode = m.federationMode
 	for d := range m.blockedInstances {
 		snap.BlockedInstances = append(snap.BlockedInstances, d)
@@ -670,6 +676,18 @@ func (m *Memory) LoadFromJSON(data []byte) error {
 	m.webhookDeliveries = append([]model.WebhookDelivery(nil), snap.WebhookDeliveries...)
 	if len(m.webhookDeliveries) > MaxWebhookDeliveries {
 		m.webhookDeliveries = append([]model.WebhookDelivery(nil), m.webhookDeliveries[len(m.webhookDeliveries)-MaxWebhookDeliveries:]...)
+	}
+	m.customEmojis = make(map[string]*model.CustomEmoji, len(snap.CustomEmojis))
+	m.customEmojiOrder = m.customEmojiOrder[:0]
+	for i := range snap.CustomEmojis {
+		e := model.CloneCustomEmoji(&snap.CustomEmojis[i])
+		key := normalizeEmojiShortcode(e.Shortcode)
+		if key == "" {
+			continue
+		}
+		e.Shortcode = key
+		m.customEmojis[key] = &e
+		m.customEmojiOrder = append(m.customEmojiOrder, key)
 	}
 	m.federationMode = snap.FederationMode
 	if m.federationMode == "" {

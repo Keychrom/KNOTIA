@@ -467,7 +467,16 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.70 — Outbound webhooks: signed event notifications, delivery log & retry (current)
+## v0.8.71 — Custom emoji catalog: server-managed emojis, unified rendering & admin tab (current)
+
+- [x] Model/store: `CustomEmoji` (shortcode, URL, category, enabled, timestamps), max 500, case-insensitive shortcode keys, CRUD + snapshot persistence (`custom_emojis`)
+- [x] Public API `GET /api/v1/emojis` (enabled only, category/shortcode sorted, `Cache-Control: no-store`)
+- [x] Admin API GET/POST `/api/v1/admin/emojis`, PATCH/DELETE `/api/v1/admin/emojis/{shortcode}`; shortcode normalization, URL validation (http/https or existing `/media/<id>`), category limit, duplicate 409, settings.read/write scopes, audit `emojis.*`, SSE topic `emojis`
+- [x] Frontend: startup catalog fetch + merged server/local list; `renderEmojiContent` inline rendering in posts, quotes, quote preview and composer preview; picker カスタム tab lists merged catalog; local settings labels clarified
+- [x] Admin console カスタム絵文字 tab: summary tiles, create form with optional image upload (`/api/v1/media`), search, cards with preview/badges/URL, enable/disable, inline edit, delete; CSS
+- [x] Tests `server/api/emojis_test.go`, `server/store/emojis_test.go`; spec `core/custom-emoji.md`, web-pwa §29, rest-api/READMEs/roadmap/meta; release `0.8.71.json`; svelte-check + build
+
+## v0.8.70 — Outbound webhooks: signed event notifications, delivery log & retry
 
 - [x] Model/store: `Webhook` (name, URL, secret, events, enabled, counters/last delivery) and `WebhookDelivery` (payload, status, code, error, duration, retry_of); snapshot persistence, max 50 webhooks, 200-entry delivery log cap, filtering helpers
 - [x] Dispatcher (`server/webhooks`): async fan-out to enabled subscribed webhooks, envelope `{id,event,created_at,instance,data}`, HMAC-SHA256 signature `X-Knotia-Signature: sha256=HMAC(secret, timestamp + "." + body)`, `X-Knotia-Event/Delivery/Timestamp`, 8s timeout, synchronous test, retry of stored payloads

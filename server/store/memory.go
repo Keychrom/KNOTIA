@@ -873,6 +873,12 @@ func clonePost(p *model.Post) *model.Post {
 	if p.Mentions != nil {
 		cp.Mentions = append([]string(nil), p.Mentions...)
 	}
+	if p.EmojiURLs != nil {
+		cp.EmojiURLs = make(map[string]string, len(p.EmojiURLs))
+		for k, v := range p.EmojiURLs {
+			cp.EmojiURLs[k] = v
+		}
+	}
 	if p.Original != nil {
 		cp.Original = append([]byte(nil), p.Original...)
 	}

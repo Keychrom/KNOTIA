@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -467,6 +468,7 @@ func (s *Service) DeliverReaction(ctx context.Context, account *model.Account, t
 	}
 	if kind == model.ReactionKindEmoji {
 		activity.Content = emoji
+		activity.Tag = s.reactionEmojiTag(emoji)
 	}
 	inbox := preferredInbox(remote)
 	if inbox == "" {
@@ -534,6 +536,7 @@ func (s *Service) DeliverReactionUndo(ctx context.Context, account *model.Accoun
 	}
 	if kind == model.ReactionKindEmoji {
 		inner.Content = emoji
+		inner.Tag = s.reactionEmojiTag(emoji)
 	}
 	rawInner, _ := json.Marshal(inner)
 	activity := Activity{
@@ -616,6 +619,7 @@ func (s *Service) noteForPost(account *model.Account, post model.Post) (Note, []
 		To:           to,
 		CC:           cc,
 		URL:          s.objectURL(post.ID),
+		Tag:          s.outgoingEmojiTags(post.Content),
 	}
 	if post.InReplyTo != "" {
 		if parent, err := s.store.GetPost(post.InReplyTo); err == nil {
@@ -674,6 +678,89 @@ func (s *Service) noteForPost(account *model.Account, post model.Post) (Note, []
 // do not contact remote hosts directly.
 func (s *Service) proxyMediaURL(raw string) string {
 	return s.instanceURL + "/ap/media?url=" + url.QueryEscape(raw)
+}
+
+var customEmojiTokenPattern = regexp.MustCompile(`:([A-Za-z0-9_+-]{1,32}):`)
+
+func makeEmojiTag(name, iconURL string) ActivityTag {
+	return ActivityTag{
+		Type: "Emoji",
+		Name: name,
+		Icon: &struct {
+			URL string `json:"url"`
+		}{URL: iconURL},
+	}
+}
+
+// outgoingEmojiTags returns ActivityPub Emoji tags for enabled catalog
+// shortcodes referenced in text.
+func (s *Service) outgoingEmojiTags(text string) []ActivityTag {
+	seen := map[string]bool{}
+	var tags []ActivityTag
+	for _, m := range customEmojiTokenPattern.FindAllStringSubmatch(text, -1) {
+		code := strings.ToLower(m[1])
+		if seen[code] {
+			continue
+		}
+		entry, err := s.store.GetCustomEmoji(code)
+		if err != nil || !entry.Enabled {
+			continue
+		}
+		seen[code] = true
+		tags = append(tags, makeEmojiTag(":"+entry.Shortcode+":", s.absoluteURL(entry.URL)))
+	}
+	return tags
+}
+
+// reactionEmojiTag resolves a custom emoji token/shortcode to an Emoji tag.
+func (s *Service) reactionEmojiTag(emoji string) []ActivityTag {
+	code := strings.ToLower(strings.Trim(strings.TrimSpace(emoji), ":"))
+	if code == "" {
+		return nil
+	}
+	entry, err := s.store.GetCustomEmoji(code)
+	if err != nil || !entry.Enabled {
+		return nil
+	}
+	return []ActivityTag{makeEmojiTag(":"+entry.Shortcode+":", s.absoluteURL(entry.URL))}
+}
+
+func emojiURLsFromTags(tags []ActivityTag) map[string]string {
+	var out map[string]string
+	for _, tag := range tags {
+		if tag.Icon == nil {
+			continue
+		}
+		iconURL := strings.TrimSpace(tag.Icon.URL)
+		name := strings.ToLower(strings.Trim(strings.TrimSpace(tag.Name), ":"))
+		if iconURL == "" || name == "" {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[name] = iconURL
+	}
+	return out
+}
+
+func (s *Service) inboundEmojiURLs(tags []ActivityTag) map[string]string {
+	raw := emojiURLsFromTags(tags)
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(raw))
+	for code, iconURL := range raw {
+		if strings.HasPrefix(iconURL, "http://") || strings.HasPrefix(iconURL, "https://") {
+			out[code] = s.proxyMediaURL(iconURL)
+		} else if strings.HasPrefix(iconURL, "/") {
+			out[code] = iconURL
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func (s *Service) createActivityForPost(account *model.Account, post model.Post) Activity {
@@ -1241,6 +1328,7 @@ func (s *Service) applyCreate(ctx context.Context, act *Activity, remote *Actor)
 			Description: att.Name, Width: att.Width, Height: att.Height,
 		})
 	}
+	post.EmojiURLs = s.inboundEmojiURLs(note.Tag)
 	if err := s.store.CreatePost(&post); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			return nil
@@ -1274,6 +1362,7 @@ func (s *Service) applyUpdate(act *Activity, remote *Actor) error {
 	now := s.clock()
 	existing.Content = stripHTML(note.Content)
 	existing.ContentWarning = note.Summary
+	existing.EmojiURLs = s.inboundEmojiURLs(note.Tag)
 	existing.UpdatedAt = &now
 	existing.Edited = true
 	return s.store.SavePost(existing)

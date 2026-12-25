@@ -127,6 +127,7 @@ type Note struct {
 	CC           []string         `json:"cc,omitempty"`
 	URL          string           `json:"url,omitempty"`
 	Attachment   []NoteAttachment `json:"attachment,omitempty"`
+	Tag          []ActivityTag    `json:"tag,omitempty"`
 	Quote        json.RawMessage  `json:"quote,omitempty"`
 	OneOf        []QuestionOption `json:"oneOf,omitempty"`
 	AnyOf        []QuestionOption `json:"anyOf,omitempty"`

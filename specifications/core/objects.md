@@ -48,6 +48,7 @@ Native KNOTIA posts are KNOTIA objects; remote posts are stored with provenance.
 | Like / Emoji reaction | interaction record | |
 | Poll | yes | `poll` on the post: 2–4 options, optional `multiple`, optional `expires_at`; one ballot per account (secret ballot) |
 | Hashtag / Mentions | yes | `tags`, `mentions` |
+| Custom emoji | yes | `emoji_urls` maps federated custom emoji shortcodes to image URLs (ActivityPub Emoji tags / KNP emoji_urls); local catalog renders :shortcode: |
 | Thread | reply chains | |
 | Content warning | yes | |
 

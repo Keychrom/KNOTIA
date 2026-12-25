@@ -57,6 +57,7 @@ type Activity struct {
 	Object    json.RawMessage `json:"object,omitempty"`
 	To        []string        `json:"to,omitempty"`
 	Emoji     string          `json:"emoji,omitempty"`
+	EmojiURL  string          `json:"emoji_url,omitempty"`
 	Signature *Signature      `json:"signature,omitempty"`
 }
 

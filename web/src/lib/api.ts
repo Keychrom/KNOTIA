@@ -89,6 +89,7 @@ export interface Post {
 	attachments?: Attachment[];
 	tags?: Tag[];
 	mentions?: string[];
+	emoji_urls?: Record<string, string>;
 	community?: CommunityInfo;
 	source: Source;
 }

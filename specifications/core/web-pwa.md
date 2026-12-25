@@ -589,3 +589,12 @@ For viewports `<= 760px`:
   uses `viewer_emojis`. Reaction pills render the stored `emoji_urls` image.
 - Nostr client-signed custom emoji reactions use `:shortcode:` content and a
   NIP-30 `["emoji", shortcode, url]` tag.
+
+## 31. Federated custom emoji rendering (v0.8.73)
+
+- `Post.emoji_urls` (shortcode map) is exposed in API post views for federated
+  posts. `renderEmojiContent(text, extra)` merges the local catalog with the
+  post's map (post entries take precedence) and renders `:shortcode:` inline
+  images in post bodies, quoted posts and quote previews.
+- Allowed emoji image URLs: `http(s)://`, `/media/` and `/ap/media?` (the
+  ActivityPub media proxy). Text is HTML-escaped before replacement.

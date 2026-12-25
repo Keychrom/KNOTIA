@@ -1,0 +1,48 @@
+{
+  "version": "0.8.73",
+  "released_at": "2026-12-26T07:00:00+09:00",
+  "title": "アップデート: カスタム絵文字のフェデレーション配布（ActivityPub Emoji タグ・KNP emoji_url）",
+  "summary": "カスタム絵文字カタログを連合先へ配布・受信できるようになりました。ActivityPub の投稿には Emoji タグ（shortcode と画像 URL）を付与し、EmojiReact にもタグを付けます。KNP は投稿に emoji_urls、リアクションに emoji_url を追加し、受信側はリモート絵文字を投稿内に画像表示します。",
+  "sections": [
+    {
+      "title": "ActivityPub",
+      "items": [
+        "送信する Note（Create / Update）の content に含まれる有効なカタログ絵文字 :shortcode: を検出し、tag に {\"type\":\"Emoji\", \"name\":\":shortcode:\", \"icon\":{\"url\":\"<絶対URL>\"}} を付与します。",
+        "送信する EmojiReact（および Undo 内の EmojiReact）にも同じ Emoji タグを付与します。",
+        "受信した Note の Emoji タグを shortcode → 画像 URL のマップとして投稿の emoji_urls に保存し、Create / Update の両方で更新します。受信画像は既存の /ap/media プロキシ経由の URL に変換します。"
+      ]
+    },
+    {
+      "title": "KNP",
+      "items": [
+        "KNP の投稿オブジェクトに emoji_urls（shortcode → 絶対画像 URL）を追加し、送信時にローカルカタログから自動解決します。引用スナップショットにも反映します。",
+        "KNP の Activity に emoji_url を追加し、EmojiReact / Undo の EmojiReact で送信します。受信側は emoji_url を保存し、未指定の場合は受信インスタンスのカタログから解決します。",
+        "受信した投稿の emoji_urls を保持し、ローカルカタログに同じ shortcode がある場合は不足分を補完します。"
+      ]
+    },
+    {
+      "title": "リモート絵文字の表示",
+      "items": [
+        "投稿・引用投稿・引用プレビューで、ローカルカタログに加えて投稿の emoji_urls を参照して :shortcode: をインライン画像として描画します。",
+        "リモート絵文字の URL は http(s)、/media/、/ap/media? のみ描画を許可し、テキストは従来どおり HTML エスケープします。",
+        "投稿に付与されたリモート絵文字はローカルカタログより優先して描画されます。"
+      ]
+    },
+    {
+      "title": "確認",
+      "items": [
+        "Go テスト全体を実行。TestActivityPubCustomEmojiTagsAndReactions を追加（送信 Note の Emoji タグと絶対 URL、送信 EmojiReact のタグ、ローカル記録の emoji_url、受信 Create/Update の Emoji タグ保存とプロキシ URL、更新時の反映を検証）。",
+        "TestKNPCustomEmojiFederation を追加（A の絵文字付き投稿が B に emoji_urls 付きで届くこと、B のカスタム絵文字リアクションが emoji_url 付きで A に届きリアクション概要へ反映されることを検証）。",
+        "Svelte チェック（0エラー/0警告）と本番ビルドを実行。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "KNP の署名対象 JSON に emoji_url（Activity）と emoji_urls（投稿）が追加されました。旧バージョンの KNOTIA との間では、カスタム絵文字リアクションを含む Activity の署名検証が失敗する可能性があります（通常の Unicode 絵文字リアクションは emoji_url が空のため従来どおりです）。",
+        "ActivityPub の Emoji タグはカタログで有効な絵文字のみ送信します。無効化・削除された絵文字はタグなしで送信されます。",
+        "受信した ActivityPub の絵文字画像は /ap/media プロキシ経由で取得されます。外部画像の取得に失敗した場合は alt テキスト（:shortcode:）が表示されます。"
+      ]
+    }
+  ]
+}

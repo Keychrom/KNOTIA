@@ -801,7 +801,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.72');
+	let currentVersion = $state('0.8.73');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -3523,7 +3523,7 @@
 		// Custom emoji shortcodes (:name:).
 		for (const custom of allCustomEmojis) {
 			const token = `:${custom.shortcode}:`;
-			if (html.includes(token) && /^(https?:\/\/|\/media\/)/.test(custom.url)) {
+			if (html.includes(token) && isSafeEmojiURL(custom.url)) {
 				html = html
 					.split(token)
 					.join(
@@ -3538,14 +3538,28 @@
 	// renderEmojiContent escapes post text and replaces catalog/local custom
 	// emoji shortcodes with inline images (newlines are kept as-is for
 	// pre-wrap post bodies).
-	function renderEmojiContent(text: string): string {
+	function isSafeEmojiURL(url: string): boolean {
+		return /^https?:\/\//.test(url) || url.startsWith('/media/') || url.startsWith('/ap/media?');
+	}
+
+	function renderEmojiContent(text: string, extra?: Record<string, string>): string {
 		let html = escapePreviewHtml(text);
-		if (allCustomEmojis.length === 0) return html;
+		const extraKeys = extra ? Object.keys(extra) : [];
+		if (allCustomEmojis.length === 0 && extraKeys.length === 0) return html;
+		const emojis = new Map<string, string>();
 		for (const custom of allCustomEmojis) {
-			const token = `:${custom.shortcode}:`;
-			if (!html.includes(token) || !/^(https?:\/\/|\/media\/)/.test(custom.url)) continue;
+			if (isSafeEmojiURL(custom.url)) emojis.set(custom.shortcode.toLowerCase(), custom.url);
+		}
+		if (extra) {
+			for (const [code, url] of Object.entries(extra)) {
+				if (url && isSafeEmojiURL(url)) emojis.set(code.toLowerCase(), url);
+			}
+		}
+		for (const [code, url] of emojis) {
+			const token = `:${code}:`;
+			if (!html.includes(token)) continue;
 			const safeToken = escapePreviewHtml(token);
-			const img = `<img class="inline-emoji" src="${escapePreviewHtml(custom.url)}" alt="${safeToken}" title="${safeToken}" loading="lazy" />`;
+			const img = `<img class="inline-emoji" src="${escapePreviewHtml(url)}" alt="${safeToken}" title="${safeToken}" loading="lazy" />`;
 			html = html.split(token).join(img);
 		}
 		return html;
@@ -11767,7 +11781,8 @@
 						{@html renderEmojiContent(
 							shouldCollapsePost(post.content, post.source.protocol) && !expandedPosts[post.id]
 								? collapsedPostContent(post.content, post.source.protocol)
-								: post.content
+								: post.content,
+							post.emoji_urls
 						)}
 					</p>
 					{#if shouldCollapsePost(post.content, post.source.protocol)}
@@ -11831,7 +11846,8 @@
 										shouldCollapsePost(post.quoted_post.content, post.quoted_post.source.protocol) &&
 											!expandedPosts[`quote:${post.quoted_post.id}`]
 											? collapsedPostContent(post.quoted_post.content, post.quoted_post.source.protocol)
-											: post.quoted_post.content
+											: post.quoted_post.content,
+										post.quoted_post.emoji_urls
 									)}
 								</p>
 								{#if shouldCollapsePost(post.quoted_post.content, post.quoted_post.source.protocol)}
@@ -15412,7 +15428,7 @@
 								<span class="post-handle">{quotedPost.author.handle || ''}</span>
 							</div>
 							{#if quotedPost.content}
-								<p class="quote-content">{@html renderEmojiContent(quotedPost.content)}</p>
+								<p class="quote-content">{@html renderEmojiContent(quotedPost.content, quotedPost.emoji_urls)}</p>
 							{/if}
 							<button class="ghost sm" type="button" onclick={() => (quotedPost = null)}>引用を解除</button>
 						</div>

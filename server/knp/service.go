@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -233,6 +234,83 @@ func (s *Service) inboxURL() string {
 // wirePost returns a copy of post whose local media attachment URLs have been
 // rewritten to absolute URLs on this instance so remote instances can load
 // them.
+var customEmojiTokenPattern = regexp.MustCompile(`:([A-Za-z0-9_+-]{1,32}):`)
+
+func (s *Service) absoluteEmojiURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(raw, "/") {
+		return s.instanceURL + raw
+	}
+	return raw
+}
+
+// catalogEmojiURL resolves an enabled custom emoji token/shortcode to an
+// absolute image URL, or "" when it is not in the local catalog.
+func (s *Service) catalogEmojiURL(emoji string) string {
+	code := strings.ToLower(strings.Trim(strings.TrimSpace(emoji), ":"))
+	if code == "" {
+		return ""
+	}
+	entry, err := s.store.GetCustomEmoji(code)
+	if err != nil || !entry.Enabled {
+		return ""
+	}
+	return s.absoluteEmojiURL(entry.URL)
+}
+
+func (s *Service) emojiURLsForContent(content string) map[string]string {
+	var out map[string]string
+	for _, m := range customEmojiTokenPattern.FindAllStringSubmatch(content, -1) {
+		code := strings.ToLower(m[1])
+		if _, ok := out[code]; ok {
+			continue
+		}
+		url := s.catalogEmojiURL(code)
+		if url == "" {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[code] = url
+	}
+	return out
+}
+
+func (s *Service) withEmojiURLs(existing map[string]string, content string) map[string]string {
+	resolved := s.emojiURLsForContent(content)
+	if len(existing) == 0 && len(resolved) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(existing)+len(resolved))
+	for code, url := range resolved {
+		out[code] = url
+	}
+	for code, url := range existing {
+		if url != "" {
+			out[code] = url
+		}
+	}
+	return out
+}
+
+func (s *Service) withFallbackEmojiURLs(existing map[string]string, content string) map[string]string {
+	resolved := s.emojiURLsForContent(content)
+	if len(existing) == 0 && len(resolved) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(existing)+len(resolved))
+	for code, url := range resolved {
+		out[code] = url
+	}
+	for code, url := range existing {
+		if url != "" {
+			out[code] = url
+		}
+	}
+	return out
+}
+
 func (s *Service) wirePost(post model.Post) model.Post {
 	cp := post
 	if len(cp.Attachments) > 0 {
@@ -244,13 +322,19 @@ func (s *Service) wirePost(post model.Post) model.Post {
 			}
 		}
 	}
+	cp.EmojiURLs = s.withEmojiURLs(post.EmojiURLs, post.Content)
 	if cp.QuotedPostID != "" && cp.QuotedSnapshot == nil && cp.QuotedPostID != cp.ID {
 		if target, err := s.store.GetPost(cp.QuotedPostID); err == nil && !target.Deleted {
 			snap := *target
 			snap.Original = nil
 			snap.QuotedSnapshot = nil
+			snap.EmojiURLs = s.withEmojiURLs(target.EmojiURLs, target.Content)
 			cp.QuotedSnapshot = &snap
 		}
+	} else if cp.QuotedSnapshot != nil {
+		snap := *cp.QuotedSnapshot
+		snap.EmojiURLs = s.withEmojiURLs(snap.EmojiURLs, snap.Content)
+		cp.QuotedSnapshot = &snap
 	}
 	return cp
 }
@@ -517,6 +601,7 @@ func (s *Service) DeliverReaction(ctx context.Context, account *model.Account, t
 		return d
 	}
 	act.Emoji = emoji
+	act.EmojiURL = s.catalogEmojiURL(emoji)
 	if err := s.client.SendActivity(ctx, domain, act); err != nil {
 		d.Status = model.DeliveryFailed
 		d.Reason = err.Error()
@@ -576,6 +661,7 @@ func (s *Service) DeliverReactionUndo(ctx context.Context, account *model.Accoun
 		return d
 	}
 	act.Emoji = emoji
+	act.EmojiURL = s.catalogEmojiURL(emoji)
 	if err := s.client.SendActivity(ctx, domain, act); err != nil {
 		d.Status = model.DeliveryFailed
 		d.Reason = err.Error()
@@ -736,6 +822,7 @@ func (s *Service) applyCreate(ctx context.Context, a *Activity, fromDomain strin
 	}
 	post.Visibility = visibility
 	post.CreatedAt = createdAt
+	post.EmojiURLs = s.withFallbackEmojiURLs(post.EmojiURLs, post.Content)
 	post.Deleted = false
 	post.DeletedAt = nil
 	post.UpdatedAt = nil
@@ -804,6 +891,7 @@ func (s *Service) applyUpdate(ctx context.Context, a *Activity, fromDomain strin
 		!attachmentsEqual(existing.Attachments, update.Attachments)
 	existing.Content = update.Content
 	existing.ContentWarning = update.ContentWarning
+	existing.EmojiURLs = s.withFallbackEmojiURLs(update.EmojiURLs, update.Content)
 	existing.Attachments = update.Attachments
 	existing.Tags = update.Tags
 	existing.Mentions = update.Mentions
@@ -1042,12 +1130,17 @@ func (s *Service) applyReaction(ctx context.Context, a *Activity, fromDomain str
 	if emoji != "" {
 		originalKind = kind + ":" + emoji
 	}
+	emojiURL := strings.TrimSpace(a.EmojiURL)
+	if emojiURL == "" && emoji != "" {
+		emojiURL = s.catalogEmojiURL(emoji)
+	}
 	rec := model.Reaction{
 		ID:             model.NewID("reaction"),
 		PostID:         post.ID,
 		Actor:          actor,
 		Kind:           kind,
 		Emoji:          emoji,
+		EmojiURL:       emojiURL,
 		OriginalKind:   originalKind,
 		Protocol:       model.ProtocolKnotia,
 		SourceObjectID: a.ID,

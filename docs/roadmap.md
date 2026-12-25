@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.72 — Custom emoji reactions, picker search & categories (current)
+## v0.8.73 — Federated custom emoji: ActivityPub Emoji tags, KNP emoji_url & remote rendering (current)
+
+- [x] ActivityPub outbound: `Note.tag` Emoji entries (`type`, `name:":shortcode:"`, `icon.url` absolute) for enabled catalog shortcodes in `Create`/`Update`; EmojiReact and Undo EmojiReact carry the same tags
+- [x] ActivityPub inbound: Note Emoji tags stored as `Post.EmojiURLs` on Create/Update via `/ap/media?url=` proxy
+- [x] KNP: post `emoji_urls` resolved by `wirePost` (including quoted snapshots), preserved on receive with local catalog fallback; Activity `emoji_url` added to EmojiReact/Undo, stored on inbound reactions with catalog fallback
+- [x] Frontend: `Post.emoji_urls` type; `renderEmojiContent(text, extra)` merges per-post URLs (priority over local catalog), allows `/ap/media?`, applied to posts/quotes/quote preview
+- [x] Tests `server/apub/custom_emoji_test.go`, `server/knp/custom_emoji_test.go`; specs `core/custom-emoji.md` v0.3, knp-0001, authentication, objects, web-pwa §31, READMEs/roadmap; release `0.8.73.json`; svelte-check + build
+
+## v0.8.72 — Custom emoji reactions, picker search & categories
 
 - [x] Reaction resolution in interop router: `:shortcode:` and bare catalog shortcodes resolve to canonical `:shortcode:` + `emoji_url`; stored on local, KNP, AP and delegated records; `unreact` matches exact, resolved and colon-wrapped forms
 - [x] API validation: reject unknown `:shortcode:` tokens, disabled catalog entries and empty emoji with `400 invalid_input`; `adapter.ReactRequest` gains `emoji_url`

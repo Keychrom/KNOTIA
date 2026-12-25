@@ -70,7 +70,7 @@ In addition to the transport signature, every activity envelope carries a `signa
 }
 ```
 
-`value` is the Ed25519 signature over the JSON encoding of the activity with the `signature` field removed. Receivers verify it with the sender's public key in addition to the HTTP Signature. This protects fields (such as `emoji`) even if an intermediate forwards the activity body.
+`value` is the Ed25519 signature over the JSON encoding of the activity with the `signature` field removed. Receivers verify it with the sender's public key in addition to the HTTP Signature. This protects fields (such as `emoji` and `emoji_url`) even if an intermediate forwards the activity body.
 
 ## 6. Key Rotation (implemented in v0.10)
 

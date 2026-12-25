@@ -1,7 +1,7 @@
 # KNOTIA Core — Custom Emoji Catalog
 
 - Spec: `core/custom-emoji`
-- Version: 0.2 (v0.8.72)
+- Version: 0.3 (v0.8.73)
 
 KNOTIA instances can maintain a shared catalog of custom emoji. Users write
 `:shortcode:` in posts and previews; enabled catalog entries (plus a user's
@@ -88,8 +88,7 @@ Secrets are not involved.
 - Local records on delegated (remote) reactions keep the resolved URL, and
   `adapter.ReactRequest` carries `emoji_url` for plugin adapters.
 - Nostr client-signed reactions send `:shortcode:` content plus a NIP-30
-  `["emoji", shortcode, url]` tag. Full ActivityPub/KNP outbound emoji tags
-  are deferred to a later release.
+  `["emoji", shortcode, url]` tag.
 
 ## 7. Picker and UI (v0.8.72)
 
@@ -99,7 +98,31 @@ Secrets are not involved.
   emoji row; selecting a custom emoji sends the `:shortcode:` reaction and
   active state reflects `viewer_emojis`.
 
-## 8. Deferred
+## 8. Federation (v0.8.73)
 
-- Full federation distribution (ActivityPub Emoji tags, KNP emoji_url) is
-  planned for a later release.
+### ActivityPub
+
+- Outbound `Note` objects (`Create` / `Update`) include one `tag` entry per
+  enabled catalog shortcode referenced in `content`:
+  `{"type":"Emoji","name":":shortcode:","icon":{"url":"<absolute URL>"}}`.
+  Relative `/media/...` URLs are made absolute using the instance URL.
+- Outbound `EmojiReact` activities (including the inner activity of `Undo`)
+  carry the same Emoji tag when the reaction resolves to an enabled catalog
+  emoji. The content remains the canonical `:shortcode:` token.
+- Inbound `Note` Emoji tags are stored on the post as `emoji_urls`
+  (`shortcode` → URL) on both `Create` and `Update`. Remote icon URLs are
+  rewritten through the local `/ap/media?url=...` media proxy.
+
+### KNP
+
+- Inline post objects gain `emoji_urls` (`shortcode` → absolute URL), resolved
+  from the sender's enabled catalog when delivered (including quoted
+  snapshots). Received posts keep the map and fill missing entries from the
+  receiver's catalog.
+- `EmojiReact` and `Undo` activities gain `emoji_url` next to `emoji`. It is
+  part of the signed activity JSON. Receivers store it on the reaction;
+  when absent, the receiver resolves the shortcode from its own catalog.
+
+## 9. Deferred
+
+- None for the emoji catalog; future work may add emoji packs/import-export.

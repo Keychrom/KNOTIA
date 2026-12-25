@@ -1,7 +1,7 @@
 # KNOTIA Core — Accounts
 
 - Spec: `core/accounts`
-- Version: 0.2 (v0.8.85)
+- Version: 0.3 (v0.8.86)
 
 ## 1. Account
 
@@ -80,6 +80,7 @@
 - **Rate limiting:** login attempts and registration are limited per client IP (and username for login) with a sliding window; exceeding the limit returns `429 rate_limited` with `Retry-After`. Behind Cloudflare Tunnel / reverse proxies, `CF-Connecting-IP` / `X-Forwarded-For` is used for the client address.
 - **Profile editing:** `PATCH /api/v1/accounts/me` updates `display_name` (max 80 chars), `bio` (max 500 chars), `avatar_url`, `header_url` (http(s) URL or an uploaded `/media/{id}` URL) and `links` (profile links, v0.8.85). Omitted fields keep their current values; validation happens before any field is applied. Existing native posts keep the updated author display name/avatar, and the ActivityPub actor document exposes the avatar as `icon`.
 - **Profile links (v0.8.85):** `links` is an array of up to 5 `{ "label", "url" }` objects. Labels are trimmed and must be 1–30 characters; URLs are trimmed, must be `http://` or `https://` with a host, at most 500 characters, and unique (case-insensitive). Completely empty rows are dropped. `links: []` clears all links. Account views include `links`; anonymous accounts have their links removed; account export/import carries `links` (an archive without links leaves existing links unchanged).
+- **Self-deletion (v0.8.86):** `DELETE /api/v1/accounts/me` with `{ "password", "confirm" }` permanently anonymizes and disables the caller's own account when `confirm` matches the username (case-insensitive) and the password verifies. Profile fields and links are cleared, sessions, API tokens, passkeys and TOTP state are revoked, and existing posts remain as `削除済みユーザー`. Wrong password returns `401 invalid_credentials`, missing/mismatched confirm `400 invalid_input`, the last remaining admin `409 last_admin`, and repeated attempts are rate-limited (`429 rate_limited` + `Retry-After`). The action is audited as `account.self_delete` and persisted in the snapshot.
 - **Passkeys (WebAuthn):** authenticated users can register passkeys (`POST /api/v1/auth/passkeys/register/begin|finish`), list them, and delete them. Login uses `POST /api/v1/auth/passkeys/login/begin|finish` with the username and issues the same session cookie/token as password login. Credentials (public key, sign counter, flags) are stored per account; RP ID and allowed origins are configured with `KNOTIA_RPID` / `KNOTIA_RP_ORIGINS`.
 
 ## 5. Account Migration (future)

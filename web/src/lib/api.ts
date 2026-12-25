@@ -1558,6 +1558,11 @@ export const api = {
 			method: 'PATCH',
 			body: JSON.stringify(body)
 		}),
+	deleteAccount: (body: { password: string; confirm: string }) =>
+		request<void>('/api/v1/accounts/me', {
+			method: 'DELETE',
+			body: JSON.stringify(body)
+		}),
 	moveAccount: (target: string, password: string) =>
 		request<{
 			account: Account;

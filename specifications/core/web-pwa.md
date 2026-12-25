@@ -729,3 +729,16 @@ For viewports `<= 760px`:
 - Own profile (`プロフィール`) and other users' profile pages render saved links
   as chips beneath the bio, with a link icon, label and host name. Links open
   in a new tab with `rel="noopener noreferrer nofollow"`.
+
+## 44. Account self-deletion (v0.8.86)
+
+- 設定 → プロフィール adds an 「アカウントの削除」 danger card explaining that
+  profile fields, links and images are cleared, credentials are revoked and
+  posts remain as 削除済みユーザー.
+- 「先にデータをエクスポート」 downloads the account archive; 「アカウントを削除…」
+  opens an inline panel requiring the account password and typing the username.
+  The delete button stays disabled until the username matches.
+- Successful deletion calls `DELETE /api/v1/accounts/me`, clears client state
+  via logout and shows a completion notice on the login screen. API errors
+  (`invalid_credentials`, `invalid_input`, `last_admin`, `rate_limited`) are
+  shown in the settings error banner.

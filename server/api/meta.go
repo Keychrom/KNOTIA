@@ -55,6 +55,7 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"GET", "/api/v1/accounts", "Accounts", "public", "List local accounts."},
 	{"GET", "/api/v1/accounts/{id}", "Accounts", "public", "Get a local account by ID or handle."},
 	{"PATCH", "/api/v1/accounts/me", "Accounts", "required", "Update display name, bio, avatar URL, header URL or profile links (max 5 labelled http(s) links)."},
+	{"DELETE", "/api/v1/accounts/me", "Accounts", "required", "Permanently delete (anonymize and disable) the current account after password and username confirmation; revokes sessions, tokens and passkeys; posts remain as 削除済みユーザー."},
 	{"PUT", "/api/v1/accounts/me/pinned-post", "Accounts", "required", "Pin or unpin one of the current account's posts."},
 	{"GET", "/api/v1/accounts/{id}/posts", "Accounts", "public", "List posts authored by an account."},
 	{"GET", "/api/v1/accounts/me/following", "Accounts", "required", "List accounts followed by the current account."},

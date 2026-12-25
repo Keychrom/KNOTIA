@@ -817,7 +817,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.85');
+	let currentVersion = $state('0.8.86');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1646,6 +1646,10 @@
 	let profileSaving = $state(false);
 	let profileUploading = $state(false);
 	let profileNotice = $state('');
+	let deleteAccountOpen = $state(false);
+	let deleteAccountPassword = $state('');
+	let deleteAccountConfirm = $state('');
+	let deleteAccountBusy = $state(false);
 	let moveTarget = $state('');
 	let movePassword = $state('');
 	let moveBusy = $state(false);
@@ -3543,6 +3547,40 @@
 		}
 	}
 
+	function openDeleteAccount() {
+		deleteAccountOpen = true;
+		deleteAccountPassword = '';
+		deleteAccountConfirm = '';
+		error = '';
+		notice = '';
+	}
+
+	function cancelDeleteAccount() {
+		deleteAccountOpen = false;
+		deleteAccountPassword = '';
+		deleteAccountConfirm = '';
+	}
+
+	async function deleteOwnAccount() {
+		if (!me || deleteAccountBusy) return;
+		if (deleteAccountConfirm.trim().toLowerCase() !== me.username.toLowerCase()) return;
+		deleteAccountBusy = true;
+		error = '';
+		notice = '';
+		try {
+			await api.deleteAccount({
+				password: deleteAccountPassword,
+				confirm: deleteAccountConfirm.trim()
+			});
+			await logout();
+			authNotice = 'アカウントを削除しました。ご利用ありがとうございました。';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			deleteAccountBusy = false;
+		}
+	}
+
 	async function onHeaderFile(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
@@ -4419,6 +4457,10 @@
 		replyingTo = null;
 		settingsOpen = false;
 		adminOpen = false;
+		deleteAccountOpen = false;
+		deleteAccountPassword = '';
+		deleteAccountConfirm = '';
+		deleteAccountBusy = false;
 		timelineViews = [];
 		activeViewId = null;
 		viewFormOpen = false;
@@ -16788,6 +16830,59 @@
 											{profileSaving ? '保存中…' : 'プロフィールを保存'}
 										</button>
 									</div>
+								</div>
+								<div class="settings-card admin-danger-zone">
+									<h2>アカウントの削除</h2>
+									<p class="muted small">
+										アカウントを削除すると、プロフィール情報（表示名・自己紹介・リンク・画像）を消去してアカウントを無効化し、全セッション・API トークン・パスキーを失効させます。既存の投稿は「削除済みユーザー」名義で残ります。この操作は取り消せません。
+									</p>
+									<div class="account-delete-actions">
+										<button
+											class="ghost sm"
+											type="button"
+											onclick={exportAccountData}
+											disabled={exportBusy || profileSaving || profileUploading}>
+											{exportBusy ? '準備中…' : '先にデータをエクスポート'}
+										</button>
+										{#if !deleteAccountOpen}
+											<button
+												class="ghost sm danger"
+												type="button"
+												onclick={openDeleteAccount}
+												disabled={profileSaving || profileUploading || deleteAccountBusy}>
+												アカウントを削除…
+											</button>
+										{/if}
+									</div>
+									{#if deleteAccountOpen}
+										<div class="account-delete-panel">
+											<label class="field">
+												パスワード
+												<input type="password" bind:value={deleteAccountPassword} autocomplete="current-password" />
+											</label>
+											<label class="field">
+												確認のためユーザー名 <code>{me.username}</code> を入力してください
+												<input
+													bind:value={deleteAccountConfirm}
+													placeholder={me.username}
+													autocomplete="off"
+													spellcheck="false" />
+											</label>
+											<div class="composer-row">
+												<span class="spacer"></span>
+												<button class="ghost sm" type="button" onclick={cancelDeleteAccount} disabled={deleteAccountBusy}>
+													キャンセル
+												</button>
+												<button
+													class="primary sm danger"
+													type="button"
+													onclick={() => void deleteOwnAccount()}
+													disabled={deleteAccountBusy || !deleteAccountPassword || deleteAccountConfirm.trim().toLowerCase() !== me.username.toLowerCase()}>
+													{deleteAccountBusy ? '削除中…' : 'アカウントを削除'}
+												</button>
+											</div>
+										</div>
+									{/if}
 								</div>
 						</div>
 					{:else if settingsSection === 'appearance'}

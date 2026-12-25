@@ -381,6 +381,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/accounts/{id}/identities", s.handleListIdentities)
 	mux.HandleFunc("POST /api/v1/accounts/{id}/identities", s.handleLinkIdentity)
 	mux.HandleFunc("PATCH /api/v1/accounts/me", s.handleUpdateProfile)
+	mux.HandleFunc("DELETE /api/v1/accounts/me", s.handleDeleteOwnAccount)
 	mux.HandleFunc("PUT /api/v1/accounts/me/pinned-post", s.handleSetPinnedPost)
 	mux.HandleFunc("POST /api/v1/accounts/me/move", s.handleMoveAccount)
 	mux.HandleFunc("GET /api/v1/accounts/me/export", s.handleExportAccount)

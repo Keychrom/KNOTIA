@@ -117,8 +117,10 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
   policy discovery (`GET /api/v1/auth/registration`), approval-pending
   registrations and invite-code registration (v0.8.45).
 - **Accounts:** list/get profiles, profile update (display name, bio, avatar,
-  header image, up to 5 labelled profile `links` with http(s) URLs), pinned
-  post (`PUT /api/v1/accounts/me/pinned-post`), posts,
+  header image, up to 5 labelled profile `links` with http(s) URLs), self
+  deletion (`DELETE /api/v1/accounts/me` with password + username confirmation;
+  anonymizes and disables the account, revokes credentials, keeps posts),
+  pinned post (`PUT /api/v1/accounts/me/pinned-post`), posts,
   following/followers,
   follows, linked identities, account archive import/export, Move migration.
 - **Timeline:** home/local/global timelines with `protocol`, `community`,

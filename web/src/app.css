@@ -9160,3 +9160,29 @@ textarea {
 		grid-template-columns: 1fr;
 	}
 }
+
+/* ---------- v0.8.86: account self-delete ---------- */
+
+.account-delete-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.account-delete-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 12px;
+	padding-top: 12px;
+	border-top: 1px solid var(--border);
+}
+
+@media (max-width: 640px) {
+	.account-delete-actions,
+	.account-delete-panel .composer-row {
+		flex-direction: column;
+		align-items: stretch;
+	}
+}

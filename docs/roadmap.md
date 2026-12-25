@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.85 — Profile links (current)
+## v0.8.86 — Account self-deletion (current)
+
+- [x] API: `DELETE /api/v1/accounts/me` with `{password, confirm}`; verifies password + username confirmation, rate-limits attempts, blocks deleting the last remaining admin (`409 last_admin`), anonymizes via `AnonymizeAccount`, disables TOTP, clears session cookie, audits `account.self_delete`
+- [x] Privacy/security: profile, bio, links, images and pinned post cleared; sessions, API tokens, passkeys and TOTP invalidated; posts remain as 削除済みユーザー; snapshot persistence
+- [x] Frontend: 設定 → プロフィール danger card with export-first action, inline password/username confirmation panel and post-delete logout notice; CSS v0.8.86
+- [x] Tests `server/api/account_self_delete_test.go`; spec `core/accounts.md` v0.3, web-pwa §44, rest-api/meta/READMEs/roadmap; release `0.8.86.json`; svelte-check + build
+
+## v0.8.85 — Profile links
 
 - [x] Model/store: `model.ProfileLink{Label,URL}` and `Account.Links`; `UpdateAccountLinks` with isolated copies; anonymization clears links; snapshot persistence
 - [x] API: `PATCH /api/v1/accounts/me` accepts `links` (max 5, label 1–30 chars, http(s) URL max 500 chars, duplicate URLs rejected, empty rows dropped, `[]` clears); validation happens before any profile field is applied; account views expose `links`; export/import includes links

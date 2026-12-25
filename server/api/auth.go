@@ -405,6 +405,32 @@ func (s *Server) handleListTokens(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"tokens": tokens, "count": len(tokens)})
 }
 
+func validateAPITokenScopes(raw []string, role string) ([]string, error) {
+	seen := map[string]bool{}
+	scopes := make([]string, 0, len(raw))
+	for _, item := range raw {
+		scope := strings.ToLower(strings.TrimSpace(item))
+		if scope == "" {
+			continue
+		}
+		if !model.IsValidAPITokenScope(scope) {
+			return nil, newInvalidInput("scopes may only contain read, write and admin")
+		}
+		if scope == model.APITokenScopeAdmin && !isAdminRoleName(role) {
+			return nil, newInvalidInput("admin scope requires an admin role")
+		}
+		if seen[scope] {
+			continue
+		}
+		seen[scope] = true
+		scopes = append(scopes, scope)
+	}
+	if len(scopes) == 0 {
+		return nil, newInvalidInput("scopes must include at least one scope")
+	}
+	return scopes, nil
+}
+
 func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	account, ok := s.requireAccount(w, r)
 	if !ok {
@@ -432,30 +458,12 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	}
 	var scopes []string
 	if req.Scopes != nil {
-		seen := map[string]bool{}
-		for _, raw := range *req.Scopes {
-			scope := strings.ToLower(strings.TrimSpace(raw))
-			if scope == "" {
-				continue
-			}
-			if !model.IsValidAPITokenScope(scope) {
-				s.writeError(w, newInvalidInput("scopes may only contain read, write and admin"))
-				return
-			}
-			if scope == model.APITokenScopeAdmin && !isAdminRoleName(account.Role) {
-				s.writeError(w, newInvalidInput("admin scope requires an admin role"))
-				return
-			}
-			if seen[scope] {
-				continue
-			}
-			seen[scope] = true
-			scopes = append(scopes, scope)
-		}
-		if len(scopes) == 0 {
-			s.writeError(w, newInvalidInput("scopes must include at least one scope"))
+		validated, err := validateAPITokenScopes(*req.Scopes, account.Role)
+		if err != nil {
+			s.writeError(w, err)
 			return
 		}
+		scopes = validated
 	}
 	var allowedIPs []string
 	if req.AllowedIPs != nil {
@@ -482,6 +490,81 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		"token_info": meta,
 		"note":       "store this token now; it will not be shown again",
 	})
+}
+
+// handleUpdateToken edits an existing API token's name, scopes, IP allowlist
+// and/or expiry in place. Omitted fields keep their current values; passing
+// expires_in_days=0 removes the expiry.
+func (s *Server) handleUpdateToken(w http.ResponseWriter, r *http.Request) {
+	account, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	tokenID := strings.TrimSpace(r.PathValue("id"))
+	existing, err := s.store.GetAPIToken(account.ID, tokenID)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	var req struct {
+		Name          *string   `json:"name"`
+		Scopes        *[]string `json:"scopes"`
+		AllowedIPs    *[]string `json:"allowed_ips"`
+		ExpiresInDays *int      `json:"expires_in_days"`
+	}
+	if err := s.decodeJSON(r, &req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	name := existing.Name
+	if req.Name != nil {
+		name = strings.TrimSpace(*req.Name)
+		if name == "" {
+			name = "API token"
+		}
+		if len([]rune(name)) > 100 {
+			s.writeError(w, newInvalidInput("token name is too long (max 100 characters)"))
+			return
+		}
+	}
+	scopes := existing.Scopes
+	if req.Scopes != nil {
+		validated, err := validateAPITokenScopes(*req.Scopes, account.Role)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		scopes = validated
+	}
+	allowedIPs := existing.AllowedIPs
+	if req.AllowedIPs != nil {
+		normalized, err := normalizeTokenAllowedIPs(*req.AllowedIPs)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		allowedIPs = normalized
+	}
+	expiresAt := existing.ExpiresAt
+	if req.ExpiresInDays != nil {
+		days := *req.ExpiresInDays
+		switch {
+		case days == 0:
+			expiresAt = nil
+		case days < 1 || days > 3650:
+			s.writeError(w, newInvalidInput("expires_in_days must be 0 (no expiry) or between 1 and 3650"))
+			return
+		default:
+			t := s.clock().UTC().Add(time.Duration(days) * 24 * time.Hour)
+			expiresAt = &t
+		}
+	}
+	updated, err := s.store.UpdateAPIToken(account.ID, tokenID, name, scopes, allowedIPs, expiresAt)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"token_info": updated})
 }
 
 // handleRotateToken revokes an API token and issues a replacement with the

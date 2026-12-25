@@ -354,6 +354,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/passkeys/login/finish", s.handlePasskeyLoginFinish)
 	mux.HandleFunc("DELETE /api/v1/auth/passkeys/{id}", s.handleDeletePasskey)
 	mux.HandleFunc("POST /api/v1/auth/tokens/{id}/rotate", s.handleRotateToken)
+	mux.HandleFunc("PATCH /api/v1/auth/tokens/{id}", s.handleUpdateToken)
 	mux.HandleFunc("DELETE /api/v1/auth/tokens/{id}", s.handleRevokeToken)
 	mux.HandleFunc("GET /api/v1/stream", s.handleStream)
 	mux.HandleFunc("GET /api/v1/feeds", s.handleListFeeds)

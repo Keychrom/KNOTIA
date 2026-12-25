@@ -12,10 +12,24 @@ func (s *Server) twoFactorPolicy() string {
 	return model.NormalizeTwoFactorPolicy(s.effectiveSettings()["two_factor_policy"])
 }
 
+// twoFactorAcceptPasskey reports whether registered passkeys satisfy the
+// instance's TOTP enrollment policy.
+func (s *Server) twoFactorAcceptPasskey() bool {
+	switch strings.ToLower(strings.TrimSpace(s.effectiveSettings()["two_factor_accept_passkey"])) {
+	case "true", "1", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
 // accountRequiresTwoFactorEnrollment reports whether account must enroll TOTP
 // before using normal APIs under the current instance policy.
 func (s *Server) accountRequiresTwoFactorEnrollment(a *model.Account) bool {
 	if a == nil || s.store.TOTPEnabled(a.ID) {
+		return false
+	}
+	if s.twoFactorAcceptPasskey() && len(s.store.ListPasskeys(a.ID)) > 0 {
 		return false
 	}
 	switch s.twoFactorPolicy() {

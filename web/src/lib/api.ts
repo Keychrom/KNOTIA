@@ -1437,6 +1437,14 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify(body)
 		}),
+	updateToken: (
+		id: string,
+		body: { name?: string; scopes?: string[]; allowed_ips?: string[]; expires_in_days?: number }
+	) =>
+		request<{ token_info: APITokenInfo }>(`/api/v1/auth/tokens/${encodeURIComponent(id)}`, {
+			method: 'PATCH',
+			body: JSON.stringify(body)
+		}),
 	rotateToken: (id: string) =>
 		request<{ token: string; token_info: APITokenInfo; note: string }>(
 			`/api/v1/auth/tokens/${encodeURIComponent(id)}/rotate`,

@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.79 — Session anomaly detection & trusted devices (current)
+## v0.8.80 — Passkey-as-second-factor policy & API token editing (current)
+
+- [x] 2FA policy option: setting `two_factor_accept_passkey` (`KNOTIA_TWO_FACTOR_ACCEPT_PASSKEY`, default false) in admin settings 認証・投稿; `accountRequiresTwoFactorEnrollment` exempts accounts with ≥1 passkey when enabled (dynamic for existing sessions/tokens; removing last passkey re-applies policy)
+- [x] Token editing: store `GetAPIToken`/`UpdateAPIToken` (preserve ID/prefix/CreatedAt/LastUsedAt, prune expired); `PATCH /api/v1/auth/tokens/{id}` merges optional name/scopes/allowed_ips/expires_in_days (0 clears expiry), shared validation helper, ownership/session-only checks, meta
+- [x] Frontend: token rows add 編集 inline form (name, scope preset incl. legacy, expiry change keep/30/90/365/0, 許可 IP / CIDR), save reloads list; CSS
+- [x] Tests `server/api/security_v0880_test.go`, `server/store/security_v0880_test.go`; spec `core/two-factor.md` v0.4, `core/sessions-tokens.md` v0.5, web-pwa §38, rest-api/meta/READMEs/roadmap; release `0.8.80.json`; svelte-check + build
+
+## v0.8.79 — Session anomaly detection & trusted devices
 
 - [x] Known clients: `model.KnownClient` + store `RecordLoginClient`/`ListKnownClients` (IP + User-Agent SHA-256 fingerprint, max 50 per account with oldest eviction, `trusted`, first/last seen, login count); snapshot `known_clients` persistence and anonymize cleanup
 - [x] Detection & alerts: registration records the initial client without flagging; password/2FA/passkey logins set `new_device` on unseen untrusted fingerprints; `login_alert` summary uses 「新しい端末からのログインがありました」 for new devices and 「新しいログインがありました」 otherwise

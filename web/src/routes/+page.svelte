@@ -808,7 +808,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.79');
+	let currentVersion = $state('0.8.80');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1011,6 +1011,12 @@
 	let tokenScopesPreset = $state('read');
 	let tokenExpiryDays = $state('90');
 	let tokenAllowedIps = $state('');
+	let editingTokenId = $state('');
+	let editTokenName = $state('');
+	let editTokenScopes = $state('read');
+	let editTokenExpiry = $state('keep');
+	let editTokenAllowedIps = $state('');
+	let editTokenLegacy = $state(false);
 	let sessions = $state<SessionInfo[]>([]);
 	let sessionsBusy = $state(false);
 	let passkeys = $state<PasskeyInfo[]>([]);
@@ -11850,6 +11856,70 @@
 		}
 	}
 
+	function tokenScopePreset(scopes?: string[]): string {
+		if (!scopes || scopes.length === 0) return 'legacy';
+		if (scopes.includes('admin')) return 'admin';
+		if (scopes.includes('write')) return 'write';
+		return 'read';
+	}
+
+	function startTokenEdit(t: APITokenInfo) {
+		editingTokenId = t.id;
+		editTokenName = t.name;
+		editTokenScopes = tokenScopePreset(t.scopes);
+		editTokenLegacy = !(t.scopes && t.scopes.length > 0);
+		editTokenExpiry = 'keep';
+		editTokenAllowedIps = (t.allowed_ips ?? []).join(', ');
+		error = '';
+		newToken = '';
+	}
+
+	function cancelTokenEdit() {
+		editingTokenId = '';
+		editTokenName = '';
+		editTokenScopes = 'read';
+		editTokenExpiry = 'keep';
+		editTokenAllowedIps = '';
+		editTokenLegacy = false;
+	}
+
+	async function saveTokenEdit(id: string) {
+		if (!me || busy) return;
+		busy = true;
+		error = '';
+		try {
+			const allowedIPs = editTokenAllowedIps
+				.split(/[\s,]+/)
+				.map((value) => value.trim())
+				.filter(Boolean);
+			const body: {
+				name?: string;
+				scopes?: string[];
+				allowed_ips?: string[];
+				expires_in_days?: number;
+			} = {
+				name: editTokenName.trim() || 'API token',
+				allowed_ips: allowedIPs
+			};
+			if (editTokenScopes !== 'legacy') {
+				body.scopes =
+					editTokenScopes === 'read'
+						? ['read']
+						: editTokenScopes === 'write'
+							? ['read', 'write']
+							: ['read', 'write', 'admin'];
+			}
+			if (editTokenExpiry !== 'keep') body.expires_in_days = Number(editTokenExpiry);
+			await api.updateToken(id, body);
+			await loadTokens();
+			cancelTokenEdit();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function rotateToken(id: string, name: string) {
 		if (!me || busy) return;
 		if (
@@ -17815,36 +17885,91 @@
 										</div>
 									{/if}
 									{#each tokens as t (t.id)}
-										<div class="identity-row token-row">
-											<div class="token-row-main">
-												<span>
-													<strong>{t.name}</strong>
-													<span class="muted small">{t.prefix}…</span>
-												</span>
-												<span class="muted small">
-													権限: {tokenScopeLabel(t.scopes)}
-													{#if t.expires_at}
-														· 期限: {new Date(t.expires_at).toLocaleString('ja-JP')}{#if tokenIsExpired(t)}（期限切れ）{/if}
-													{/if}
-													{#if t.allowed_ips?.length}
-														· IP制限: {t.allowed_ips.join(', ')}
-													{/if}
-													{#if t.last_used_at}
-														· 最終利用: {timeAgo(t.last_used_at)}
-													{/if}
-												</span>
+										<div class="token-item">
+											<div class="identity-row token-row">
+												<div class="token-row-main">
+													<span>
+														<strong>{t.name}</strong>
+														<span class="muted small">{t.prefix}…</span>
+													</span>
+													<span class="muted small">
+														権限: {tokenScopeLabel(t.scopes)}
+														{#if t.expires_at}
+															· 期限: {new Date(t.expires_at).toLocaleString('ja-JP')}{#if tokenIsExpired(t)}（期限切れ）{/if}
+														{/if}
+														{#if t.allowed_ips?.length}
+															· IP制限: {t.allowed_ips.join(', ')}
+														{/if}
+														{#if t.last_used_at}
+															· 最終利用: {timeAgo(t.last_used_at)}
+														{/if}
+													</span>
+												</div>
+												<div class="token-row-actions">
+													<button
+														class="ghost sm"
+														type="button"
+														onclick={() => startTokenEdit(t)}
+														disabled={busy || editingTokenId === t.id}>
+														編集
+													</button>
+													<button
+														class="ghost sm"
+														onclick={() => void rotateToken(t.id, t.name)}
+														disabled={busy}>
+														再発行
+													</button>
+													<button class="ghost sm" onclick={() => void revokeToken(t.id)} disabled={busy}>
+														失効
+													</button>
+												</div>
 											</div>
-											<div class="token-row-actions">
-												<button
-													class="ghost sm"
-													onclick={() => void rotateToken(t.id, t.name)}
-													disabled={busy}>
-													再発行
-												</button>
-												<button class="ghost sm" onclick={() => void revokeToken(t.id)} disabled={busy}>
-													失効
-												</button>
-											</div>
+											{#if editingTokenId === t.id}
+												<div class="token-edit-panel">
+													<div class="token-form token-form-extended">
+														<input bind:value={editTokenName} placeholder="トークン名" aria-label="トークン名" />
+														<select bind:value={editTokenScopes} aria-label="トークン権限">
+															<option value="read">読み取り専用 (read)</option>
+															<option value="write">読み書き (read + write)</option>
+															{#if me?.role === 'admin' || me?.role === 'moderator' || me?.role === 'operator'}
+																<option value="admin">フルアクセス（管理API含む）</option>
+															{/if}
+															{#if editTokenLegacy}
+																<option value="legacy">フルアクセス（旧形式・scopes なし）</option>
+															{/if}
+														</select>
+														<select bind:value={editTokenExpiry} aria-label="有効期限の変更">
+															<option value="keep">有効期限を変更しない</option>
+															<option value="30">30日後に更新</option>
+															<option value="90">90日後に更新</option>
+															<option value="365">1年後に更新</option>
+															<option value="0">無期限にする</option>
+														</select>
+														<input
+															class="token-ip-input"
+															bind:value={editTokenAllowedIps}
+															placeholder="許可 IP / CIDR（任意・カンマ区切り）"
+															aria-label="編集: 許可 IP / CIDR"
+															spellcheck="false" />
+													</div>
+													<div class="token-edit-actions">
+														<button
+															class="primary sm"
+															type="button"
+															onclick={() => void saveTokenEdit(t.id)}
+															disabled={busy}>
+															{busy ? '保存中…' : '変更を保存'}
+														</button>
+														<button
+															class="ghost sm"
+															type="button"
+															onclick={() => cancelTokenEdit()}
+															disabled={busy}>
+															キャンセル
+														</button>
+													</div>
+												</div>
+											{/if}
 										</div>
 									{/each}
 									{#if tokens.length === 0}

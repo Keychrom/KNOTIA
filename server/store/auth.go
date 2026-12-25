@@ -316,6 +316,74 @@ func (m *Memory) FindAPIToken(token string) (*model.APIToken, bool) {
 	return &cp, true
 }
 
+// GetAPIToken returns metadata for one token owned by accountID. Expired
+// tokens are pruned and reported as not found.
+func (m *Memory) GetAPIToken(accountID, tokenID string) (*model.APIToken, error) {
+	now := time.Now().UTC()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for hash, t := range m.tokens {
+		if t == nil || t.ID != tokenID {
+			continue
+		}
+		if t.AccountID != accountID {
+			return nil, ErrForbidden
+		}
+		if t.ExpiresAt != nil && !t.ExpiresAt.After(now) {
+			delete(m.tokens, hash)
+			for i, h := range m.tokenOrder {
+				if h == hash {
+					m.tokenOrder = append(m.tokenOrder[:i], m.tokenOrder[i+1:]...)
+					break
+				}
+			}
+			return nil, ErrNotFound
+		}
+		cp := cloneAPIToken(t)
+		return &cp, nil
+	}
+	return nil, ErrNotFound
+}
+
+// UpdateAPIToken updates the editable metadata of an API token owned by
+// accountID while keeping its ID, prefix, creation time and last-used time.
+// Expired tokens are pruned and reported as not found.
+func (m *Memory) UpdateAPIToken(accountID, tokenID, name string, scopes []string, allowedIPs []string, expiresAt *time.Time) (*model.APIToken, error) {
+	now := time.Now().UTC()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for hash, t := range m.tokens {
+		if t == nil || t.ID != tokenID {
+			continue
+		}
+		if t.AccountID != accountID {
+			return nil, ErrForbidden
+		}
+		if t.ExpiresAt != nil && !t.ExpiresAt.After(now) {
+			delete(m.tokens, hash)
+			for i, h := range m.tokenOrder {
+				if h == hash {
+					m.tokenOrder = append(m.tokenOrder[:i], m.tokenOrder[i+1:]...)
+					break
+				}
+			}
+			return nil, ErrNotFound
+		}
+		t.Name = name
+		t.Scopes = append([]string(nil), scopes...)
+		t.AllowedIPs = append([]string(nil), allowedIPs...)
+		if expiresAt != nil {
+			e := expiresAt.UTC()
+			t.ExpiresAt = &e
+		} else {
+			t.ExpiresAt = nil
+		}
+		cp := cloneAPIToken(t)
+		return &cp, nil
+	}
+	return nil, ErrNotFound
+}
+
 // RotateAPIToken replaces an API token owned by accountID with a fresh token
 // that keeps the same name, scopes and absolute expiry. The old token stops
 // working immediately. Expired tokens are removed and reported as not found.

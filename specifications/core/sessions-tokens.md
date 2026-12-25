@@ -1,7 +1,7 @@
 # KNOTIA Core — Sessions & Scoped API Tokens
 
 - Spec: `core/sessions-tokens`
-- Version: 0.4 (v0.8.79)
+- Version: 0.5 (v0.8.80)
 
 ## 1. Sessions
 
@@ -52,6 +52,16 @@
   tokens return `404 not_found` and are pruned; other accounts' tokens return
   `403 forbidden`. API tokens cannot call this endpoint (`403 session_required`).
   Legacy tokens with empty scopes keep full access after rotation.
+- `PATCH /api/v1/auth/tokens/{id}` updates an existing token in place. Optional
+  fields: `name`, `scopes`, `allowed_ips` and `expires_in_days` (1–3650, or
+  `0` to remove the expiry); omitted fields keep their current values. The
+  plaintext token, ID, prefix, creation time and last-used time are unchanged,
+  and changes apply immediately at authentication. Validation matches token
+  creation (admin scope requires an admin role; empty `scopes` is rejected;
+  `allowed_ips` is normalized with max 20 entries). Omitting `scopes` on a
+  legacy token keeps full access. Expired tokens return `404 not_found` and are
+  pruned; other accounts return `403 forbidden`; API tokens cannot call this
+  endpoint (`403 session_required`). The response is `{ token_info }`.
 
 ### Enforcement at authentication
 
@@ -97,7 +107,10 @@ credentials.
   The token list shows name, prefix, scope label, expiry (with 期限切れ
   marker), IP制限 when set, last used and revoke/再発行 buttons. Rotating asks
   for confirmation and reveals the new token once in the same one-time banner
-  used for creation.
+  used for creation. Each token row also has an 編集 button that opens an
+  inline edit form for name, scope preset, expiry (変更しない / 30日後に更新 /
+  90日後に更新 / 1年後に更新 / 無期限にする), and 許可 IP / CIDR; legacy tokens
+  keep a 「フルアクセス（旧形式・scopes なし）」 option.
 
 ## 4. Login alerts (v0.8.77)
 

@@ -667,3 +667,13 @@ For viewports `<= 760px`:
 - Notifications view marks new-device login alerts with a 「新しい端末」 tag;
   the login alert summary distinguishes new-device logins from known-device
   logins.
+
+## 38. Passkey-as-second-factor policy & token editing (v0.8.80)
+
+- Admin settings → 認証・投稿 adds 「パスキーを第2要素として認める」
+  (`two_factor_accept_passkey`), letting accounts with a registered passkey
+  satisfy the TOTP enrollment policy.
+- Settings → 認証・API → API トークン rows add 「編集」: an inline form edits
+  the token name, scope preset, expiry (変更しない / 30日後に更新 / 90日後に更新 /
+  1年後に更新 / 無期限にする) and 許可 IP / CIDR, saving via
+  `PATCH /api/v1/auth/tokens/{id}` and refreshing the list.

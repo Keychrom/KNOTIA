@@ -48,6 +48,7 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"DELETE", "/api/v1/auth/sessions/{id}/trust", "Authentication", "required", "Remove trusted-device status from the session's device."},
 	{"POST", "/api/v1/auth/sessions/revoke-others", "Authentication", "required", "Revoke all login sessions of the current account except the current session."},
 	{"POST", "/api/v1/auth/tokens", "Authentication", "required", "Create an API token (optional scopes read/write/admin, expires_in_days and allowed_ips IP/CIDR allowlist; Bearer authentication for third-party clients)."},
+	{"PATCH", "/api/v1/auth/tokens/{id}", "Authentication", "required", "Edit an API token's name, scopes, IP allowlist and/or expiry (expires_in_days=0 removes expiry); omitted fields are unchanged."},
 	{"POST", "/api/v1/auth/tokens/{id}/rotate", "Authentication", "required", "Rotate an API token: revoke it and issue a replacement with the same name, scopes, IP allowlist and expiry."},
 	{"DELETE", "/api/v1/auth/tokens/{id}", "Authentication", "required", "Revoke an API token."},
 	// Accounts

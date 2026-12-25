@@ -1,7 +1,7 @@
 # KNOTIA Core — Two-Factor Authentication (TOTP)
 
 - Spec: `core/two-factor`
-- Version: 0.3 (v0.8.77)
+- Version: 0.4 (v0.8.80)
 
 Accounts can enable time-based one-time password (TOTP, RFC 6238) as a second
 factor for password logins, with one-time recovery codes for lost devices.
@@ -52,6 +52,12 @@ Authenticated account (session or API token) required.
   - `admins`: accounts with admin roles (`admin`, `moderator`, `operator`)
     must enroll.
   - `all`: every account must enroll.
+- Setting `two_factor_accept_passkey` (`KNOTIA_TWO_FACTOR_ACCEPT_PASSKEY`,
+  runtime bool, default `false`): when enabled, an account with at least one
+  registered passkey satisfies the enrollment policy and is exempt even when
+  logging in with a password. The exemption is evaluated dynamically, so
+  existing sessions/tokens are released immediately and removing the last
+  passkey puts the account back in scope.
 - An in-scope account without confirmed TOTP can still authenticate and receive
   a session or API token, but every authenticated request except the
   enrollment allowlist fails with `403 two_factor_enrollment_required`:
@@ -69,7 +75,9 @@ Authenticated account (session or API token) required.
 - Public/optional-auth read endpoints remain public, but a restricted session
   or token is treated as anonymous there rather than granting account access.
 - Passkey login still completes without a TOTP code, but if the account is in
-  scope and has no confirmed TOTP, the enrollment gate applies after login.
+  scope and has no confirmed TOTP, the enrollment gate applies after login
+  unless `two_factor_accept_passkey` is enabled and the account has a
+  registered passkey (in which case it is exempt).
 
 ## 4. Administrator TOTP reset (v0.8.76)
 
@@ -130,5 +138,5 @@ Authenticated account (session or API token) required.
 
 ## 7. Deferred
 
-- Login notification emails/webhooks and policy options that treat passkeys as
-  satisfying a TOTP requirement are candidates for later security releases.
+- Login notification emails/webhooks and automatic blocking policies for
+  repeated failed logins are candidates for later security releases.

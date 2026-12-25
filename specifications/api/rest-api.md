@@ -34,8 +34,10 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
   Bearer <token>`. Requests from an IP outside `allowed_ips` return `403
   token_ip_not_allowed`. `GET /api/v1/auth/tokens` lists tokens, `POST
   /api/v1/auth/tokens/{id}/rotate` issues a replacement with the same
-  name/scopes/IP allowlist/expiry and revokes the old token, and `DELETE
-  /api/v1/auth/tokens/{id}` revokes one. Tokens cannot manage
+  name/scopes/IP allowlist/expiry and revokes the old token, `PATCH
+  /api/v1/auth/tokens/{id}` edits name/scopes/IP allowlist/expiry in place
+  (`expires_in_days: 0` clears expiry), and `DELETE /api/v1/auth/tokens/{id}`
+  revokes one. Tokens cannot manage
   credentials/sessions and legacy tokens without scopes retain full access.
   See `core/sessions-tokens.md`.
 - **Sessions:** `GET /api/v1/auth/sessions` lists active login sessions with

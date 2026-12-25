@@ -9015,6 +9015,31 @@ textarea {
 	color: var(--warn);
 }
 
+/* ---------- v0.8.80: passkey policy option & token editing ---------- */
+
+.token-item {
+	border-bottom: 1px solid var(--border);
+}
+
+.token-item:last-child {
+	border-bottom: none;
+}
+
+.token-item .token-row {
+	border-bottom: none;
+}
+
+.token-edit-panel {
+	padding: 8px 0 12px;
+}
+
+.token-edit-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 8px;
+}
+
 @media (max-width: 640px) {
 	.session-row {
 		flex-direction: column;

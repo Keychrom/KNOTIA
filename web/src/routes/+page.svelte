@@ -448,6 +448,8 @@
 	let authDisplayName = $state('');
 	let authInviteCode = $state('');
 	let authResetCode = $state('');
+	let authResetEmail = $state('');
+	let authResetEmailBusy = $state(false);
 	let authNotice = $state('');
 	let authBusy = $state(false);
 	let twoFactorChallenge = $state<{ token: string; expiresAt?: string } | null>(null);
@@ -819,7 +821,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.87');
+	let currentVersion = $state('0.8.88');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -4319,9 +4321,32 @@
 		authMode = mode;
 		twoFactorChallenge = null;
 		twoFactorCode = '';
+		authResetEmailBusy = false;
 		error = '';
 		authNotice = '';
 		if (mode === 'register') void loadRegistrationInfo();
+	}
+
+	async function requestResetCodeByEmail() {
+		if (authResetEmailBusy) return;
+		const email = authResetEmail.trim();
+		if (!email) {
+			error = 'メールアドレスを入力してください。';
+			return;
+		}
+		authResetEmailBusy = true;
+		error = '';
+		authNotice = '';
+		try {
+			const res = await api.requestPasswordResetEmail(email);
+			authNotice =
+				res.message ||
+				'登録済みのメールアドレスにパスワード再設定コードを送信しました（該当するアカウントがある場合）。';
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			authResetEmailBusy = false;
+		}
 	}
 
 	async function submitAuth() {
@@ -4557,6 +4582,8 @@
 		}
 		error = '';
 		notice = '';
+		authResetEmail = '';
+		authResetEmailBusy = false;
 	}
 
 	function connectStream() {
@@ -12953,6 +12980,28 @@
 						このサーバーは承認制です。登録申請後、管理者の承認が完了するとログインできます。
 					</div>
 				{/if}
+				{#if authMode === 'reset'}
+					<div class="auth-email-reset">
+						<label class="field">
+							登録済みメールアドレス
+							<input
+								type="email"
+								bind:value={authResetEmail}
+								placeholder="you@example.com"
+								autocomplete="email" />
+						</label>
+						<button
+							class="ghost sm"
+							type="button"
+							onclick={() => void requestResetCodeByEmail()}
+							disabled={authResetEmailBusy || !authResetEmail.trim()}>
+							{authResetEmailBusy ? '送信中…' : 'メールで再設定コードを送信'}
+						</button>
+						<p class="muted small">
+							確認済みメールアドレスを登録している場合、再設定コード（kpr_…）が届きます。下のユーザー名・再設定コード欄に入力してください。
+						</p>
+					</div>
+				{/if}
 				<form
 					onsubmit={(e) => {
 						e.preventDefault();
@@ -13008,11 +13057,11 @@
 						class="link-btn auth-reset-link"
 						type="button"
 						onclick={() => setAuthMode('reset')}>
-						パスワードを再設定（管理者発行コード）
+						パスワードを再設定（メール / 管理者発行コード）
 					</button>
 				{:else if authMode === 'reset'}
 					<p class="muted small">
-						管理者から受け取った再設定コードと、新しいパスワードを入力してください。再設定すると既存のセッションとAPIトークンは失効します。
+						メールで受け取った再設定コード、または管理者から受け取った再設定コードと、新しいパスワードを入力してください。再設定すると既存のセッションとAPIトークンは失効します。
 					</p>
 					<button
 						class="link-btn auth-reset-link"

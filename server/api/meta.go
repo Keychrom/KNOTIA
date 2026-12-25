@@ -39,6 +39,7 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"POST", "/api/v1/auth/2fa/totp/disable", "Authentication", "required", "Disable TOTP after confirming password and a TOTP/recovery code."},
 	{"POST", "/api/v1/auth/2fa/totp/recovery-codes", "Authentication", "required", "Regenerate one-time recovery codes after confirming password and a TOTP/recovery code."},
 	{"POST", "/api/v1/auth/password-reset", "Authentication", "public", "Reset a password with an administrator-issued one-time reset code."},
+	{"POST", "/api/v1/auth/password-reset/email", "Authentication", "public", "Request a one-time password reset code by email (sent to a verified address when SMTP is configured)."},
 	{"POST", "/api/v1/auth/logout", "Authentication", "optional", "Revoke the current session."},
 	{"GET", "/api/v1/auth/me", "Authentication", "required", "Current account with linked identities, stats and admin_scopes for admin roles."},
 	{"GET", "/api/v1/auth/tokens", "Authentication", "required", "List API tokens for the current account (scopes and expiry included)."},

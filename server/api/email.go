@@ -262,6 +262,87 @@ func (s *Server) handleDeleteAccountEmail(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleRequestPasswordResetEmail sends a one-time password reset code to the
+// account's verified email address. Unknown addresses receive the same generic
+// response so the endpoint cannot be used to enumerate accounts.
+func (s *Server) handleRequestPasswordResetEmail(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email string `json:"email"`
+	}
+	if err := s.decodeJSON(r, &req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	email, err := normalizeEmailAddress(req.Email)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if !s.loginLimiter.allow("password-reset-email|"+clientIP(r), s.clock()) {
+		w.Header().Set("Retry-After", "300")
+		s.writeError(w, newAPIError(http.StatusTooManyRequests, "rate_limited", "too many password reset requests; try again later"))
+		return
+	}
+	if !s.emailLimiter.allow("password-reset-email|"+email, s.clock()) {
+		w.Header().Set("Retry-After", "3600")
+		s.writeError(w, newAPIError(http.StatusTooManyRequests, "rate_limited", "too many password reset requests; try again later"))
+		return
+	}
+	cfg, cfgErr := s.smtpConfig()
+	if cfgErr != nil {
+		s.writeError(w, newAPIError(http.StatusServiceUnavailable, "mail_not_configured", "SMTP is not enabled or not configured"))
+		return
+	}
+	genericMessage := "登録済みのメールアドレスにパスワード再設定コードを送信しました（該当するアカウントがある場合）。"
+	rec, found := s.store.FindVerifiedAccountByEmail(email)
+	if !found || rec == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "message": genericMessage})
+		return
+	}
+	account, err := s.store.GetAccount(rec.AccountID)
+	if err != nil || account.Disabled {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "message": genericMessage})
+		return
+	}
+	now := s.clock().UTC()
+	code, reset, err := s.store.CreatePasswordReset(account.ID, now, 30*time.Minute)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	label := account.Handle
+	if label == "" {
+		label = "@" + account.Username
+	}
+	var body strings.Builder
+	fmt.Fprintf(&body, "KNOTIA アカウント %s のパスワード再設定リクエストを受け付けました。\n\n", label)
+	fmt.Fprintf(&body, "ユーザー名: %s\n", account.Username)
+	fmt.Fprintf(&body, "再設定コード: %s\n", code)
+	fmt.Fprintf(&body, "有効期限: %s（UTC）\n\n", reset.ExpiresAt.Format(time.RFC3339))
+	base := strings.TrimRight(strings.TrimSpace(s.instanceURL), "/")
+	if base == "" {
+		base = strings.TrimRight(strings.TrimSpace(s.effectiveSettings()["instance_url"]), "/")
+	}
+	if base != "" {
+		fmt.Fprintf(&body, "%s のログイン画面で「パスワードを再設定（メール / 管理者発行コード）」を開き、ユーザー名・上記コード・新しいパスワードを入力してください。\n", base)
+	} else {
+		body.WriteString("ログイン画面で「パスワードを再設定（メール / 管理者発行コード）」を開き、ユーザー名・上記コード・新しいパスワードを入力してください。\n")
+	}
+	body.WriteString("\n心当たりがない場合は、このメールを破棄してください。パスワードは変更されません。\n")
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if err := mailpkg.Send(ctx, cfg, mailpkg.Message{
+		To:      rec.Email,
+		Subject: "KNOTIA パスワード再設定コード",
+		Text:    body.String(),
+	}); err != nil {
+		s.logger.Warn("password reset email failed", "account", account.ID, "err", err)
+		s.writeError(w, newAPIError(http.StatusBadGateway, "mail_send_failed", "failed to send password reset email"))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "message": genericMessage})
+}
+
 // sendLoginAlertEmail sends a best-effort notification email to the account's
 // verified address on successful logins. Failures are logged and never block
 // the login response.

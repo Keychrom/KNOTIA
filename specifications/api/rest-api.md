@@ -61,6 +61,17 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
   and sessions expose `new_device` / `trusted`, with
   `POST|DELETE /api/v1/auth/sessions/{id}/trust` to manage trusted devices;
   see `core/sessions-tokens.md` §4–5.
+- **Password reset by email:** `POST /api/v1/auth/password-reset/email`
+  (`{email}`, public) emails a one-time `kpr_…` code (30-minute expiry) to a
+  verified address; unknown/unverified/disabled addresses get the same generic
+  success response. Complete the reset with `POST /api/v1/auth/password-reset`
+  (`{username, code, new_password}`), which revokes all sessions and API
+  tokens. Administrator-issued reset codes use the same completion endpoint;
+  see `core/email.md` §4 and `core/accounts.md`.
+- **Email addresses & alerts:** `GET/PUT/DELETE /api/v1/accounts/me/email`
+  and `POST /api/v1/accounts/me/email/verify` manage the private verified email
+  address; verified addresses receive login alert emails when SMTP is
+  configured; see `core/email.md`.
 - Endpoints marked *required* need a session or token; *optional* endpoints
   use auth only to add viewer state (reactions, bookmarks, poll votes).
   Admin endpoints require an account with role `admin`.

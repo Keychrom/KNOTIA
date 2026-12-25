@@ -754,3 +754,15 @@ For viewports `<= 760px`:
   `rate_limited`, `invalid_verification_code`).
 - Admin console → インスタンス設定 automatically renders the **メール・SMTP**
   group with the seven SMTP fields; the password field is masked.
+
+## 46. Password reset by email (v0.8.88)
+
+- The login screen's password reset mode (「パスワードを再設定（メール / 管理者発行コード）」)
+  includes a 登録済みメールアドレス input and a メールで再設定コードを送信
+  button. Submitting calls `POST /api/v1/auth/password-reset/email` and shows
+  the generic completion message (or an SMTP/rate-limit error) in the auth
+  notice/error banners.
+- The user then enters their username, the mailed `kpr_…` code and a new
+  password in the existing username / 再設定コード / 新しいパスワード fields to
+  finish via `POST /api/v1/auth/password-reset`.
+- Administrator-issued reset codes remain supported in the same form.

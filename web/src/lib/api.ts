@@ -1444,6 +1444,11 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ username, code, new_password: newPassword })
 		}),
+	requestPasswordResetEmail: (email: string) =>
+		request<{ status: string; message: string }>('/api/v1/auth/password-reset/email', {
+			method: 'POST',
+			body: JSON.stringify({ email })
+		}),
 	logout: () => request<void>('/api/v1/auth/logout', { method: 'POST' }),
 	me: () => request<Account>('/api/v1/auth/me'),
 	listTokens: () => request<{ tokens: APITokenInfo[]; count: number }>('/api/v1/auth/tokens'),

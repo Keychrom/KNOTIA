@@ -348,6 +348,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerTwoFactorRoutes(mux)
 	s.registerSessionRoutes(mux)
 	mux.HandleFunc("POST /api/v1/auth/password-reset", s.handlePasswordReset)
+	mux.HandleFunc("POST /api/v1/auth/password-reset/email", s.handleRequestPasswordResetEmail)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)
 	mux.HandleFunc("GET /api/v1/auth/tokens", s.handleListTokens)

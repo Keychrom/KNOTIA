@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.87 — Email addresses, verification codes & login alert emails (SMTP) (current)
+## v0.8.88 — Password reset by email (current)
+
+- [x] Store: `FindVerifiedAccountByEmail` lookup over verified `account_emails`
+- [x] API: public `POST /api/v1/auth/password-reset/email` with email validation, IP (5/5min) and per-address (10/h) rate limits, generic 200 response for unknown/unverified/disabled addresses, `kpr_…` one-time code via `CreatePasswordReset` (30min) mailed with username/expiry/guidance, SMTP errors 503/502; reuses existing `POST /api/v1/auth/password-reset` to change the password and revoke sessions/tokens
+- [x] Frontend: login reset mode email input + メールで再設定コードを送信 button with auth notice/error handling; existing admin-code reset preserved; CSS v0.8.88
+- [x] Tests `server/api/password_reset_email_test.go` (fake SMTP end-to-end including session/password rotation, one-time code, account-enumeration-safe response, rate limit); spec `core/email.md` v0.2, web-pwa §46, rest-api/meta/READMEs/roadmap; release `0.8.88.json`; svelte-check + build
+
+## v0.8.87 — Email addresses, verification codes & login alert emails (SMTP)
 
 - [x] Mail transport: `server/mail` stdlib SMTP client (STARTTLS, implicit TLS, AUTH PLAIN, UTF-8 base64 body, Q-encoded subject, header injection rejection); admin settings group メール・SMTP (7 keys, port 1–65535) with env vars and defaults
 - [x] Account email storage: `model.AccountEmail` + `store` methods (pending/verify/clear, hash compare, expiry, snapshot `account_emails`, anonymize cleanup); endpoints `GET/PUT/DELETE /api/v1/accounts/me/email`, `POST /api/v1/accounts/me/email/verify`; 6-digit 15-minute hashed codes, 30s resend cooldown, rate limits, private address never exposed on account views

@@ -9212,3 +9212,18 @@ textarea {
 		width: 100%;
 	}
 }
+
+/* ---------- v0.8.88: password reset by email ---------- */
+
+.auth-email-reset {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-bottom: 12px;
+	padding-bottom: 12px;
+	border-bottom: 1px solid var(--border);
+}
+
+.auth-email-reset button {
+	align-self: flex-start;
+}

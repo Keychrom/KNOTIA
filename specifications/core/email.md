@@ -1,7 +1,7 @@
 # KNOTIA Core — Email Addresses, Login Alerts & SMTP
 
 - Spec: `core/email`
-- Version: 0.1 (v0.8.87)
+- Version: 0.2 (v0.8.88)
 
 KNOTIA can store a private, verified email address per account and send
 login alert emails through an administrator-configured SMTP server.
@@ -64,3 +64,26 @@ is sent asynchronously containing:
 
 Delivery failures are logged and never block the login. Registration does not
 send a login alert email.
+
+## 4. Password reset by email (v0.8.88)
+
+`POST /api/v1/auth/password-reset/email` (public) accepts `{ "email": "…" }`
+and issues a one-time `kpr_…` reset code (30-minute expiry through the existing
+`CreatePasswordReset` store method) when the address matches a verified
+`account_emails` record whose account is not disabled. The code is emailed
+together with the username, expiry and login-screen guidance. Any previous
+reset code for the account is invalidated.
+
+- Unknown, unverified or disabled-account addresses receive the same generic
+  `200 { "status": "ok", "message": "…" }` response without sending mail, so
+  the endpoint cannot enumerate accounts.
+- The reset itself uses the existing `POST /api/v1/auth/password-reset`
+  (`{username, code, new_password}`), which consumes the code and revokes all
+  sessions, API tokens and remaining reset codes for the account.
+- Rate limits: 5 requests per 5 minutes per client IP and 10 per hour per
+  normalized email address (`429 rate_limited` + `Retry-After`).
+- SMTP disabled/unconfigured returns `503 mail_not_configured`; delivery
+  failures return `502 mail_send_failed`.
+- Mail subjects are `KNOTIA パスワード再設定コード`; the body contains
+  `ユーザー名`, `再設定コード`, the UTC expiry and the instance login URL when
+  configured.

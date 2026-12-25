@@ -3,6 +3,7 @@ package store
 import (
 	"crypto/subtle"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/knotia-project/knotia/server/model"
@@ -88,6 +89,23 @@ func (m *Memory) VerifyAccountEmail(accountID, hashedCode string, now time.Time)
 	rec.CodeExpiresAt = nil
 	rec.UpdatedAt = nowUTC
 	return cloneAccountEmail(rec), nil
+}
+
+// FindVerifiedAccountByEmail finds a verified account email record matching
+// email (case-insensitive).
+func (m *Memory) FindVerifiedAccountByEmail(email string) (*model.AccountEmail, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	key := strings.ToLower(strings.TrimSpace(email))
+	if key == "" {
+		return nil, false
+	}
+	for _, rec := range m.accountEmails {
+		if rec != nil && rec.Verified && strings.EqualFold(rec.Email, key) {
+			return cloneAccountEmail(rec), true
+		}
+	}
+	return nil, false
 }
 
 // ClearAccountEmail removes the account's email record entirely.

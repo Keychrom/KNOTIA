@@ -126,6 +126,7 @@ export interface PostView extends Post {
 	quoted_post?: PostView;
 	viewer_poll?: ViewerPoll;
 	bookmarked?: boolean;
+	bookmark_folder?: string;
 }
 
 export interface DMParticipant {
@@ -2309,16 +2310,35 @@ export const api = {
 		}),
 	deleteBlock: (id: string) =>
 		request<void>(`/api/v1/blocks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-	bookmarkPost: (postId: string) =>
-		request<{ bookmarked: boolean; created: boolean }>(
+	bookmarkPost: (postId: string, folder?: string) =>
+		request<{
+			bookmarked: boolean;
+			created: boolean;
+			bookmark?: { id: string; post_id: string; folder?: string };
+		}>(
 			`/api/v1/posts/${encodeURIComponent(postId)}/bookmark`,
-			{ method: 'POST' }
+			{
+				method: 'POST',
+				...(folder !== undefined ? { body: JSON.stringify({ folder }) } : {})
+			}
 		),
 	unbookmarkPost: (postId: string) =>
 		request<void>(`/api/v1/posts/${encodeURIComponent(postId)}/bookmark`, { method: 'DELETE' }),
-	bookmarks: (limit = 50) =>
-		request<{ posts: PostView[]; count: number }>(
-			`/api/v1/bookmarks?limit=${encodeURIComponent(String(limit))}`
+	bookmarks: (limit = 50, folder?: string) => {
+		const params = new URLSearchParams({ limit: String(limit) });
+		if (folder !== undefined) params.set('folder', folder);
+		return request<{
+			posts: PostView[];
+			count: number;
+			total: number;
+			folders: { name: string; count: number }[];
+			unfiled_count: number;
+		}>(`/api/v1/bookmarks?${params.toString()}`);
+	},
+	updateBookmarkFolder: (postId: string, folder: string) =>
+		request<{ bookmark: { id: string; post_id: string; folder?: string } }>(
+			`/api/v1/bookmarks/${encodeURIComponent(postId)}`,
+			{ method: 'PATCH', body: JSON.stringify({ folder }) }
 		),
 	updateTimelineView: (
 		id: string,

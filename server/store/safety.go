@@ -172,6 +172,34 @@ func (m *Memory) AddBookmark(b *model.Bookmark) (bool, error) {
 	return true, nil
 }
 
+// GetBookmark returns the bookmark for (accountID, postID), if present.
+func (m *Memory) GetBookmark(accountID, postID string) (*model.Bookmark, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, b := range m.bookmarks {
+		if b != nil && b.AccountID == accountID && b.PostID == postID {
+			cp := *b
+			return &cp, true
+		}
+	}
+	return nil, false
+}
+
+// SetBookmarkFolder moves an existing bookmark to folder (empty means
+// unfiled) and returns the updated bookmark.
+func (m *Memory) SetBookmarkFolder(accountID, postID, folder string) (*model.Bookmark, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, b := range m.bookmarks {
+		if b != nil && b.AccountID == accountID && b.PostID == postID {
+			b.Folder = folder
+			cp := *b
+			return &cp, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
 // RemoveBookmark deletes the bookmark for (accountID, postID), if present.
 func (m *Memory) RemoveBookmark(accountID, postID string) error {
 	m.mu.Lock()

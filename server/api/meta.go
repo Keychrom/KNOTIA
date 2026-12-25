@@ -105,8 +105,9 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"GET", "/api/v1/notifications", "Social", "required", "List notifications."},
 	{"POST", "/api/v1/notifications/read", "Social", "required", "Mark all notifications read."},
 	{"GET", "/api/v1/deliveries", "Social", "required", "Outbound delivery/retry log for the current account."},
-	{"GET", "/api/v1/bookmarks", "Social", "required", "List bookmarked posts."},
-	{"POST", "/api/v1/posts/{id}/bookmark", "Social", "required", "Bookmark a post."},
+	{"GET", "/api/v1/bookmarks", "Social", "required", "List bookmarked posts with folder filter (folder=name, folder= for unfiled) and folder counts."},
+	{"POST", "/api/v1/posts/{id}/bookmark", "Social", "required", "Bookmark a post (optional body {folder})."},
+	{"PATCH", "/api/v1/bookmarks/{postId}", "Social", "required", "Move a bookmark to a folder (empty folder clears it)."},
 	{"DELETE", "/api/v1/posts/{id}/bookmark", "Social", "required", "Remove a bookmark."},
 	// DMs
 	{"GET", "/api/v1/dm/conversations", "Direct Messages", "required", "List local DM conversations with unread counts."},

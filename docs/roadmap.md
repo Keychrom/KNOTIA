@@ -467,7 +467,13 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.81 — Security event webhooks (current)
+## v0.8.82 — Bookmark folders (current)
+
+- [x] Backend: `Bookmark.Folder` (max 50 chars, trimmed); `POST /api/v1/posts/{id}/bookmark` optional `{folder}`; `PATCH /api/v1/bookmarks/{postId}` move/clear; `GET /api/v1/bookmarks` `folder` filter (`folder=` unfiled) with `folders` counts, `unfiled_count`, `total`, and `bookmark_folder` on post views; store `GetBookmark`/`SetBookmarkFolder`
+- [x] Frontend: bookmarks view folder chips (すべて/未分類/folders with counts), per-post folder selector with new-folder prompt; bookmarking under active folder filter assigns that folder; CSS
+- [x] Tests `server/api/bookmark_folders_test.go`; spec `core/safety.md` v0.2, web-pwa §40, rest-api/READMEs/roadmap; release `0.8.82.json`; svelte-check + build
+
+## v0.8.81 — Security event webhooks
 
 - [x] Events: model adds `session.created`, `session.revoked`, `token.created`, `token.updated`, `token.rotated`, `token.revoked`, `two_factor.enabled`, `two_factor.disabled`, `two_factor.recovery_regenerated`, `two_factor.reset`; subscription limit raised 10→20
 - [x] Emission: `security_webhooks.go` helpers; login (password/totp/recovery_code/passkey) emits session.created; self/admin session revoke; token create/update/rotate/revoke; 2FA enable/disable/recovery regen/admin reset; payloads carry metadata only (no plaintext tokens/passwords/recovery codes)

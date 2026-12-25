@@ -558,10 +558,11 @@ type pollView struct {
 
 type postView struct {
 	model.Post
-	Reactions  model.ReactionSummary `json:"reactions"`
-	QuotedPost *postView             `json:"quoted_post,omitempty"`
-	ViewerPoll *pollView             `json:"viewer_poll,omitempty"`
-	Bookmarked bool                  `json:"bookmarked,omitempty"`
+	Reactions      model.ReactionSummary `json:"reactions"`
+	QuotedPost     *postView             `json:"quoted_post,omitempty"`
+	ViewerPoll     *pollView             `json:"viewer_poll,omitempty"`
+	Bookmarked     bool                  `json:"bookmarked,omitempty"`
+	BookmarkFolder string                `json:"bookmark_folder,omitempty"`
 }
 
 // ---- Handlers ----

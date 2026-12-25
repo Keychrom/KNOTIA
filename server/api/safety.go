@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -13,8 +14,9 @@ import (
 )
 
 const (
-	maxMuteKeywordRunes = 100
-	maxMutedKeywords    = 100
+	maxMuteKeywordRunes    = 100
+	maxMutedKeywords       = 100
+	maxBookmarkFolderRunes = 50
 )
 
 type viewerFilter struct {
@@ -541,6 +543,14 @@ func (s *Server) handleDeleteBlock(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func normalizeBookmarkFolder(raw string) (string, error) {
+	folder := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(folder) > maxBookmarkFolderRunes {
+		return "", newInvalidInput(fmt.Sprintf("bookmark folder is too long (max %d characters)", maxBookmarkFolderRunes))
+	}
+	return folder, nil
+}
+
 func (s *Server) handleBookmarkPost(w http.ResponseWriter, r *http.Request) {
 	current, ok := s.requireAccount(w, r)
 	if !ok {
@@ -555,10 +565,28 @@ func (s *Server) handleBookmarkPost(w http.ResponseWriter, r *http.Request) {
 		s.writeBlockedError(w)
 		return
 	}
+	var req struct {
+		Folder *string `json:"folder"`
+	}
+	if r.ContentLength != 0 {
+		if err := s.decodeJSON(r, &req); err != nil {
+			s.writeError(w, err)
+			return
+		}
+	}
+	folder := ""
+	if req.Folder != nil {
+		folder, err = normalizeBookmarkFolder(*req.Folder)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+	}
 	bookmark := &model.Bookmark{
 		ID:        model.NewID("bookmark"),
 		AccountID: current.ID,
 		PostID:    post.ID,
+		Folder:    folder,
 		CreatedAt: s.clock().UTC(),
 	}
 	created, err := s.store.AddBookmark(bookmark)
@@ -566,12 +594,61 @@ func (s *Server) handleBookmarkPost(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	if !created {
+		if req.Folder != nil {
+			updated, uerr := s.store.SetBookmarkFolder(current.ID, post.ID, folder)
+			if uerr != nil {
+				s.writeError(w, uerr)
+				return
+			}
+			bookmark = updated
+		} else if existing, ok := s.store.GetBookmark(current.ID, post.ID); ok {
+			bookmark = existing
+		}
+	}
 	s.hub.publish("refresh", map[string]any{"topic": "bookmarks", "account_id": current.ID})
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated
 	}
 	writeJSON(w, status, map[string]any{"bookmarked": true, "created": created, "bookmark": bookmark})
+}
+
+// handleUpdateBookmarkFolder moves a bookmark to another folder (empty string
+// clears the folder).
+func (s *Server) handleUpdateBookmarkFolder(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	postID := strings.TrimSpace(r.PathValue("postId"))
+	if postID == "" {
+		s.writeError(w, newInvalidInput("post id is required"))
+		return
+	}
+	var req struct {
+		Folder *string `json:"folder"`
+	}
+	if err := s.decodeJSON(r, &req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if req.Folder == nil {
+		s.writeError(w, newInvalidInput("folder is required (use an empty string to clear it)"))
+		return
+	}
+	folder, err := normalizeBookmarkFolder(*req.Folder)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	updated, err := s.store.SetBookmarkFolder(current.ID, postID, folder)
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	s.hub.publish("refresh", map[string]any{"topic": "bookmarks", "account_id": current.ID})
+	writeJSON(w, http.StatusOK, map[string]any{"bookmark": updated})
 }
 
 func (s *Server) handleUnbookmarkPost(w http.ResponseWriter, r *http.Request) {
@@ -593,8 +670,17 @@ func (s *Server) handleListBookmarks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := queryInt(r, "limit", 50, 1, 200)
+	q := r.URL.Query()
+	hasFolderFilter := q.Has("folder")
+	folderFilter := strings.TrimSpace(q.Get("folder"))
 	filter := s.buildViewerFilter(current.ID)
-	posts := make([]model.Post, 0)
+	type bookmarkEntry struct {
+		post   model.Post
+		folder string
+	}
+	all := make([]bookmarkEntry, 0)
+	folderCounts := map[string]int{}
+	unfiled := 0
 	for _, b := range s.store.ListBookmarks(current.ID) {
 		post, err := s.store.GetPost(b.PostID)
 		if err != nil || post.Deleted {
@@ -603,13 +689,56 @@ func (s *Server) handleListBookmarks(w http.ResponseWriter, r *http.Request) {
 		if s.postHiddenForViewer(filter, *post) {
 			continue
 		}
-		posts = append(posts, *post)
-		if len(posts) >= limit {
-			break
+		folder := strings.TrimSpace(b.Folder)
+		if folder == "" {
+			unfiled++
+		} else {
+			folderCounts[folder]++
+		}
+		all = append(all, bookmarkEntry{post: *post, folder: folder})
+	}
+	selected := all
+	if hasFolderFilter {
+		selected = make([]bookmarkEntry, 0, len(all))
+		for _, entry := range all {
+			if folderFilter == "" {
+				if entry.folder == "" {
+					selected = append(selected, entry)
+				}
+			} else if entry.folder == folderFilter {
+				selected = append(selected, entry)
+			}
 		}
 	}
+	if len(selected) > limit {
+		selected = selected[:limit]
+	}
+	posts := make([]model.Post, 0, len(selected))
+	folderByPost := make(map[string]string, len(selected))
+	for _, entry := range selected {
+		posts = append(posts, entry.post)
+		folderByPost[entry.post.ID] = entry.folder
+	}
 	views := s.postViewsFor(posts, current.ID)
-	writeJSON(w, http.StatusOK, map[string]any{"posts": views, "count": len(views)})
+	for i := range views {
+		views[i].BookmarkFolder = folderByPost[views[i].ID]
+	}
+	names := make([]string, 0, len(folderCounts))
+	for name := range folderCounts {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	folders := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		folders = append(folders, map[string]any{"name": name, "count": folderCounts[name]})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"posts":         views,
+		"count":         len(views),
+		"total":         len(all),
+		"folders":       folders,
+		"unfiled_count": unfiled,
+	})
 }
 
 // registerSafetyRoutes is kept here so the route group is easy to find.
@@ -623,4 +752,5 @@ func (s *Server) registerSafetyRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/posts/{id}/bookmark", s.handleBookmarkPost)
 	mux.HandleFunc("DELETE /api/v1/posts/{id}/bookmark", s.handleUnbookmarkPost)
 	mux.HandleFunc("GET /api/v1/bookmarks", s.handleListBookmarks)
+	mux.HandleFunc("PATCH /api/v1/bookmarks/{postId}", s.handleUpdateBookmarkFolder)
 }

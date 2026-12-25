@@ -43,5 +43,6 @@ type Bookmark struct {
 	ID        string    `json:"id"`
 	AccountID string    `json:"account_id"`
 	PostID    string    `json:"post_id"`
+	Folder    string    `json:"folder,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }

@@ -686,3 +686,12 @@ For viewports `<= 760px`:
   無効化 / リカバリーコード再発行 / 2段階認証リセット（管理者）.
 - Delivery log rows and event chips use the same event names, so security
   events can be filtered and inspected alongside post/account events.
+
+## 40. Bookmark folders (v0.8.82)
+
+- Bookmarks view shows folder chips: すべて, 未分類, and each folder name with
+  its count. Selecting a chip filters the list via `GET /api/v1/bookmarks?folder=`.
+- Each bookmarked post has a folder selector below the card (未分類 / existing
+  folders / ＋ 新しいフォルダを作成…). Changing it calls
+  `PATCH /api/v1/bookmarks/{postId}`; choosing the new-folder option prompts for
+  a name (max 50 characters) and moves the bookmark there.

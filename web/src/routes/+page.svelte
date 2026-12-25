@@ -799,6 +799,11 @@
 	});
 	let bookmarkedPosts = $state<PostView[]>([]);
 	let bookmarksLoading = $state(false);
+	let bookmarkFolders = $state<{ name: string; count: number }[]>([]);
+	let bookmarkUnfiledCount = $state(0);
+	let bookmarkTotal = $state(0);
+	let bookmarkFolderFilter = $state<string | null>(null);
+	let bookmarkFolderBusy = $state(false);
 	let mutedAccounts = $state<MuteInfo[]>([]);
 	let mutedKeywords = $state<MuteInfo[]>([]);
 	let blockedAccounts = $state<BlockInfo[]>([]);
@@ -808,7 +813,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.81');
+	let currentVersion = $state('0.8.82');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -3860,16 +3865,13 @@
 		try {
 			if (post.bookmarked) {
 				await api.unbookmarkPost(post.id);
-				patchPostEverywhere(post.id, { bookmarked: false });
-				if (view === 'bookmarks') {
-					bookmarkedPosts = bookmarkedPosts.filter((p) => p.id !== post.id);
-				}
+				patchPostEverywhere(post.id, { bookmarked: false, bookmark_folder: '' });
+				if (view === 'bookmarks') await loadBookmarks();
 			} else {
-				await api.bookmarkPost(post.id);
-				patchPostEverywhere(post.id, { bookmarked: true });
-				if (view === 'bookmarks' && !bookmarkedPosts.some((p) => p.id === post.id)) {
-					bookmarkedPosts = [{ ...post, bookmarked: true }, ...bookmarkedPosts];
-				}
+				const folder = view === 'bookmarks' && bookmarkFolderFilter ? bookmarkFolderFilter : undefined;
+				await api.bookmarkPost(post.id, folder);
+				patchPostEverywhere(post.id, { bookmarked: true, bookmark_folder: folder || '' });
+				if (view === 'bookmarks') await loadBookmarks();
 			}
 		} catch (e) {
 			error = describeError(e);
@@ -4253,6 +4255,11 @@
 		trends = [];
 		profilePosts = [];
 		bookmarkedPosts = [];
+		bookmarkFolders = [];
+		bookmarkUnfiledCount = 0;
+		bookmarkTotal = 0;
+		bookmarkFolderFilter = null;
+		bookmarkFolderBusy = false;
 		dmConversations = [];
 		dmUnreadCount = 0;
 		activeDMId = null;
@@ -4979,14 +4986,47 @@
 		if (!me) return;
 		bookmarksLoading = true;
 		try {
-			const res = await api.bookmarks(100);
+			const res = await api.bookmarks(100, bookmarkFolderFilter === null ? undefined : bookmarkFolderFilter);
 			bookmarkedPosts = res.posts ?? [];
+			bookmarkFolders = res.folders ?? [];
+			bookmarkUnfiledCount = res.unfiled_count ?? 0;
+			bookmarkTotal = res.total ?? bookmarkedPosts.length;
 		} catch (e) {
 			error = describeError(e);
 			bookmarkedPosts = [];
+			bookmarkFolders = [];
+			bookmarkUnfiledCount = 0;
+			bookmarkTotal = 0;
 		} finally {
 			bookmarksLoading = false;
 		}
+	}
+
+	function selectBookmarkFolder(folder: string | null) {
+		bookmarkFolderFilter = folder;
+		void loadBookmarks();
+	}
+
+	async function moveBookmarkToFolder(post: PostView, folder: string) {
+		if (bookmarkFolderBusy) return;
+		bookmarkFolderBusy = true;
+		error = '';
+		try {
+			await api.updateBookmarkFolder(post.id, folder);
+			await loadBookmarks();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			bookmarkFolderBusy = false;
+		}
+	}
+
+	async function createBookmarkFolderAndMove(post: PostView) {
+		const raw = window.prompt('新しいフォルダ名（50文字以内）', '');
+		if (raw === null) return;
+		const name = raw.trim();
+		if (!name) return;
+		await moveBookmarkToFolder(post, name);
 	}
 
 	async function loadDMConversations() {
@@ -14596,21 +14636,76 @@
 				</div>
 								{:else if view === 'bookmarks'}
 					<section class="list-page">
-						<div class="section-bar">
+						<div class="section-bar" style="flex-wrap: wrap; gap: 8px">
 							<span>保存した投稿</span>
-						<span class="spacer"></span>
-						<span>{bookmarkedPosts.length} 件</span>
-					</div>
-					{#if bookmarksLoading && bookmarkedPosts.length === 0}
-						<p class="empty">読み込み中…</p>
-					{/if}
-					{#each bookmarkedPosts as post (post.id)}
-						{@render postCard(post)}
-					{/each}
-					{#if !bookmarksLoading && bookmarkedPosts.length === 0}
-						<p class="empty">ブックマークした投稿はありません。</p>
-					{/if}
-				</section>
+							<span class="spacer"></span>
+							<span>{bookmarkedPosts.length} / {bookmarkTotal} 件</span>
+						</div>
+						<div class="section-bar bookmark-folder-bar">
+							<div class="chips">
+								<button
+									class="chip mini {bookmarkFolderFilter === null ? 'active' : ''}"
+									onclick={() => selectBookmarkFolder(null)}>
+									すべて ({bookmarkTotal})
+								</button>
+								<button
+									class="chip mini {bookmarkFolderFilter === '' ? 'active' : ''}"
+									onclick={() => selectBookmarkFolder('')}>
+									未分類 ({bookmarkUnfiledCount})
+								</button>
+								{#each bookmarkFolders as folder (folder.name)}
+									<button
+										class="chip mini {bookmarkFolderFilter === folder.name ? 'active' : ''}"
+										onclick={() => selectBookmarkFolder(folder.name)}>
+										{folder.name} ({folder.count})
+									</button>
+								{/each}
+							</div>
+						</div>
+						{#if bookmarksLoading && bookmarkedPosts.length === 0}
+							<p class="empty">読み込み中…</p>
+						{/if}
+						{#each bookmarkedPosts as post (post.id)}
+							<div class="bookmark-item">
+								{@render postCard(post)}
+								<div class="bookmark-folder-row">
+									<span class="muted small">フォルダ</span>
+									<select
+										value={post.bookmark_folder || ''}
+										aria-label="ブックマークのフォルダ"
+										disabled={bookmarkFolderBusy}
+										onchange={(e) => {
+											const select = e.currentTarget;
+											const value = select.value;
+											if (value === '__new__') {
+												select.value = post.bookmark_folder || '';
+												void createBookmarkFolderAndMove(post);
+											} else {
+												void moveBookmarkToFolder(post, value);
+											}
+										}}>
+										<option value="">未分類</option>
+										{#if post.bookmark_folder && !bookmarkFolders.some((f) => f.name === post.bookmark_folder)}
+											<option value={post.bookmark_folder}>{post.bookmark_folder}</option>
+										{/if}
+										{#each bookmarkFolders as folder (folder.name)}
+											<option value={folder.name}>{folder.name}</option>
+										{/each}
+										<option value="__new__">＋ 新しいフォルダを作成…</option>
+									</select>
+								</div>
+							</div>
+						{/each}
+						{#if !bookmarksLoading && bookmarkedPosts.length === 0}
+							<p class="empty">
+								{bookmarkFolderFilter === ''
+									? '未分類のブックマークはありません。'
+									: bookmarkFolderFilter
+										? `フォルダ「${bookmarkFolderFilter}」にブックマークはありません。`
+										: 'ブックマークした投稿はありません。'}
+							</p>
+						{/if}
+					</section>
 				{:else if view === 'crossposts'}
 					<section class="list-page crossposts-page">
 						<div class="section-bar">

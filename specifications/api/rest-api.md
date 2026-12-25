@@ -124,7 +124,10 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
   `DELETE /api/v1/posts/{id}/react?emoji=…` and
   `DELETE /api/v1/posts/{id}/repost` (v0.8.34). Post reaction summaries include
   `by_protocol` breakdowns, `emoji_urls` for custom emoji, and `viewer_*`
-  fields for the authenticated viewer.
+  fields for the authenticated viewer. Bookmarks support folders: optional
+  `folder` on `POST /api/v1/posts/{id}/bookmark`, `PATCH
+  /api/v1/bookmarks/{postId}` to move, and `GET /api/v1/bookmarks?folder=`
+  filtering with `folders`/`unfiled_count` counts (see `core/safety.md`).
 - **Media:** multipart upload (`file`, max 25 MiB, JPEG/PNG/GIF/WebP,
   MP4/WebM, MP3), owner library list/delete, public `/media/{id}` serving.
 - **Social:** search, trends, hashtag pages (`GET /api/v1/tags/{tag}?sort=`),

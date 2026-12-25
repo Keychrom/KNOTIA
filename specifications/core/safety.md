@@ -1,7 +1,7 @@
 # KNOTIA Core — Bookmarks, Mutes & Blocks
 
 - Spec: `core/safety`
-- Version: 0.1 (draft)
+- Version: 0.2 (v0.8.82)
 
 All records in this document are **local to the owning account** and are
 persisted in the state snapshot; they are never federated and do not notify
@@ -12,15 +12,29 @@ the other party.
 `POST /api/v1/posts/{id}/bookmark` (auth) saves a non-deleted post for the
 caller. The request is idempotent: the first call returns `201` with
 `{ "bookmarked": true, "created": true, "bookmark": … }`; repeated calls return
-`200` with `"created": false`. `DELETE /api/v1/posts/{id}/bookmark` returns
-`204` even if no bookmark existed.
+`200` with `"created": false`. An optional JSON body `{ "folder": "…" }`
+assigns the bookmark to a folder (trimmed, max 50 characters; empty means
+unfiled). Re-bookmarking an existing bookmark with a folder moves it; without
+a body the existing folder is kept. `DELETE /api/v1/posts/{id}/bookmark`
+returns `204` even if no bookmark existed.
+
+`PATCH /api/v1/bookmarks/{postId}` (auth) accepts `{ "folder": "…" }` and moves
+the caller's bookmark to that folder (empty string clears it). It returns
+`{ "bookmark": … }`; missing bookmarks (including other accounts') return
+`404 not_found`; a missing folder field or a name over 50 characters returns
+`400 invalid_input`.
 
 `GET /api/v1/bookmarks?limit=50` (auth, max 200) returns the caller's
-bookmarks newest first as `{ "posts": [postView…], "count": n }`, skipping
-deleted posts and posts hidden by the caller's mutes/blocks.
+bookmarks newest first as `{ "posts": [postView…], "count": n, "total": n,
+"folders": [{ "name", "count" }], "unfiled_count": n }`, skipping deleted
+posts and posts hidden by the caller's mutes/blocks. Folders are implicit
+names derived from bookmarks and sorted by name. `folder=name` filters to that
+folder, `folder=` (empty) filters to unfiled bookmarks, and omitting `folder`
+returns all bookmarks; folder counts always reflect all visible bookmarks.
 
 `postView` includes `"bookmarked": true` when the requesting account has
-bookmarked that post (omitted otherwise).
+bookmarked that post (omitted otherwise). Bookmark-list responses also include
+`bookmark_folder` on each post view when the bookmark is in a folder.
 
 ## 2. Mutes
 
@@ -74,7 +88,10 @@ Interactions crossing a block in either direction are refused with
 
 - Post actions: bookmark toggle (active state from `bookmarked`), mute and
   block buttons for other accounts' posts.
-- Left navigation: ブックマーク view listing saved posts.
+- Left navigation: ブックマーク view listing saved posts with folder chips
+  (すべて / 未分類 / each folder with count) and a per-post folder selector
+  (未分類, existing folders, ＋ 新しいフォルダを作成… prompt). Bookmarking while
+  a folder filter is active assigns the current folder.
 - 設定 → 安全 → ミュート・ブロック: keyword mute form and lists of muted
   accounts, muted keywords and blocked accounts with remove buttons.
 

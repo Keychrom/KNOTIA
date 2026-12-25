@@ -22,6 +22,7 @@ Normative specifications for KNOTIA Core, the KNOTIA Network Protocol (KNP) and 
 - [core/account-migration.md](core/account-migration.md) — account Move, follower handover and remote Move across KNOTIA/ActivityPub
 - [core/safety.md](core/safety.md) — bookmarks with folders, account/keyword/thread mutes and bidirectional blocks
 - [core/spam-protection.md](core/spam-protection.md) — posting rate limits, duplicate detection and new-account link restrictions
+- [core/login-protection.md](core/login-protection.md) — login attempt history, per-IP brute-force failure limits and admin unlock
 - [core/email.md](core/email.md) — private email addresses, verification codes, login alert emails and SMTP settings
 - [core/captcha.md](core/captcha.md) — reCAPTCHA v2/v3 and Cloudflare Turnstile on registration and login
 - [core/direct-messages.md](core/direct-messages.md) — local 1:1 and group direct messages, read state, attachments and notifications

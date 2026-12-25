@@ -294,6 +294,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 	credReq.Header.Set("Content-Type", "application/json")
 	cred, err := s.passkeys.wa.FinishLogin(user, *ceremony.session, credReq)
 	if err != nil {
+		s.recordLoginFailure(r, account.Username, "passkey_verification_failed", s.clock().UTC())
 		s.writeError(w, newAPIError(http.StatusUnauthorized, "passkey_verification_failed", err.Error()))
 		return
 	}
@@ -302,6 +303,8 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 		id := base64.RawURLEncoding.EncodeToString(cred.ID)
 		_ = s.store.UpdatePasskeyCredential(account.ID, id, raw, now)
 	}
+	s.clearLoginFailures(r)
+	s.recordLoginAttempt(r, account.Username, true, "passkey", now)
 	s.store.RecordLogin(account.ID, now)
 	meta := s.loginSessionMeta(r, account.ID, now, true)
 	token, sess := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, meta)

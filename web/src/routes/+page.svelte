@@ -121,6 +121,8 @@
 		type FeedInfo,
 		type FollowInfo,
 		type ListMemberInfo,
+		type LoginAttemptInfo,
+		type LockedIPInfo,
 		type MediaListItem,
 		type MuteInfo,
 		type ProfileLink,
@@ -832,7 +834,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.89');
+	let currentVersion = $state('0.8.90');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1256,6 +1258,11 @@
 	let adminAuditTo = $state('');
 	let adminAuditActions = $state<string[]>([]);
 	let adminAuditBusy = $state(false);
+	let adminLoginAttempts = $state<LoginAttemptInfo[]>([]);
+	let adminLoginLockedIps = $state<LockedIPInfo[]>([]);
+	let adminLoginAttemptSettings = $state({ ip_failure_limit: 30, window_minutes: 15 });
+	let adminLoginFailedOnly = $state(false);
+	let adminLoginAttemptsBusy = $state(false);
 	let adminReportFilter = $state('all');
 	let adminRelays = $state<RelayInfo[]>([]);
 	let adminPlugins = $state<PluginConfigInfo[]>([]);
@@ -8038,7 +8045,10 @@
 		adminTab = tab;
 		mobileAdminDetail = true;
 		if (tab === 'settings' && !adminMediaStats) void loadAdminMediaStats();
-		if (tab === 'audit') void loadAdminAudit();
+		if (tab === 'audit') {
+			void loadAdminAudit();
+			void loadAdminLoginAttempts();
+		}
 		if (tab === 'webhooks') void loadAdminWebhooks();
 		if (tab === 'emojis') void loadAdminEmojis();
 	}
@@ -8358,6 +8368,38 @@
 			error = describeError(e);
 		} finally {
 			adminAuditBusy = false;
+		}
+	}
+
+	async function loadAdminLoginAttempts(force = false) {
+		if ((adminLoginAttemptsBusy && !force) || !hasAdminScope('audit')) return;
+		adminLoginAttemptsBusy = true;
+		try {
+			const res = await api.adminLoginAttempts({ limit: 100, failed_only: adminLoginFailedOnly });
+			adminLoginAttempts = res.attempts ?? [];
+			adminLoginLockedIps = res.locked_ips ?? [];
+			if (res.settings) adminLoginAttemptSettings = res.settings;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminLoginAttemptsBusy = false;
+		}
+	}
+
+	async function clearAdminLoginAttempts() {
+		if (adminLoginAttemptsBusy) return;
+		if (!window.confirm('ログイン試行履歴と IP 単位の失敗カウンタをクリアしますか？')) return;
+		adminLoginAttemptsBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminClearLoginAttempts();
+			adminNotice = 'ログイン試行履歴と制限をクリアしました';
+			await loadAdminLoginAttempts(true);
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminLoginAttemptsBusy = false;
 		}
 	}
 
@@ -8810,7 +8852,7 @@
 
 	async function loadAdmin() {
 		const empty = Promise.resolve(null);
-		const [ov, sys, users, fed, reports, audit, relaysRes, feedbackRes, announcementsRes, settingsRes, pluginsRes, registrationRes] =
+		const [ov, sys, users, fed, reports, audit, loginAttempts, relaysRes, feedbackRes, announcementsRes, settingsRes, pluginsRes, registrationRes] =
 			await Promise.all([
 				api.adminOverview(),
 				hasAdminScope('overview') ? api.adminSystem() : empty,
@@ -8818,6 +8860,7 @@
 				hasAdminScope('federation') ? api.adminFederation() : empty,
 				hasAdminScope('reports') ? api.adminReports(adminReportFilter) : empty,
 				hasAdminScope('audit') ? api.adminAudit(adminAuditParams()) : empty,
+				hasAdminScope('audit') ? api.adminLoginAttempts({ limit: 100 }) : empty,
 				hasAdminScope('federation') ? api.adminRelays() : empty,
 				hasAdminScope('feedback') ? api.adminFeedback() : empty,
 				hasAdminScope('announcements') ? api.adminAnnouncements() : empty,
@@ -8839,6 +8882,11 @@
 		if (audit) {
 			adminAudit = audit.entries ?? [];
 			adminAuditActions = audit.actions ?? adminAuditActions;
+		}
+		if (loginAttempts) {
+			adminLoginAttempts = loginAttempts.attempts ?? [];
+			adminLoginLockedIps = loginAttempts.locked_ips ?? [];
+			if (loginAttempts.settings) adminLoginAttemptSettings = loginAttempts.settings;
 		}
 		if (relaysRes) adminRelays = relaysRes.relays ?? [];
 		if (pluginsRes) applyAdminPluginsResponse(pluginsRes);
@@ -21723,6 +21771,50 @@
 								{/each}
 								{#if adminAudit.length === 0}
 									<p class="muted small">{adminAuditBusy ? '読み込み中…' : '該当する監査ログはありません。'}</p>
+								{/if}
+							</div>
+						</div>
+						<div class="settings-card" style="margin-top: 14px">
+							<h2>ログイン試行（{adminLoginAttempts.length}{adminLoginAttemptsBusy ? '・読込中…' : ''}）</h2>
+							<p class="muted small">
+								最近のログイン成功・失敗（IP・ユーザー名・理由）。同一 IP で失敗が {adminLoginAttemptSettings.ip_failure_limit} 回 / {adminLoginAttemptSettings.window_minutes} 分に達すると一時的にログインが制限されます。
+							</p>
+							{#if adminLoginLockedIps.length > 0}
+								<div class="banner error" style="margin-bottom: 10px">
+									ログイン制限中の IP:
+									{adminLoginLockedIps.map((item) => `${item.ip}（${item.failures}回・あと${item.retry_after_seconds}秒）`).join(' / ')}
+								</div>
+							{/if}
+							<div class="admin-audit-toolbar">
+								<label class="check-label">
+									<input
+										type="checkbox"
+										checked={adminLoginFailedOnly}
+										onchange={(e) => {
+											adminLoginFailedOnly = (e.currentTarget as HTMLInputElement).checked;
+											void loadAdminLoginAttempts();
+										}} />
+									失敗のみ
+								</label>
+								<button class="primary sm" onclick={() => void loadAdminLoginAttempts()} disabled={adminLoginAttemptsBusy}>更新</button>
+								<span class="spacer"></span>
+								<button class="ghost sm danger" onclick={() => void clearAdminLoginAttempts()} disabled={adminLoginAttemptsBusy}>
+									試行履歴と制限をクリア
+								</button>
+							</div>
+							<div class="delivery-log">
+								{#each adminLoginAttempts as a (a.id)}
+									<div class="log-item">
+										<div>
+											<strong>{a.success ? '成功' : '失敗'}</strong>
+											<span class="muted small"> · {a.username || '(ユーザー名なし)'} · {a.reason || ''}</span>
+										</div>
+										<div class="muted small">IP: {a.ip} · {timeAgo(a.created_at)}</div>
+										{#if a.user_agent}<div class="muted tiny session-ua">{a.user_agent}</div>{/if}
+									</div>
+								{/each}
+								{#if adminLoginAttempts.length === 0}
+									<p class="muted small">{adminLoginAttemptsBusy ? '読み込み中…' : 'ログイン試行はありません。'}</p>
 								{/if}
 							</div>
 						</div>

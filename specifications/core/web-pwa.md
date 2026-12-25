@@ -779,3 +779,14 @@ For viewports `<= 760px`:
   switches reset the widget for a fresh token.
 - Admin console → インスタンス設定 shows the CAPTCHA・ボット対策 group with
   provider, reCAPTCHA mode, site key, secret key and minimum score fields.
+
+## 48. Login attempt visibility & IP brute-force protection (v0.8.90)
+
+- Admin console → 監査ログ adds a ログイン試行 card below the audit log:
+  locked-IP warning banner, 失敗のみ checkbox, 更新 button, 試行履歴と制限をクリア
+  button with confirmation, and a newest-first list of attempts with status
+  (成功/失敗), username, reason, IP, relative time and User-Agent.
+- The card loads via `GET /api/v1/admin/login-attempts` when the audit tab is
+  selected and during `loadAdmin`; clearing calls `DELETE /api/v1/admin/login-attempts`.
+- Login failures from the same IP beyond the configured window/limit return
+  `429 rate_limited` + `Retry-After` at the auth endpoints.

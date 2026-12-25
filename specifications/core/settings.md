@@ -240,3 +240,11 @@ Admin settings group **CAPTCHA・ボット対策** exposes `captcha_provider`
 (`0.1`–`0.9`). Selecting `recaptcha` or `turnstile` requires both keys to be
 present in the effective settings when CAPTCHA settings are updated. See
 `core/captcha.md`.
+
+### Login protection settings (v0.8.90)
+
+The スパム対策 admin settings group adds `login_ip_failure_limit` (default
+`30`, `0` disables, max `1000`) and `login_ip_failure_window_minutes` (default
+`15`, `0` disables, max `1440`). When an IP accumulates the configured number
+of failed logins inside the window, login attempts receive `429 rate_limited`
+with `Retry-After`. See `core/login-protection.md`.

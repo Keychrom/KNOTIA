@@ -117,6 +117,7 @@ type Server struct {
 	feedbackLimiter   *rateLimiter
 	emailLimiter      *rateLimiter
 	captchaVerifier   CaptchaVerifier
+	loginAttempts     *loginAttemptTracker
 	mediaStorage      mediapkg.Storage
 	feeds             *feedssvc.Service
 	instanceURL       string
@@ -319,6 +320,7 @@ func New(
 		feedbackLimiter:   newRateLimiter(10, time.Hour),
 		emailLimiter:      newRateLimiter(10, time.Hour),
 		captchaVerifier:   captchapkg.New(),
+		loginAttempts:     newLoginAttemptTracker(),
 		postRateTimes:     make(map[string][]time.Time),
 	}
 	if st != nil {
@@ -456,6 +458,8 @@ func (s *Server) Handler() http.Handler {
 	s.registerPushRoutes(mux)
 	mux.HandleFunc("GET /api/v1/deliveries", s.handleDeliveries)
 
+	mux.HandleFunc("GET /api/v1/admin/login-attempts", s.handleAdminLoginAttempts)
+	mux.HandleFunc("DELETE /api/v1/admin/login-attempts", s.handleAdminClearLoginAttempts)
 	mux.HandleFunc("GET /api/v1/admin/overview", s.handleAdminOverview)
 	mux.HandleFunc("GET /api/v1/admin/system", s.handleAdminSystem)
 	s.registerWebhookRoutes(mux)

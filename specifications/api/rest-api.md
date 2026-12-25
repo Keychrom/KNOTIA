@@ -197,6 +197,8 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
   `after_seq`, `topic` query on GET; `content`, optional `topic` on POST),
   `messages/{id}` (optional `channel_id` query for Fluxer).
 - **Admin:** overview, system status (`GET /api/v1/admin/system`), users,
+  login attempt history and per-IP failure locks (`GET/DELETE
+  /api/v1/admin/login-attempts`, scope `audit`; see `core/login-protection.md`),
   instance settings, relays, custom emoji catalog (`GET/POST
   `/api/v1/admin/emojis`, `PATCH/DELETE /api/v1/admin/emojis/{shortcode}`; see
   `core/custom-emoji.md`), outbound webhooks (`GET/POST

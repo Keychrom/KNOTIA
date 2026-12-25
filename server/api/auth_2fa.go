@@ -339,11 +339,14 @@ func (s *Server) handleLoginTwoFactor(w http.ResponseWriter, r *http.Request) {
 		usedRecovery = true
 	}
 	if !valid {
+		s.recordLoginFailure(r, account.Username, "invalid_totp_code", now)
 		s.recordTOTPChallengeFailure(token)
 		s.writeError(w, newAPIError(http.StatusUnauthorized, "invalid_totp_code", "invalid authentication or recovery code"))
 		return
 	}
 	s.deleteTOTPChallenge(token)
+	s.clearLoginFailures(r)
+	s.recordLoginAttempt(r, account.Username, true, "two_factor", now)
 	s.store.RecordLogin(account.ID, now)
 	meta := s.loginSessionMeta(r, account.ID, now, true)
 	sessionToken, sess := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, meta)

@@ -84,6 +84,8 @@ func adminSettingDefs() []settingDef {
 		{Group: "スパム対策", Key: "post_rate_limit_per_hour", Env: "KNOTIA_POST_RATE_LIMIT_HOUR", Label: "投稿レート制限（1時間あたり）", Description: "1アカウントが1時間に作成できる投稿・返信の上限です（0で無効、既定60）。上限を超えると 429 rate_limited と Retry-After を返します。管理者ロールは対象外です。", Type: "int", Runtime: true},
 		{Group: "スパム対策", Key: "duplicate_post_window_minutes", Env: "KNOTIA_DUPLICATE_POST_WINDOW_MINUTES", Label: "重複投稿の検知時間（分）", Description: "同じ本文・コンテンツ警告の投稿を連続で拒否する期間です（0で無効、既定10分）。大文字小文字と空白の違いは同一とみなします。管理者ロールは対象外です。", Type: "int", Runtime: true},
 		{Group: "スパム対策", Key: "new_account_link_days", Env: "KNOTIA_NEW_ACCOUNT_LINK_DAYS", Label: "新規アカウントのリンク禁止期間（日）", Description: "作成から指定日数未満のアカウントが投稿・返信にリンク（http://、https://、www.）を含めることを禁止します（0で無効、既定0）。管理者ロールは対象外です。", Type: "int", Runtime: true},
+		{Group: "スパム対策", Key: "login_ip_failure_limit", Env: "KNOTIA_LOGIN_IP_FAILURE_LIMIT", Label: "同一IPのログイン失敗上限", Description: "同じ IP から一定時間内にログイン失敗がこの回数に達すると、ウィンドウ経過までログインを 429 rate_limited で拒否します（0で無効、既定30回）。", Type: "int", Runtime: true},
+		{Group: "スパム対策", Key: "login_ip_failure_window_minutes", Env: "KNOTIA_LOGIN_IP_FAILURE_WINDOW_MINUTES", Label: "ログイン失敗集計ウィンドウ（分）", Description: "同一IPのログイン失敗を数える期間です（既定15分、0で無効、最大1440分）。", Type: "int", Runtime: true},
 		// 外部サービス連携
 		{Group: "外部サービス連携", Key: "linoa_client_id", Env: "KNOTIA_LINOA_CLIENT_ID", Label: "Linoa OAuth クライアント ID", Description: "Linoa の Developer apps で発行した public クライアントの client_id。ユーザーが接続画面で個別指定することもできます。", Type: "string", Runtime: true},
 		{Group: "外部サービス連携", Key: "linoa_default_server", Env: "KNOTIA_LINOA_DEFAULT_SERVER", Label: "Linoa 既定サーバー URL", Description: "接続画面に初期表示する Linoa サーバー URL（例: https://linoa.example）。", Type: "string", Runtime: true},
@@ -215,6 +217,10 @@ func normalizeSettingValue(def settingDef, raw string) (string, error) {
 			max = maxDuplicatePostWindowMinutes
 		case "new_account_link_days":
 			max = maxNewAccountLinkRestrictionDays
+		case "login_ip_failure_limit":
+			max = 1000
+		case "login_ip_failure_window_minutes":
+			max = 1440
 		case "smtp_port":
 			min, max = 1, 65535
 		}

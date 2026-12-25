@@ -1073,6 +1073,30 @@ export interface AdminAuditResponse {
 	actions?: string[];
 }
 
+export interface LoginAttemptInfo {
+	id: string;
+	ip: string;
+	username?: string;
+	success: boolean;
+	reason?: string;
+	user_agent?: string;
+	created_at: string;
+}
+
+export interface LockedIPInfo {
+	ip: string;
+	failures: number;
+	retry_after_seconds: number;
+}
+
+export interface AdminLoginAttemptsResponse {
+	attempts: LoginAttemptInfo[];
+	count: number;
+	failed_count: number;
+	locked_ips: LockedIPInfo[];
+	settings: { ip_failure_limit: number; window_minutes: number };
+}
+
 export interface PluginTestResult {
 	ok: boolean;
 	latency_ms: number;
@@ -1850,6 +1874,16 @@ export const api = {
 		const qs = query.toString();
 		return request<AdminAuditResponse>(`/api/v1/admin/audit${qs ? `?${qs}` : ''}`);
 	},
+	adminLoginAttempts: (params: { limit?: number; failed_only?: boolean; ip?: string } = {}) => {
+		const query = new URLSearchParams();
+		if (params.limit) query.set('limit', String(params.limit));
+		if (params.failed_only) query.set('failed_only', '1');
+		if (params.ip) query.set('ip', params.ip);
+		const qs = query.toString();
+		return request<AdminLoginAttemptsResponse>(`/api/v1/admin/login-attempts${qs ? `?${qs}` : ''}`);
+	},
+	adminClearLoginAttempts: () =>
+		request<void>('/api/v1/admin/login-attempts', { method: 'DELETE' }),
 	createReport: (body: { target_type: 'post' | 'account'; target_id: string; reason: string }) =>
 		request<ReportItem>('/api/v1/reports', { method: 'POST', body: JSON.stringify(body) }),
 	adminSettings: () => request<AdminSettingsResponse>('/api/v1/admin/settings'),

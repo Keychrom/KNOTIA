@@ -289,35 +289,44 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !s.enforceCaptcha(w, r, req.CaptchaToken, "login") {
 		return
 	}
+	now := s.clock().UTC()
+	if !s.enforceLoginIPLimit(w, r, now) {
+		return
+	}
 	badCredentials := newAPIError(http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 	account, err := s.store.GetAccountByUsername(username)
 	if err != nil {
 		// If a registration is waiting for admin approval, reveal that only when
 		// the supplied password matches the stored hash.
 		if pending, perr := s.store.GetPendingRegistrationByUsername(username); perr == nil && auth.VerifyPassword(req.Password, pending.PasswordHash) {
+			s.recordLoginFailure(r, username, "approval_pending", now)
 			s.writeError(w, newAPIError(http.StatusForbidden, "approval_pending", "this account is waiting for admin approval"))
 			return
 		}
 		// Perform no hash check for unknown users, but keep the same response.
+		s.recordLoginFailure(r, username, "invalid_credentials", now)
 		s.writeError(w, badCredentials)
 		return
 	}
 	hash, err := s.store.GetPasswordHash(account.ID)
 	if err != nil || !auth.VerifyPassword(req.Password, hash) {
+		s.recordLoginFailure(r, username, "invalid_credentials", now)
 		s.writeError(w, badCredentials)
 		return
 	}
 	if account.Disabled {
-		if lifted, changed := s.store.LiftExpiredSuspension(account.ID, s.clock().UTC()); changed && lifted != nil {
+		if lifted, changed := s.store.LiftExpiredSuspension(account.ID, now); changed && lifted != nil {
 			account = lifted
 		}
 	}
 	if account.Disabled {
+		s.recordLoginFailure(r, username, "account_disabled", now)
 		s.writeError(w, newAPIError(http.StatusForbidden, "account_disabled", "this account has been disabled"))
 		return
 	}
-	now := s.clock().UTC()
 	if s.store.TOTPEnabled(account.ID) {
+		s.clearLoginFailures(r)
+		s.recordLoginAttempt(r, username, true, "two_factor_required", now)
 		challengeToken, expiresAt := s.createTOTPChallenge(account.ID, now)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"totp_required":   true,
@@ -326,6 +335,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	s.clearLoginFailures(r)
+	s.recordLoginAttempt(r, username, true, "password", now)
 	s.store.RecordLogin(account.ID, now)
 	meta := s.loginSessionMeta(r, account.ID, now, true)
 	token, sess := s.store.CreateSessionWithMeta(account.ID, now, sessionTTL, meta)

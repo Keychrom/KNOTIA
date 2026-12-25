@@ -206,6 +206,8 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"DELETE", "/api/v1/integrations/{provider}/messages/{eventID}", "Integrations", "required", "Delete an external message."},
 	// Admin
 	{"GET", "/api/v1/admin/overview", "Admin", "admin", "Instance statistics overview including the caller's admin role and scopes."},
+	{"GET", "/api/v1/admin/login-attempts", "Admin", "admin", "Recent login attempts, failed counts and currently locked IPs (scope audit). Query: limit, failed_only, ip."},
+	{"DELETE", "/api/v1/admin/login-attempts", "Admin", "admin", "Clear recent login attempts and per-IP failure counters (scope audit)."},
 	{"GET", "/api/v1/admin/system", "Admin", "admin", "Runtime and store system status snapshot (version, uptime, goroutines, memory, SSE clients, store/media/delivery counts, plugin health, metrics settings)."},
 	{"GET", "/api/v1/admin/webhooks", "Admin", "admin", "List outbound webhooks (secrets masked), event catalog and delivery summary."},
 	{"POST", "/api/v1/admin/webhooks", "Admin", "admin", "Create an outbound webhook; returns the signing secret once."},

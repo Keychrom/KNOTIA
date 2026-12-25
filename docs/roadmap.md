@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.89 — CAPTCHA support: reCAPTCHA (v2/v3) & Cloudflare Turnstile (current)
+## v0.8.90 — Login attempt visibility & per-IP brute-force protection (current)
+
+- [x] In-memory login attempt tracker (`model.LoginAttempt`, `model.LockedIP`, newest 300 attempts + per-IP failure timestamps) recording password/2FA/passkey outcomes and truncating User-Agent
+- [x] Per-IP sliding-window failure limit settings `login_ip_failure_limit` / `login_ip_failure_window_minutes` (0 disables; 429 `rate_limited` + `Retry-After`; success clears failures) with env vars/defaults/validation
+- [x] Admin API `GET/DELETE /api/v1/admin/login-attempts` (scope `audit`; attempts, failed_count, locked_ips, settings; filters limit/failed_only/ip; clear audits `login_attempts.clear`)
+- [x] Frontend 監査ログ tab ログイン試行 card (locked IP banner, failed-only filter, refresh, clear with confirm, attempt list); CSS via existing styles
+- [x] Tests `server/api/login_attempts_test.go`; spec `core/login-protection.md`, settings/rest-api/web-pwa §48/READMEs/roadmap; release `0.8.90.json`; svelte-check + build
+
+## v0.8.89 — CAPTCHA support: reCAPTCHA (v2/v3) & Cloudflare Turnstile
 
 - [x] `server/captcha`: siteverify client for reCAPTCHA (v2 checkbox / v3 score+action) and Turnstile; `ErrVerificationFailed` vs transport errors; form encoding with secret/response/remoteip
 - [x] Settings group CAPTCHA・ボット対策 (provider none/recaptcha/turnstile, recaptcha_mode v2/v3, site_key, secret_key, min_score) with env vars, cross-field key-required validation and public `GET /api/v1/auth/captcha` (secret never exposed)

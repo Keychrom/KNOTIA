@@ -54,7 +54,7 @@ func requiredAdminScope(method, path string) string {
 		return model.ScopeSettingsWrite
 	case "/api/v1/admin/media/cleanup":
 		return model.ScopeSettingsWrite
-	case "/api/v1/admin/audit":
+	case "/api/v1/admin/audit", "/api/v1/admin/login-attempts":
 		return model.ScopeAudit
 	case "/api/v1/admin/plugins":
 		if method == http.MethodGet {

@@ -1,0 +1,45 @@
+{
+  "version": "0.8.70",
+  "released_at": "2026-12-26T04:00:00+09:00",
+  "title": "アップデート: アウトバウンド Webhook（署名付きイベント通知・配信ログ・再送）",
+  "summary": "管理画面で Webhook を登録し、投稿・アカウント登録・通報・フィードバックなどのイベントを外部サービスへ HTTP POST で通知できるようになりました。HMAC-SHA256 署名、テスト送信、シークレット再生成、配信ログの絞り込みと再送に対応します。",
+  "sections": [
+    {
+      "title": "Webhook 配信",
+      "items": [
+        "管理画面の「Webhook」タブで最大 50 件の送信先を登録できます。名前・URL（http/https）・イベント・有効／無効・署名シークレット（空欄なら自動生成）を設定できます。",
+        "対象イベントは post.created（投稿・返信）、account.created（登録・承認）、report.created（通報作成）、report.resolved（通報の解決・却下）、feedback.created（フィードバック作成）と、すべてを購読する * です。",
+        "配信は JSON エンベロープ {id, event, created_at, instance, data} を POST し、X-Knotia-Event / X-Knotia-Delivery / X-Knotia-Timestamp / X-Knotia-Signature ヘッダーを付与します。署名は HMAC-SHA256(secret, timestamp + \".\" + body) の sha256=... 形式です。",
+        "配信結果（成功／失敗、HTTP ステータス、エラー、所要時間）を最大 200 件の配信ログに保存し、Webhook ごとの成功・失敗件数と最終配信を記録します。",
+        "署名シークレットは作成・シークレット再生成のレスポンスでのみ平文を返し、一覧ではマスク（末尾4文字のヒント）のみ表示します。署名シークレットは状態スナップショットに保存されます。"
+      ]
+    },
+    {
+      "title": "管理画面と API",
+      "items": [
+        "管理コンソールに「Webhook」タブを追加しました。一覧、追加、編集、有効／無効切替、テスト送信、シークレット再生成、削除、配信ログ（Webhook・結果での絞り込み）と失敗配信の再送ができます。",
+        "GET /api/v1/admin/webhooks は Webhook 一覧（シークレットはマスクされたヒントのみ）、イベント一覧、登録数／有効数／配信数／成功／失敗のサマリーを返します。",
+        "POST /api/v1/admin/webhooks、PATCH/DELETE /api/v1/admin/webhooks/{id}、POST /api/v1/admin/webhooks/{id}/test、POST /api/v1/admin/webhooks/{id}/rotate-secret を追加しました。",
+        "GET /api/v1/admin/webhooks/deliveries（webhook_id / status / limit で絞り込み）と POST /api/v1/admin/webhooks/deliveries/{id}/retry を追加しました。再送は保存済みイベントを新しい配信 ID で送り、retry_of で元の配信と紐付けます。",
+        "Webhook 管理は settings.read（閲覧）と settings.write（変更・テスト・再送）の管理スコープに従います。操作は監査ログに記録されます（webhooks.create / update / delete / rotate_secret / test / retry）。"
+      ]
+    },
+    {
+      "title": "確認",
+      "items": [
+        "Go テスト全体を実行。ディスパッチャのユニットテスト（署名検証、イベントフィルタ、無効 Webhook の除外、失敗記録、webhook.test、再送、ペイロード保持）と管理 API テスト（認証・スコープ、バリデーション、シークレット非公開、作成／更新／削除、テスト送信、投稿・返信・通報・解決・フィードバック・アカウント登録イベントの発火、配信ログ、再送）を追加。",
+        "ストアのスナップショット保存・復元（Webhook 定義と配信ログ、200 件上限）のテストを追加。",
+        "Svelte チェック（0エラー/0警告）と本番ビルドを実行。一時サーバーで Webhook タブとテスト送信・配信ログを確認しました。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "Webhook の配信は非同期です（タイムアウト 8 秒）。配送失敗時は自動再試行せず、配信ログから手動で再送します。",
+        "配信ログは最大 200 件で、古いものから削除されます。Webhook を削除しても過去の配信ログは監査用に残ります。",
+        "シークレットは作成時または再生成時に一度だけ表示されます。紛失した場合は再生成してください。",
+        "URL は http/https のみ許可されます。内部ネットワーク宛先への配信制限はありません（管理者が設定する信頼済み送信先として扱います）。"
+      ]
+    }
+  ]
+}

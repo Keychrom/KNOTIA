@@ -1084,6 +1084,68 @@ export interface AdminSystemStatus {
 	metrics_token_required: boolean;
 }
 
+export interface AdminWebhook {
+	id: string;
+	name: string;
+	url: string;
+	events: string[];
+	enabled: boolean;
+	secret_set: boolean;
+	secret_hint?: string;
+	created_at: string;
+	updated_at: string;
+	last_delivery_at?: string;
+	last_delivery_status?: string;
+	last_delivery_code?: number;
+	delivery_count: number;
+	failure_count: number;
+}
+
+export interface AdminWebhookSummary {
+	total: number;
+	enabled: number;
+	deliveries: number;
+	delivered: number;
+	failed: number;
+}
+
+export interface AdminWebhooksResponse {
+	webhooks: AdminWebhook[];
+	count: number;
+	events: string[];
+	summary: AdminWebhookSummary;
+}
+
+export interface AdminWebhookDelivery {
+	id: string;
+	webhook_id: string;
+	webhook_name?: string;
+	event: string;
+	url: string;
+	payload?: string;
+	status: string;
+	response_code?: number;
+	error?: string;
+	attempts: number;
+	duration_ms: number;
+	retry_of?: string;
+	created_at: string;
+}
+
+export interface AdminWebhookDeliveriesResponse {
+	deliveries: AdminWebhookDelivery[];
+	count: number;
+	summary: { total: number; delivered: number; failed: number };
+}
+
+export interface AdminWebhookInput {
+	name?: string;
+	url?: string;
+	secret?: string;
+	events?: string[];
+	enabled?: boolean;
+}
+
 export type SupportLevel = 'full' | 'partial' | 'unsupported';
 
 export interface CapabilitySet {
@@ -1427,6 +1489,44 @@ export const api = {
 	// ---- Admin ----
 	adminOverview: () => request<AdminOverview>('/api/v1/admin/overview'),
 	adminSystem: () => request<AdminSystemStatus>('/api/v1/admin/system'),
+	adminWebhooks: () => request<AdminWebhooksResponse>('/api/v1/admin/webhooks'),
+	adminCreateWebhook: (body: AdminWebhookInput & { url: string; events: string[] }) =>
+		request<{ webhook: AdminWebhook; secret: string }>('/api/v1/admin/webhooks', {
+			method: 'POST',
+			body: JSON.stringify(body)
+		}),
+	adminUpdateWebhook: (id: string, body: AdminWebhookInput) =>
+		request<{ webhook: AdminWebhook; secret?: string }>(
+			`/api/v1/admin/webhooks/${encodeURIComponent(id)}`,
+			{ method: 'PATCH', body: JSON.stringify(body) }
+		),
+	adminDeleteWebhook: (id: string) =>
+		request<void>(`/api/v1/admin/webhooks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+	adminRotateWebhookSecret: (id: string) =>
+		request<{ webhook: AdminWebhook; secret: string }>(
+			`/api/v1/admin/webhooks/${encodeURIComponent(id)}/rotate-secret`,
+			{ method: 'POST' }
+		),
+	adminTestWebhook: (id: string) =>
+		request<{ delivery: AdminWebhookDelivery }>(
+			`/api/v1/admin/webhooks/${encodeURIComponent(id)}/test`,
+			{ method: 'POST' }
+		),
+	adminWebhookDeliveries: (
+		params: { webhook_id?: string; status?: string; limit?: number } = {}
+	) => {
+		const query = new URLSearchParams();
+		if (params.webhook_id) query.set('webhook_id', params.webhook_id);
+		if (params.status) query.set('status', params.status);
+		if (params.limit) query.set('limit', String(params.limit));
+		const suffix = query.toString() ? `?${query.toString()}` : '';
+		return request<AdminWebhookDeliveriesResponse>(`/api/v1/admin/webhooks/deliveries${suffix}`);
+	},
+	adminRetryWebhookDelivery: (id: string) =>
+		request<{ delivery: AdminWebhookDelivery }>(
+			`/api/v1/admin/webhooks/deliveries/${encodeURIComponent(id)}/retry`,
+			{ method: 'POST' }
+		),
 	adminUsers: () => request<{ users: AdminUser[]; count: number }>('/api/v1/admin/users'),
 	adminUserDetail: (id: string) =>
 		request<AdminUserDetail>(`/api/v1/admin/users/${encodeURIComponent(id)}`),

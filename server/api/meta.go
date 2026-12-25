@@ -85,7 +85,7 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"DELETE", "/api/v1/media/{id}", "Media", "required", "Delete an owned media object."},
 	{"GET", "/media/{id}", "Media", "public", "Serve an uploaded media object."},
 	// Discovery & social
-		{"GET", "/api/v1/search", "Discovery", "optional", "Search posts, accounts and tags with q operators (from/has/is/since/until/protocol/sort, -exclude, quoted phrases) and matching query parameters."},
+	{"GET", "/api/v1/search", "Discovery", "optional", "Search posts, accounts and tags with q operators (from/has/is/since/until/protocol/sort, -exclude, quoted phrases) and matching query parameters."},
 	{"GET", "/api/v1/trends", "Discovery", "public", "Trending hashtags."},
 	{"GET", "/api/v1/tags/{tag}", "Discovery", "optional", "Hashtag page: latest or popular posts, protocol counts and related tags. Query: sort=latest|popular."},
 	{"GET", "/api/v1/notifications", "Social", "required", "List notifications."},
@@ -179,6 +179,14 @@ var apiEndpointDocs = []apiEndpointDoc{
 	// Admin
 	{"GET", "/api/v1/admin/overview", "Admin", "admin", "Instance statistics overview including the caller's admin role and scopes."},
 	{"GET", "/api/v1/admin/system", "Admin", "admin", "Runtime and store system status snapshot (version, uptime, goroutines, memory, SSE clients, store/media/delivery counts, plugin health, metrics settings)."},
+	{"GET", "/api/v1/admin/webhooks", "Admin", "admin", "List outbound webhooks (secrets masked), event catalog and delivery summary."},
+	{"POST", "/api/v1/admin/webhooks", "Admin", "admin", "Create an outbound webhook; returns the signing secret once."},
+	{"PATCH", "/api/v1/admin/webhooks/{id}", "Admin", "admin", "Update a webhook (name, URL, events, enabled, optional secret)."},
+	{"DELETE", "/api/v1/admin/webhooks/{id}", "Admin", "admin", "Delete a webhook (historical deliveries remain)."},
+	{"POST", "/api/v1/admin/webhooks/{id}/test", "Admin", "admin", "Send a webhook.test event and return the delivery result."},
+	{"POST", "/api/v1/admin/webhooks/{id}/rotate-secret", "Admin", "admin", "Rotate the webhook signing secret; returns the new secret once."},
+	{"GET", "/api/v1/admin/webhooks/deliveries", "Admin", "admin", "Webhook delivery log (filter by webhook_id, status, limit)."},
+	{"POST", "/api/v1/admin/webhooks/deliveries/{id}/retry", "Admin", "admin", "Resend a stored webhook delivery."},
 	{"GET", "/api/v1/admin/users", "Admin", "admin", "List users with moderation metadata and counters."},
 	{"GET", "/api/v1/admin/users/{id}", "Admin", "admin", "Get user detail with sessions, tokens, passkeys and recent audit."},
 	{"PATCH", "/api/v1/admin/users/{id}", "Admin", "admin", "Change role (admin/moderator/operator/user; requires users.role), note, or suspend/unsuspend a user."},

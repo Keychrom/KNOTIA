@@ -76,6 +76,11 @@ func (s *Server) handleCreateReport(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:         s.clock().UTC(),
 	}
 	s.store.CreateReport(report)
+	s.emitWebhookEvent(model.WebhookEventReportCreated, map[string]any{
+		"report_id": report.ID, "target_type": report.TargetType, "target_id": report.TargetID,
+		"reporter_account_id": report.ReporterAccountID, "reason": report.Reason,
+		"created_at": report.CreatedAt,
+	})
 	writeJSON(w, http.StatusCreated, report)
 }
 
@@ -117,6 +122,11 @@ func (s *Server) handleAdminResolveReport(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.audit(current, "report."+action, "report", reportID, strings.TrimSpace(req.Note))
+	s.emitWebhookEvent(model.WebhookEventReportResolved, map[string]any{
+		"report_id": report.ID, "action": action, "status": report.Status,
+		"target_type": report.TargetType, "target_id": report.TargetID,
+		"resolution_note": report.ResolutionNote, "resolved_by": current.ID,
+	})
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
 	writeJSON(w, http.StatusOK, report)
 }

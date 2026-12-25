@@ -27,6 +27,7 @@ import (
 	"github.com/knotia-project/knotia/server/release"
 	settingspkg "github.com/knotia-project/knotia/server/settings"
 	"github.com/knotia-project/knotia/server/store"
+	"github.com/knotia-project/knotia/server/webhooks"
 	"github.com/nbd-wtf/go-nostr/nip19"
 )
 
@@ -93,49 +94,50 @@ type RelayHooks struct {
 
 // Server wires the HTTP API to the store and interoperability layer.
 type Server struct {
-	store            *store.Memory
-	router           *interop.Router
-	caps             *interop.CapabilityManager
-	resolver         *interop.IdentityResolver
-	domain           string
-	corsMu           sync.RWMutex
-	corsOrigin       string
-	logger           *slog.Logger
-	clock            func() time.Time
-	registrars       []RouteRegistrar
-	webDir           string
-	hub              *eventHub
-	nostrPub         NostrPublisher
-	atprotoSessions  ATProtoSessionManager
-	concrntService   ConcrntService
-	passkeys         *passkeyService
-	loginLimiter     *rateLimiter
-	registerLimiter  *rateLimiter
-	feedbackLimiter  *rateLimiter
-	mediaStorage     mediapkg.Storage
-	feeds            *feedssvc.Service
-	instanceURL      string
-	knpKeys          KNPKeyRotator
-	knpFetcher       KNPObjectFetcher
-	deliveryRetrier  DeliveryRetrier
-	relayHooks       RelayHooks
-	editWindow       time.Duration
-	settingsStore    *settingspkg.Store
-	settingsDefaults map[string]string
-	settingsApply    func(values map[string]string) error
-	statePersister   StatePersister
-	accountMover     AccountMover
-	matrixService    *matrixsync.Service
-	integrations     *integration.Service
-	concrntIngester  ConcrntIngester
-	nostrBridge      NostrBridge
-	pluginManager    PluginManager
-	announcedMu      sync.Mutex
-	announcedSched   map[string]bool
-	reauthMu         sync.Mutex
-	reauthTokens     map[string]adminReauthGrant
-	pushMu           sync.Mutex
-	startedAt        time.Time
+	store             *store.Memory
+	router            *interop.Router
+	caps              *interop.CapabilityManager
+	resolver          *interop.IdentityResolver
+	domain            string
+	corsMu            sync.RWMutex
+	corsOrigin        string
+	logger            *slog.Logger
+	clock             func() time.Time
+	registrars        []RouteRegistrar
+	webDir            string
+	hub               *eventHub
+	nostrPub          NostrPublisher
+	atprotoSessions   ATProtoSessionManager
+	concrntService    ConcrntService
+	passkeys          *passkeyService
+	loginLimiter      *rateLimiter
+	registerLimiter   *rateLimiter
+	feedbackLimiter   *rateLimiter
+	mediaStorage      mediapkg.Storage
+	feeds             *feedssvc.Service
+	instanceURL       string
+	knpKeys           KNPKeyRotator
+	knpFetcher        KNPObjectFetcher
+	deliveryRetrier   DeliveryRetrier
+	relayHooks        RelayHooks
+	editWindow        time.Duration
+	settingsStore     *settingspkg.Store
+	settingsDefaults  map[string]string
+	settingsApply     func(values map[string]string) error
+	statePersister    StatePersister
+	accountMover      AccountMover
+	matrixService     *matrixsync.Service
+	integrations      *integration.Service
+	concrntIngester   ConcrntIngester
+	nostrBridge       NostrBridge
+	pluginManager     PluginManager
+	announcedMu       sync.Mutex
+	announcedSched    map[string]bool
+	reauthMu          sync.Mutex
+	reauthTokens      map[string]adminReauthGrant
+	pushMu            sync.Mutex
+	startedAt         time.Time
+	webhookDispatcher *webhooks.Dispatcher
 }
 
 // SetCORSOrigin changes the allowed browser origin at runtime.
@@ -286,19 +288,20 @@ func New(
 		logger = slog.Default()
 	}
 	srv := &Server{
-		store:           st,
-		router:          router,
-		caps:            caps,
-		resolver:        resolver,
-		domain:          domain,
-		corsOrigin:      corsOrigin,
-		logger:          logger,
-		clock:           clock,
-		hub:             newEventHub(),
-		startedAt:       clock().UTC(),
-		loginLimiter:    newRateLimiter(5, 5*time.Minute),
-		registerLimiter: newRateLimiter(10, time.Hour),
-		feedbackLimiter: newRateLimiter(10, time.Hour),
+		store:             st,
+		router:            router,
+		caps:              caps,
+		resolver:          resolver,
+		domain:            domain,
+		corsOrigin:        corsOrigin,
+		logger:            logger,
+		clock:             clock,
+		hub:               newEventHub(),
+		startedAt:         clock().UTC(),
+		webhookDispatcher: webhooks.NewDispatcher(st, domain, logger, clock),
+		loginLimiter:      newRateLimiter(5, 5*time.Minute),
+		registerLimiter:   newRateLimiter(10, time.Hour),
+		feedbackLimiter:   newRateLimiter(10, time.Hour),
 	}
 	if st != nil {
 		st.SetNotificationHook(srv.handleNotificationPush)
@@ -425,6 +428,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/v1/admin/overview", s.handleAdminOverview)
 	mux.HandleFunc("GET /api/v1/admin/system", s.handleAdminSystem)
+	s.registerWebhookRoutes(mux)
 	mux.HandleFunc("GET /api/v1/admin/users", s.handleAdminUsers)
 	mux.HandleFunc("GET /api/v1/admin/users/{id}", s.handleAdminUserDetail)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", s.handleAdminUpdateUser)
@@ -888,6 +892,13 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	s.emitWebhookEvent(model.WebhookEventPostCreated, map[string]any{
+		"post_id": res.Post.ID, "account_id": res.Post.Author.LocalAccountID,
+		"author_handle": res.Post.Author.Handle, "author_display_name": res.Post.Author.DisplayName,
+		"content": res.Post.Content, "visibility": string(res.Post.Visibility),
+		"protocol": string(res.Post.Source.Protocol), "in_reply_to": res.Post.InReplyTo,
+		"created_at": res.Post.CreatedAt,
+	})
 	s.hub.publish("refresh", map[string]any{"topic": "posts", "account_id": current.ID})
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"post":       s.postViewFor(res.Post, current.ID),
@@ -992,6 +1003,13 @@ func (s *Server) handleReply(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	s.emitWebhookEvent(model.WebhookEventPostCreated, map[string]any{
+		"post_id": res.Post.ID, "account_id": res.Post.Author.LocalAccountID,
+		"author_handle": res.Post.Author.Handle, "author_display_name": res.Post.Author.DisplayName,
+		"content": res.Post.Content, "visibility": string(res.Post.Visibility),
+		"protocol": string(res.Post.Source.Protocol), "in_reply_to": res.Post.InReplyTo,
+		"created_at": res.Post.CreatedAt,
+	})
 	s.hub.publish("refresh", map[string]any{"topic": "posts", "account_id": current.ID})
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"post":       s.postViewFor(res.Post, current.ID),

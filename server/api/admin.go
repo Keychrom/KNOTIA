@@ -19,6 +19,11 @@ func requiredAdminScope(method, path string) string {
 	switch p {
 	case "/api/v1/admin/overview", "/api/v1/admin/system":
 		return model.ScopeOverview
+	case "/api/v1/admin/webhooks", "/api/v1/admin/webhooks/deliveries":
+		if method == http.MethodGet {
+			return model.ScopeSettingsRead
+		}
+		return model.ScopeSettingsWrite
 	case "/api/v1/admin/reauth":
 		return ""
 	case "/api/v1/admin/users":
@@ -75,6 +80,8 @@ func requiredAdminScope(method, path string) string {
 	case strings.HasPrefix(p, "/api/v1/admin/settings/"):
 		return model.ScopeSettingsWrite
 	case strings.HasPrefix(p, "/api/v1/admin/plugins/"):
+		return model.ScopeSettingsWrite
+	case strings.HasPrefix(p, "/api/v1/admin/webhooks/"):
 		return model.ScopeSettingsWrite
 	case strings.HasPrefix(p, "/api/v1/admin/registration/"), strings.HasPrefix(p, "/api/v1/admin/invites"):
 		return model.ScopeRegistration

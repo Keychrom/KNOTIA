@@ -556,3 +556,14 @@ For viewports `<= 760px`:
 - The 30-second auto refresh and 最新情報に更新 refresh both the overview and the
   system snapshot.
 - `GET /metrics` exposes Prometheus text metrics; see `core/observability.md`.
+
+## 28. Outbound webhooks in the admin console (v0.8.70)
+
+- Admin console → Webhook tab (settings.read to view, settings.write to change)
+  lists webhooks with status, secret hint, URL, subscribed events, delivery
+  counters and last delivery, plus summary tiles and a one-time secret banner.
+- The create/edit forms take name, http/https URL, secret (blank = auto), event
+  checkboxes (all events `*` or individual events) and enabled.
+- Actions: test send (shows HTTP status/duration or error), enable/disable,
+  edit, rotate secret, delete. The delivery log can be filtered by webhook and
+  status; failed entries can be retried.

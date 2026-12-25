@@ -224,6 +224,11 @@ func (s *Server) handleAdminApprovePending(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.audit(current, "registration.approve", "account", account.ID, pending.Username)
+	s.emitWebhookEvent(model.WebhookEventAccountCreated, map[string]any{
+		"account_id": account.ID, "username": account.Username,
+		"handle": account.Handle, "display_name": account.DisplayName, "role": account.Role,
+		"approved": true,
+	})
 	s.hub.publish("refresh", map[string]any{"topic": "admin"})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"account":       s.accountView(account),

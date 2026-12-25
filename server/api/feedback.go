@@ -114,6 +114,10 @@ func (s *Server) handleCreateFeedback(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, err)
 		return
 	}
+	s.emitWebhookEvent(model.WebhookEventFeedbackCreated, map[string]any{
+		"feedback_id": fb.ID, "account_id": fb.AccountID, "category": fb.Category,
+		"subject": fb.Subject, "message": fb.Message, "created_at": fb.CreatedAt,
+	})
 	s.hub.publish("refresh", map[string]any{"topic": "feedback", "account_id": current.ID})
 	writeJSON(w, http.StatusCreated, map[string]any{"feedback": s.feedbackViewFor(*fb, false)})
 }

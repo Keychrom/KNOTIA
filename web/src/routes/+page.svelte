@@ -86,6 +86,9 @@
 		type AdminMediaItem,
 		type AdminOverview,
 		type AdminSystemStatus,
+		type AdminWebhook,
+		type AdminWebhookDelivery,
+		type AdminWebhookSummary,
 		type CommunityInfo,
 		type AdminSettingsResponse,
 		type AdminSettingGroup,
@@ -796,7 +799,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.69');
+	let currentVersion = $state('0.8.70');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1033,6 +1036,7 @@
 		| 'federation'
 		| 'relays'
 		| 'plugins'
+		| 'webhooks'
 		| 'settings'
 		| 'deliveries'
 		| 'reports'
@@ -1087,6 +1091,7 @@
 		federation: 'federation',
 		relays: 'federation',
 		plugins: 'settings.read',
+		webhooks: 'settings.read',
 		settings: 'settings.read',
 		announcements: 'announcements',
 		deliveries: 'deliveries',
@@ -1218,6 +1223,49 @@
 	let pluginTestSummary = $derived.by(() => {
 		const values = Object.values(pluginTestResults);
 		return { total: values.length, ok: values.filter((v) => v.ok).length, failed: values.filter((v) => !v.ok).length };
+	});
+	const WEBHOOK_EVENT_TYPES = [
+		'post.created',
+		'account.created',
+		'report.created',
+		'report.resolved',
+		'feedback.created'
+	];
+	const WEBHOOK_EVENT_LABELS: Record<string, string> = {
+		'*': 'すべてのイベント',
+		'post.created': '投稿・返信の作成',
+		'account.created': 'アカウント登録・承認',
+		'report.created': '通報の作成',
+		'report.resolved': '通報の解決・却下',
+		'feedback.created': 'フィードバックの作成'
+	};
+	let adminWebhooks = $state<AdminWebhook[]>([]);
+	let adminWebhookEvents = $state<string[]>([]);
+	let adminWebhookSummary = $state<AdminWebhookSummary | null>(null);
+	let adminWebhookDeliveries = $state<AdminWebhookDelivery[]>([]);
+	let adminWebhookDeliverySummary = $state<{ total: number; delivered: number; failed: number } | null>(
+		null
+	);
+	let adminWebhookFilterID = $state('');
+	let adminWebhookFilterStatus = $state('');
+	let adminWebhooksBusy = $state(false);
+	let adminWebhookTesting = $state('');
+	let adminWebhookRetrying = $state('');
+	let adminWebhookRevealedSecret = $state<{ name: string; secret: string } | null>(null);
+	let adminWebhookShowNew = $state(false);
+	let adminWebhookNew = $state({
+		name: '',
+		url: '',
+		secret: '',
+		events: ['*'] as string[],
+		enabled: true
+	});
+	let adminWebhookEditId = $state('');
+	let adminWebhookEdit = $state({
+		name: '',
+		url: '',
+		events: [] as string[],
+		enabled: true
 	});
 	let adminSettings = $state<AdminSettingGroup[]>([]);
 	let adminSettingsConfigFile = $state('');
@@ -7194,6 +7242,8 @@
 				return 'リレー';
 			case 'plugins':
 				return 'プラグイン';
+			case 'webhooks':
+				return 'Webhook';
 			case 'settings':
 				return 'インスタンス設定';
 			case 'announcements':
@@ -7218,6 +7268,7 @@
 		mobileAdminDetail = true;
 		if (tab === 'settings' && !adminMediaStats) void loadAdminMediaStats();
 		if (tab === 'audit') void loadAdminAudit();
+		if (tab === 'webhooks') void loadAdminWebhooks();
 	}
 
 	function adminUpdatedLabel(): string {
@@ -7647,6 +7698,221 @@
 			error = describeError(e);
 		} finally {
 			pluginBulkTesting = false;
+		}
+	}
+
+	function webhookEventLabel(event: string): string {
+		return WEBHOOK_EVENT_LABELS[event] ?? event;
+	}
+
+	function webhookEventsForDisplay(): string[] {
+		return adminWebhookEvents.length > 0 ? adminWebhookEvents : WEBHOOK_EVENT_TYPES;
+	}
+
+	function webhookEventActive(events: string[], event: string): boolean {
+		return events.includes('*') || events.includes(event);
+	}
+
+	function toggleWebhookEventSelection(events: string[], event: string, checked: boolean): string[] {
+		if (event === '*') return checked ? ['*'] : [];
+		if (checked) {
+			if (events.includes('*')) return ['*'];
+			return events.includes(event) ? events : [...events, event];
+		}
+		if (events.includes('*')) return webhookEventsForDisplay().filter((e) => e !== event);
+		return events.filter((e) => e !== event);
+	}
+
+	function webhookDeliveryStatusLabel(status: string): string {
+		if (status === 'delivered') return '成功';
+		if (status === 'failed') return '失敗';
+		return status;
+	}
+
+	function beginAdminWebhookEdit(wh: AdminWebhook) {
+		adminWebhookEditId = wh.id;
+		adminWebhookEdit = {
+			name: wh.name,
+			url: wh.url,
+			events: [...wh.events],
+			enabled: wh.enabled
+		};
+	}
+
+	function cancelAdminWebhookEdit() {
+		adminWebhookEditId = '';
+	}
+
+	async function loadAdminWebhookDeliveries() {
+		try {
+			const res = await api.adminWebhookDeliveries({
+				webhook_id: adminWebhookFilterID || undefined,
+				status: adminWebhookFilterStatus || undefined,
+				limit: 50
+			});
+			adminWebhookDeliveries = res.deliveries ?? [];
+			adminWebhookDeliverySummary = res.summary ?? null;
+		} catch (e) {
+			error = describeError(e);
+		}
+	}
+
+	async function loadAdminWebhooks() {
+		try {
+			const res = await api.adminWebhooks();
+			adminWebhooks = res.webhooks ?? [];
+			adminWebhookEvents = res.events ?? [];
+			adminWebhookSummary = res.summary ?? null;
+			await loadAdminWebhookDeliveries();
+		} catch (e) {
+			error = describeError(e);
+		}
+	}
+
+	async function createAdminWebhook() {
+		if (adminWebhooksBusy) return;
+		adminWebhooksBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const body: { url: string; events: string[]; name?: string; secret?: string; enabled: boolean } = {
+				url: adminWebhookNew.url.trim(),
+				events: [...adminWebhookNew.events],
+				enabled: adminWebhookNew.enabled
+			};
+			if (adminWebhookNew.name.trim()) body.name = adminWebhookNew.name.trim();
+			if (adminWebhookNew.secret.trim()) body.secret = adminWebhookNew.secret.trim();
+			const res = await api.adminCreateWebhook(body);
+			adminWebhookRevealedSecret = { name: res.webhook.name, secret: res.secret };
+			adminWebhookNew = { name: '', url: '', secret: '', events: ['*'], enabled: true };
+			adminWebhookShowNew = false;
+			adminNotice = `Webhook「${res.webhook.name}」を作成しました`;
+			await loadAdminWebhooks();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminWebhooksBusy = false;
+		}
+	}
+
+	async function updateAdminWebhook(
+		wh: AdminWebhook,
+		body: { name?: string; url?: string; events?: string[]; enabled?: boolean }
+	) {
+		if (adminWebhooksBusy) return;
+		adminWebhooksBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminUpdateWebhook(wh.id, body);
+			adminNotice = `Webhook「${res.webhook.name}」を更新しました`;
+			await loadAdminWebhooks();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminWebhooksBusy = false;
+		}
+	}
+
+	async function saveAdminWebhookEdit() {
+		if (adminWebhooksBusy || !adminWebhookEditId) return;
+		adminWebhooksBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminUpdateWebhook(adminWebhookEditId, {
+				name: adminWebhookEdit.name.trim(),
+				url: adminWebhookEdit.url.trim(),
+				events: [...adminWebhookEdit.events],
+				enabled: adminWebhookEdit.enabled
+			});
+			adminWebhookEditId = '';
+			adminNotice = `Webhook「${res.webhook.name}」を更新しました`;
+			await loadAdminWebhooks();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminWebhooksBusy = false;
+		}
+	}
+
+	async function deleteAdminWebhook(wh: AdminWebhook) {
+		if (adminWebhooksBusy) return;
+		if (!window.confirm(`Webhook「${wh.name}」を削除しますか？`)) return;
+		adminWebhooksBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			await api.adminDeleteWebhook(wh.id);
+			if (adminWebhookFilterID === wh.id) adminWebhookFilterID = '';
+			if (adminWebhookEditId === wh.id) adminWebhookEditId = '';
+			adminNotice = `Webhook「${wh.name}」を削除しました`;
+			await loadAdminWebhooks();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminWebhooksBusy = false;
+		}
+	}
+
+	async function rotateAdminWebhookSecret(wh: AdminWebhook) {
+		if (adminWebhooksBusy) return;
+		if (!window.confirm(`「${wh.name}」の署名シークレットを再生成しますか？ 外部連携側の設定も更新してください。`))
+			return;
+		adminWebhooksBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminRotateWebhookSecret(wh.id);
+			adminWebhookRevealedSecret = { name: res.webhook.name, secret: res.secret };
+			adminNotice = `「${res.webhook.name}」のシークレットを再生成しました`;
+			await loadAdminWebhooks();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminWebhooksBusy = false;
+		}
+	}
+
+	async function testAdminWebhook(wh: AdminWebhook) {
+		if (adminWebhookTesting) return;
+		adminWebhookTesting = wh.id;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminTestWebhook(wh.id);
+			const d = res.delivery;
+			if (d.status === 'delivered') {
+				adminNotice = `テスト送信成功: ${wh.name}（HTTP ${d.response_code ?? 200}・${d.duration_ms}ms）`;
+			} else {
+				adminNotice = `テスト送信失敗: ${wh.name}（${d.error || d.response_code || 'エラー'}）`;
+			}
+			await loadAdminWebhooks();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminWebhookTesting = '';
+		}
+	}
+
+	async function retryAdminWebhookDelivery(d: AdminWebhookDelivery) {
+		if (adminWebhookRetrying) return;
+		adminWebhookRetrying = d.id;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminRetryWebhookDelivery(d.id);
+			const nd = res.delivery;
+			if (nd.status === 'delivered') {
+				adminNotice = `再送成功: ${nd.event}（HTTP ${nd.response_code ?? 200}・${nd.duration_ms}ms）`;
+			} else {
+				adminNotice = `再送失敗: ${nd.event}（${nd.error || nd.response_code || 'エラー'}）`;
+			}
+			await loadAdminWebhooks();
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminWebhookRetrying = '';
 		}
 	}
 
@@ -16901,6 +17167,11 @@
 					</button>
 					{/if}
 					{#if hasAdminScope('settings.read')}
+<button class="window-tab {adminTab === 'webhooks' ? 'active' : ''}" aria-current={adminTab === 'webhooks' ? 'page' : undefined} onclick={() => selectAdminTab('webhooks')}>
+						<Icon name="share" size={16} /><span>Webhook</span><Icon name="chevronRight" size={16} />
+					</button>
+					{/if}
+					{#if hasAdminScope('settings.read')}
 <button class="window-tab {adminTab === 'settings' ? 'active' : ''}" aria-current={adminTab === 'settings' ? 'page' : undefined} onclick={() => selectAdminTab('settings')}>
 						<Icon name="settings" size={16} /><span>インスタンス設定</span><Icon name="chevronRight" size={16} />
 					</button>
@@ -18179,6 +18450,284 @@
 								<button class="primary sm" onclick={() => void saveAdminPlugins()} disabled={adminPluginsBusy}>
 									{adminPluginsBusy ? '保存中…' : '保存して即時反映'}
 								</button>
+							</div>
+							</div>
+					{:else if adminTab === 'webhooks'}
+						<div class="settings-card">
+							<div class="admin-section-head">
+								<div>
+									<h2><Icon name="share" size={16} /> Webhook（イベント通知）</h2>
+									<p class="muted small">
+										投稿・アカウント登録・通報・フィードバックなどのイベントを、署名付き HTTP POST で外部サービスへ通知します。
+										<code>X-Knotia-Signature</code> は <code>sha256=HMAC-SHA256(secret, timestamp + "." + body)</code> 形式です。
+									</p>
+								</div>
+								<div class="composer-row" style="gap: 8px; flex-wrap: wrap">
+									<button class="ghost sm" onclick={() => void loadAdminWebhooks()}>最新情報に更新</button>
+									{#if hasAdminScope('settings.write')}
+										<button class="primary sm" onclick={() => (adminWebhookShowNew = !adminWebhookShowNew)}>
+											{adminWebhookShowNew ? '閉じる' : '+ Webhook を追加'}
+										</button>
+									{/if}
+								</div>
+							</div>
+							{#if adminWebhookSummary}
+								<div class="webhook-summary-row">
+									<div class="plugin-health-tile"><strong>{adminWebhookSummary.total}</strong><span>登録</span></div>
+									<div class="plugin-health-tile is-ok"><strong>{adminWebhookSummary.enabled}</strong><span>有効</span></div>
+									<div class="plugin-health-tile"><strong>{adminWebhookSummary.deliveries}</strong><span>配信</span></div>
+									<div class="plugin-health-tile is-ok"><strong>{adminWebhookSummary.delivered}</strong><span>成功</span></div>
+									<div class="plugin-health-tile is-err"><strong>{adminWebhookSummary.failed}</strong><span>失敗</span></div>
+								</div>
+							{/if}
+							{#if adminWebhookRevealedSecret}
+								<div class="banner info webhook-secret-banner" role="status">
+									<div class="webhook-secret-body">
+										<strong>「{adminWebhookRevealedSecret.name}」の署名シークレット</strong>
+										<span class="muted small">このシークレットは今だけ表示されます。安全な場所に保管してください。</span>
+										<code>{adminWebhookRevealedSecret.secret}</code>
+									</div>
+									<button class="ghost sm" onclick={() => (adminWebhookRevealedSecret = null)}>閉じる</button>
+								</div>
+							{/if}
+							{#if adminWebhookShowNew && hasAdminScope('settings.write')}
+								<div class="webhook-card webhook-new-card">
+									<h3>新規 Webhook</h3>
+									<div class="webhook-form-grid">
+										<label class="field">
+											名前（任意）
+											<input bind:value={adminWebhookNew.name} placeholder="Ops 通知" autocomplete="off" />
+										</label>
+										<label class="field" style="grid-column: 1 / -1">
+											URL（http/https）
+											<input bind:value={adminWebhookNew.url} placeholder="https://hooks.example/knotia" autocomplete="off" />
+										</label>
+										<label class="field" style="grid-column: 1 / -1">
+											署名シークレット（任意・8文字以上。空欄で自動生成）
+											<input type="password" bind:value={adminWebhookNew.secret} placeholder="空欄で自動生成" autocomplete="off" />
+										</label>
+									</div>
+									<div class="webhook-event-list">
+										<label class="check-label">
+											<input
+												type="checkbox"
+												checked={webhookEventActive(adminWebhookNew.events, '*')}
+												onchange={(e) =>
+													(adminWebhookNew.events = toggleWebhookEventSelection(
+														adminWebhookNew.events,
+														'*',
+														e.currentTarget.checked
+													))}
+											/>
+											すべてのイベント
+										</label>
+										{#each webhookEventsForDisplay() as ev (ev)}
+											<label class="check-label">
+												<input
+													type="checkbox"
+													checked={webhookEventActive(adminWebhookNew.events, ev)}
+													onchange={(e) =>
+														(adminWebhookNew.events = toggleWebhookEventSelection(
+															adminWebhookNew.events,
+															ev,
+															e.currentTarget.checked
+														))}
+												/>
+												{webhookEventLabel(ev)} <code>{ev}</code>
+											</label>
+										{/each}
+									</div>
+									<label class="check-label">
+										<input type="checkbox" bind:checked={adminWebhookNew.enabled} /> 有効にする
+									</label>
+									<div class="composer-row" style="margin-top: 10px; flex-wrap: wrap">
+										<span class="spacer"></span>
+										<button class="ghost sm" onclick={() => (adminWebhookShowNew = false)} disabled={adminWebhooksBusy}>
+											キャンセル
+										</button>
+										<button class="primary sm" onclick={() => void createAdminWebhook()} disabled={adminWebhooksBusy}>
+											{adminWebhooksBusy ? '作成中…' : 'Webhook を作成'}
+										</button>
+									</div>
+								</div>
+							{/if}
+							{#if adminWebhooks.length === 0}
+								<p class="muted small">登録されている Webhook はありません。</p>
+							{/if}
+							{#each adminWebhooks as wh (wh.id)}
+								<div class="webhook-card">
+									{#if adminWebhookEditId === wh.id}
+										<div class="webhook-edit-form">
+											<div class="webhook-form-grid">
+												<label class="field">
+													名前
+													<input bind:value={adminWebhookEdit.name} autocomplete="off" />
+												</label>
+												<label class="field" style="grid-column: 1 / -1">
+													URL（http/https）
+													<input bind:value={adminWebhookEdit.url} autocomplete="off" />
+												</label>
+											</div>
+											<div class="webhook-event-list">
+												<label class="check-label">
+													<input
+														type="checkbox"
+														checked={webhookEventActive(adminWebhookEdit.events, '*')}
+														onchange={(e) =>
+															(adminWebhookEdit.events = toggleWebhookEventSelection(
+																adminWebhookEdit.events,
+																'*',
+																e.currentTarget.checked
+															))}
+													/>
+													すべてのイベント
+												</label>
+												{#each webhookEventsForDisplay() as ev (ev)}
+													<label class="check-label">
+														<input
+															type="checkbox"
+															checked={webhookEventActive(adminWebhookEdit.events, ev)}
+															onchange={(e) =>
+																(adminWebhookEdit.events = toggleWebhookEventSelection(
+																	adminWebhookEdit.events,
+																	ev,
+																	e.currentTarget.checked
+																))}
+														/>
+														{webhookEventLabel(ev)} <code>{ev}</code>
+													</label>
+												{/each}
+											</div>
+											<label class="check-label">
+												<input type="checkbox" bind:checked={adminWebhookEdit.enabled} /> 有効にする
+											</label>
+											<div class="composer-row" style="margin-top: 10px; flex-wrap: wrap">
+												<span class="spacer"></span>
+												<button class="ghost sm" onclick={cancelAdminWebhookEdit} disabled={adminWebhooksBusy}>
+													キャンセル
+												</button>
+												<button class="primary sm" onclick={() => void saveAdminWebhookEdit()} disabled={adminWebhooksBusy}>
+													{adminWebhooksBusy ? '保存中…' : '保存'}
+												</button>
+											</div>
+										</div>
+									{:else}
+										<div class="webhook-card-head">
+											<div class="webhook-card-title">
+												<strong>{wh.name}</strong>
+												<span class="vis-tag {wh.enabled ? 'webhook-enabled' : 'webhook-disabled'}">
+													{wh.enabled ? '有効' : '無効'}
+												</span>
+												{#if wh.secret_set}
+													<span class="vis-tag">シークレット {wh.secret_hint}</span>
+												{/if}
+											</div>
+											{#if hasAdminScope('settings.write')}
+												<div class="webhook-actions">
+													<button
+														class="ghost sm"
+														onclick={() => void testAdminWebhook(wh)}
+														disabled={adminWebhookTesting === wh.id || adminWebhooksBusy}>
+														{adminWebhookTesting === wh.id ? 'テスト中…' : 'テスト送信'}
+													</button>
+													<button
+														class="ghost sm"
+														onclick={() => updateAdminWebhook(wh, { enabled: !wh.enabled })}
+														disabled={adminWebhooksBusy}>
+														{wh.enabled ? '無効にする' : '有効にする'}
+													</button>
+													<button class="ghost sm" onclick={() => beginAdminWebhookEdit(wh)} disabled={adminWebhooksBusy}>
+														編集
+													</button>
+													<button
+														class="ghost sm"
+														onclick={() => void rotateAdminWebhookSecret(wh)}
+														disabled={adminWebhooksBusy}>
+														シークレット再生成
+													</button>
+													<button
+														class="ghost sm webhook-delete"
+														onclick={() => void deleteAdminWebhook(wh)}
+														disabled={adminWebhooksBusy}>
+														削除
+													</button>
+												</div>
+											{/if}
+										</div>
+										<div class="webhook-url"><code>{wh.url}</code></div>
+										<div class="webhook-events-row">
+											{#each wh.events as ev (ev)}
+												<span class="vis-tag">{webhookEventLabel(ev)} <code>{ev}</code></span>
+											{/each}
+										</div>
+										<div class="muted small webhook-meta">
+											作成: {new Date(wh.created_at).toLocaleString('ja-JP')} · 配信 {wh.delivery_count - wh.failure_count} 成功 / {wh.failure_count} 失敗
+											{#if wh.last_delivery_at}
+												· 最終配信: {new Date(wh.last_delivery_at).toLocaleString('ja-JP')}（{webhookDeliveryStatusLabel(
+													wh.last_delivery_status ?? ''
+												)}{#if wh.last_delivery_code} · HTTP {wh.last_delivery_code}{/if}）
+											{/if}
+										</div>
+									{/if}
+								</div>
+							{/each}
+							<div class="webhook-deliveries">
+								<div class="admin-section-head">
+									<h3>配信ログ</h3>
+									<div class="composer-row" style="gap: 8px; flex-wrap: wrap">
+										<select
+											bind:value={adminWebhookFilterID}
+											onchange={() => void loadAdminWebhookDeliveries()}
+											aria-label="Webhook で絞り込み">
+											<option value="">すべての Webhook</option>
+											{#each adminWebhooks as wh (wh.id)}
+												<option value={wh.id}>{wh.name}</option>
+											{/each}
+										</select>
+										<select
+											bind:value={adminWebhookFilterStatus}
+											onchange={() => void loadAdminWebhookDeliveries()}
+											aria-label="結果で絞り込み">
+											<option value="">すべての結果</option>
+											<option value="delivered">成功</option>
+											<option value="failed">失敗</option>
+										</select>
+										<button class="ghost sm" onclick={() => void loadAdminWebhookDeliveries()}>更新</button>
+									</div>
+								</div>
+								{#if adminWebhookDeliveries.length === 0}
+									<p class="muted small">配信履歴はありません。</p>
+								{:else}
+									<div class="webhook-delivery-list">
+										{#each adminWebhookDeliveries as d (d.id)}
+											<div class="webhook-delivery-row">
+												<div class="webhook-delivery-main">
+													<span class="vis-tag {d.status === 'delivered' ? 'webhook-enabled' : 'webhook-disabled'}">
+														{webhookDeliveryStatusLabel(d.status)}
+													</span>
+													<strong>{d.event}</strong>
+													<span class="muted small">{d.webhook_name || d.webhook_id}</span>
+													<span class="muted small">{new Date(d.created_at).toLocaleString('ja-JP')}</span>
+													<span class="muted small">HTTP {d.response_code || '—'} · {d.duration_ms}ms</span>
+													{#if d.retry_of}<span class="vis-tag">再送</span>{/if}
+												</div>
+												{#if d.error}
+													<div class="delivery-reason">{d.error}</div>
+												{/if}
+												{#if hasAdminScope('settings.write') && d.status !== 'delivered'}
+													<div class="webhook-delivery-actions">
+														<button
+															class="ghost sm"
+															onclick={() => void retryAdminWebhookDelivery(d)}
+															disabled={adminWebhookRetrying === d.id || adminWebhooksBusy}>
+															{adminWebhookRetrying === d.id ? '再送中…' : '再送'}
+														</button>
+													</div>
+												{/if}
+											</div>
+										{/each}
+									</div>
+								{/if}
 							</div>
 						</div>
 					{:else if adminTab === 'settings'}

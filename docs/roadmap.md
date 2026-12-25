@@ -467,7 +467,16 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.69 — Observability: Prometheus metrics & admin system status (current)
+## v0.8.70 — Outbound webhooks: signed event notifications, delivery log & retry (current)
+
+- [x] Model/store: `Webhook` (name, URL, secret, events, enabled, counters/last delivery) and `WebhookDelivery` (payload, status, code, error, duration, retry_of); snapshot persistence, max 50 webhooks, 200-entry delivery log cap, filtering helpers
+- [x] Dispatcher (`server/webhooks`): async fan-out to enabled subscribed webhooks, envelope `{id,event,created_at,instance,data}`, HMAC-SHA256 signature `X-Knotia-Signature: sha256=HMAC(secret, timestamp + "." + body)`, `X-Knotia-Event/Delivery/Timestamp`, 8s timeout, synchronous test, retry of stored payloads
+- [x] Event hooks: `post.created` (create + reply), `account.created` (register + approval), `report.created`, `report.resolved`, `feedback.created`, plus `webhook.test`
+- [x] Admin API: GET/POST `/api/v1/admin/webhooks`, PATCH/DELETE `/{id}`, POST `/{id}/test`, POST `/{id}/rotate-secret`, GET `/deliveries` (filters), POST `/deliveries/{id}/retry`; secrets masked in lists/returned once; settings.read/write scopes; audit actions
+- [x] Admin UI: Webhook tab with summary tiles, secret reveal banner, create/edit forms with event checkboxes, cards (test/toggle/edit/rotate/delete), filtered delivery log with retry; CSS; svelte-check + build
+- [x] Tests `server/webhooks/dispatcher_test.go`, `server/store/webhooks_test.go`, `server/api/webhooks_test.go`; spec `core/webhooks.md`, web-pwa §28, rest-api/meta/READMEs/roadmap; release `0.8.70.json`
+
+## v0.8.69 — Observability: Prometheus metrics & admin system status
 
 - [x] `GET /metrics` (Prometheus 0.0.4 text): build info, uptime, goroutines, SSE clients, memory/GC, store/media/orphan/delivery/moderation counts and plugin health/request counters; `metrics_enabled` (404 when off) and constant-time `metrics_token` auth via Bearer or `X-Metrics-Token`
 - [x] `GET /api/v1/admin/system` (overview scope): version/Go/OS/arch, started_at/server_time/uptime, goroutines/SSE clients, memory, store, plugin summary and metrics flags; `Server.startedAt`, `eventHub.clientCount()`

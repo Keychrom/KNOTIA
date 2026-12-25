@@ -128,7 +128,10 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
   `after_seq`, `topic` query on GET; `content`, optional `topic` on POST),
   `messages/{id}` (optional `channel_id` query for Fluxer).
 - **Admin:** overview, system status (`GET /api/v1/admin/system`), users,
-  instance settings, relays, external adapter plugins
+  instance settings, relays, outbound webhooks (`GET/POST
+  `/api/v1/admin/webhooks`, `PATCH/DELETE /api/v1/admin/webhooks/{id}`,
+  `/test`, `/rotate-secret`, `/deliveries`, `/deliveries/{id}/retry`; see
+  `core/webhooks.md`), external adapter plugins
   (`GET/PUT /api/v1/admin/plugins`, sandbox status included, and
   `POST /api/v1/admin/plugins/{protocol}/reset`), deliveries, audit. Admin
   routes require an admin role; scoped admins need the matching scope

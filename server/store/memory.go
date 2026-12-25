@@ -89,6 +89,9 @@ type Memory struct {
 	webPushVAPIDPublicKey    string
 	webPushVAPIDPrivateKey   string
 	notifHook                func(model.Notification)
+	webhooks                 map[string]*model.Webhook
+	webhookOrder             []string
+	webhookDeliveries        []model.WebhookDelivery
 
 	passwords  map[string]string
 	sessions   map[string]*model.Session  // key: hash of session token
@@ -147,6 +150,7 @@ func NewMemory() *Memory {
 		passwordResets:        make(map[string]*model.PasswordReset),
 		pushSubs:              make(map[string]*model.PushSubscription),
 		pushPrefs:             make(map[string]*model.PushPreference),
+		webhooks:              make(map[string]*model.Webhook),
 		federationMode:        FederationModeOpen,
 		blockedInstances:      make(map[string]bool),
 		allowedInstances:      make(map[string]bool),

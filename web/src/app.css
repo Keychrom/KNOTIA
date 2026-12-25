@@ -7281,6 +7281,178 @@ body {
 	margin: 6px 0 0;
 }
 
+/* ---------- v0.8.70: outbound webhooks ---------- */
+
+.webhook-summary-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 12px 0 8px;
+}
+
+.webhook-secret-banner {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+	margin: 8px 0 12px;
+}
+
+.webhook-secret-body {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.webhook-secret-body code {
+	display: block;
+	padding: 6px 8px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--bg-elev);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+	user-select: all;
+}
+
+.webhook-card {
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	padding: 12px;
+	margin-top: 10px;
+	background: var(--surface, var(--bg-elev));
+}
+
+.webhook-card h3 {
+	margin: 0 0 8px;
+	font-size: 14px;
+}
+
+.webhook-card-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.webhook-card-title {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+	min-width: 0;
+}
+
+.webhook-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.webhook-url {
+	margin-top: 6px;
+	overflow-wrap: anywhere;
+	word-break: break-word;
+	font-size: 12px;
+}
+
+.webhook-events-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 8px;
+}
+
+.webhook-meta {
+	margin-top: 8px;
+}
+
+.webhook-form-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.webhook-event-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 14px;
+	margin: 10px 0 8px;
+}
+
+.webhook-deliveries {
+	margin-top: 18px;
+	padding-top: 14px;
+	border-top: 1px solid var(--border);
+}
+
+.webhook-deliveries .admin-section-head {
+	margin-bottom: 8px;
+}
+
+.webhook-deliveries h3 {
+	margin: 0;
+	font-size: 14px;
+}
+
+.webhook-delivery-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.webhook-delivery-row {
+	padding: 10px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background: var(--bg-elev);
+}
+
+.webhook-delivery-main {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px 10px;
+	min-width: 0;
+}
+
+.webhook-delivery-actions {
+	display: flex;
+	justify-content: flex-end;
+	margin-top: 6px;
+}
+
+.webhook-enabled {
+	color: var(--ok);
+	border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+}
+
+.webhook-disabled {
+	color: var(--err);
+	border-color: color-mix(in srgb, var(--err) 45%, var(--border));
+}
+
+.webhook-delete:hover {
+	color: var(--err);
+}
+
+@media (max-width: 640px) {
+	.webhook-form-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.webhook-actions {
+		width: 100%;
+	}
+	.webhook-actions button {
+		flex: 1;
+		justify-content: center;
+	}
+}
+
 .admin-delivery-detail {
 	display: flex;
 	flex-direction: column;

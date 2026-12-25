@@ -245,6 +245,10 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	token, _ := s.store.CreateSession(account.ID, now, sessionTTL)
 	s.setSessionCookie(w, r, token)
+	s.emitWebhookEvent(model.WebhookEventAccountCreated, map[string]any{
+		"account_id": account.ID, "username": account.Username,
+		"handle": account.Handle, "display_name": account.DisplayName, "role": account.Role,
+	})
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"account": s.accountView(account),
 		"token":   token,

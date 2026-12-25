@@ -83,6 +83,7 @@
 		type AdminUser,
 		type AdminUserDetail,
 		type AdminMediaStats,
+		type AdminMediaItem,
 		type AdminOverview,
 		type CommunityInfo,
 		type AdminSettingsResponse,
@@ -779,7 +780,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.63');
+	let currentVersion = $state('0.8.64');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1200,6 +1201,19 @@
 	let adminMediaStatsLoading = $state(false);
 	let adminMediaCleanupOlderHours = $state('24');
 	let adminMediaCleanupBusy = $state(false);
+	let adminMediaItems = $state<AdminMediaItem[]>([]);
+	let adminMediaTotal = $state(0);
+	let adminMediaOrphanCount = $state(0);
+	let adminMediaReferencedCount = $state(0);
+	let adminMediaFilter = $state('all');
+	let adminMediaKind = $state('');
+	let adminMediaQuery = $state('');
+	let adminMediaSort = $state('newest');
+	let adminMediaLimit = $state(50);
+	let adminMediaOffset = $state(0);
+	let adminMediaListLoading = $state(false);
+	let adminMediaSelectedIds = $state<string[]>([]);
+	let adminMediaSelectedBusy = $state(false);
 	let maintenanceBannerMode = $state(false);
 	let adminRegistration = $state<AdminRegistrationResponse | null>(null);
 	let adminRegistrationPolicy = $state('open');
@@ -7732,6 +7746,66 @@
 		}
 	}
 
+	function mediaKindLabel(kind: string): string {
+		switch (kind) {
+			case 'image':
+				return '画像';
+			case 'video':
+				return '動画';
+			case 'audio':
+				return '音声';
+			default:
+				return 'その他';
+		}
+	}
+
+	async function loadAdminMediaList(resetOffset = false) {
+		if (adminMediaListLoading || !hasAdminScope('settings.read')) return;
+		if (resetOffset) adminMediaOffset = 0;
+		adminMediaListLoading = true;
+		try {
+			const res = await api.adminMedia({
+				filter: adminMediaFilter,
+				kind: adminMediaKind || undefined,
+				q: adminMediaQuery.trim() || undefined,
+				sort: adminMediaSort,
+				limit: adminMediaLimit,
+				offset: adminMediaOffset
+			});
+			adminMediaItems = res.media ?? [];
+			adminMediaTotal = res.total ?? 0;
+			adminMediaOrphanCount = res.orphan_count ?? 0;
+			adminMediaReferencedCount = res.referenced_count ?? 0;
+			const visible = new Set(adminMediaItems.filter((m) => !m.referenced).map((m) => m.id));
+			adminMediaSelectedIds = adminMediaSelectedIds.filter((id) => visible.has(id));
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			adminMediaListLoading = false;
+		}
+	}
+
+	async function loadAdminMediaPage(direction: number) {
+		const next = adminMediaOffset + direction * adminMediaLimit;
+		if (next < 0 || next >= adminMediaTotal) return;
+		adminMediaOffset = next;
+		await loadAdminMediaList(false);
+	}
+
+	function resetAdminMediaFilters() {
+		adminMediaFilter = 'all';
+		adminMediaKind = '';
+		adminMediaQuery = '';
+		adminMediaSort = 'newest';
+		void loadAdminMediaList(true);
+	}
+
+	function toggleAdminMediaSelected(id: string) {
+		adminMediaSelectedIds = adminMediaSelectedIds.includes(id)
+			? adminMediaSelectedIds.filter((x) => x !== id)
+			: [...adminMediaSelectedIds, id];
+	}
+
 	async function loadAdminMediaStats() {
 		if (adminMediaStatsLoading || !hasAdminScope('settings.read')) return;
 		adminMediaStatsLoading = true;
@@ -7742,6 +7816,7 @@
 		} finally {
 			adminMediaStatsLoading = false;
 		}
+		await loadAdminMediaList(true);
 	}
 
 	async function runAdminMediaCleanup() {
@@ -7761,14 +7836,46 @@
 		error = '';
 		adminNotice = '';
 		try {
-			const res = await api.adminCleanupMedia(hours, adminReauthToken);
+			const res = await api.adminCleanupMedia({ olderThanHours: hours }, adminReauthToken);
 			adminMediaStats = res.stats;
+			adminMediaSelectedIds = [];
 			adminNotice = `孤立メディアを ${res.deleted} 件削除し、${formatMediaSize(res.bytes_freed)} を解放しました`;
+			await loadAdminMediaList(true);
 		} catch (e) {
 			clearAdminReauthOnError(e);
 			error = describeError(e);
 		} finally {
 			adminMediaCleanupBusy = false;
+		}
+	}
+
+	async function runAdminMediaSelectedCleanup() {
+		if (adminMediaSelectedBusy || adminMediaSelectedIds.length === 0) return;
+		const ids = [...adminMediaSelectedIds];
+		if (
+			!window.confirm(
+				`選択した ${ids.length} 件の孤立メディアを削除しますか？\nストレージ上のファイルとメタデータを削除します。この操作は取り消せません。`
+			)
+		) {
+			return;
+		}
+		const reauthOk = await requestAdminReauth();
+		if (!reauthOk) return;
+		adminMediaSelectedBusy = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminCleanupMedia({ ids }, adminReauthToken);
+			adminMediaStats = res.stats;
+			adminMediaSelectedIds = [];
+			const skipped = res.skipped ?? 0;
+			adminNotice = `選択した孤立メディアを ${res.deleted} 件削除しました${skipped > 0 ? `（${skipped} 件は使用中または存在しないためスキップ）` : ''}（${formatMediaSize(res.bytes_freed)} を解放）`;
+			await loadAdminMediaList(true);
+		} catch (e) {
+			clearAdminReauthOnError(e);
+			error = describeError(e);
+		} finally {
+			adminMediaSelectedBusy = false;
 		}
 	}
 
@@ -17581,6 +17688,15 @@
 									</div>
 								</div>
 								<p class="muted small">ストレージ種別: {adminMediaStats.storage || '(未設定)'}</p>
+								{#if adminMediaStats.types?.length}
+									<div class="admin-media-types">
+										{#each adminMediaStats.types as t (t.kind)}
+											<span class="vis-tag admin-media-type-chip">
+												{mediaKindLabel(t.kind)} {t.count}件 · {formatMediaSize(t.bytes)}
+											</span>
+										{/each}
+									</div>
+								{/if}
 								<div class="composer-row admin-media-cleanup-row">
 									<label class="vis">
 										対象
@@ -17598,6 +17714,110 @@
 										{adminMediaCleanupBusy ? '削除中…' : '孤立メディアを削除'}
 									</button>
 								</div>
+								<div class="admin-media-library-head">
+									<h3>メディアライブラリ（{adminMediaTotal}件）</h3>
+									<span class="muted small">孤立 {adminMediaOrphanCount} · 使用中 {adminMediaReferencedCount}</span>
+								</div>
+								<div class="admin-audit-toolbar admin-media-toolbar">
+									<input
+										type="search"
+										placeholder="ファイル名・ID・所有者で検索"
+										bind:value={adminMediaQuery}
+										onkeydown={(e) => {
+											if (e.key === 'Enter') void loadAdminMediaList(true);
+										}}
+										aria-label="メディアを検索" />
+									<select bind:value={adminMediaFilter} onchange={() => void loadAdminMediaList(true)} aria-label="参照状態で絞り込み">
+										<option value="all">すべて</option>
+										<option value="orphan">孤立のみ</option>
+										<option value="referenced">使用中のみ</option>
+									</select>
+									<select bind:value={adminMediaKind} onchange={() => void loadAdminMediaList(true)} aria-label="種類で絞り込み">
+										<option value="">すべての種類</option>
+										<option value="image">画像</option>
+										<option value="video">動画</option>
+										<option value="audio">音声</option>
+										<option value="other">その他</option>
+									</select>
+									<select bind:value={adminMediaSort} onchange={() => void loadAdminMediaList(true)} aria-label="並び順">
+										<option value="newest">新しい順</option>
+										<option value="oldest">古い順</option>
+										<option value="largest">容量が大きい順</option>
+										<option value="smallest">容量が小さい順</option>
+									</select>
+									<button class="primary sm" onclick={() => void loadAdminMediaList(true)} disabled={adminMediaListLoading}>検索</button>
+									<button class="ghost sm" onclick={resetAdminMediaFilters} disabled={adminMediaListLoading}>条件をクリア</button>
+								</div>
+								{#if adminMediaSelectedIds.length > 0}
+									<div class="admin-media-selection-bar">
+										<span class="muted small">{adminMediaSelectedIds.length} 件の孤立メディアを選択中</span>
+										<span class="spacer"></span>
+										<button class="ghost sm" onclick={() => (adminMediaSelectedIds = [])} disabled={adminMediaSelectedBusy}>選択解除</button>
+										<button
+											class="primary sm danger"
+											onclick={() => void runAdminMediaSelectedCleanup()}
+											disabled={adminMediaSelectedBusy}>
+											{adminMediaSelectedBusy ? '削除中…' : `選択した ${adminMediaSelectedIds.length} 件を削除`}
+										</button>
+									</div>
+								{/if}
+								{#if adminMediaListLoading && adminMediaItems.length === 0}
+									<p class="muted small">メディアを読み込んでいます…</p>
+								{:else if adminMediaItems.length === 0}
+									<p class="muted small">条件に一致するメディアはありません。</p>
+								{:else}
+									<div class="admin-media-list">
+										{#each adminMediaItems as m (m.id)}
+											<div class="admin-media-row {m.referenced ? '' : 'is-orphan'}">
+												{#if !m.referenced}
+													<input
+														type="checkbox"
+														checked={adminMediaSelectedIds.includes(m.id)}
+														onchange={() => toggleAdminMediaSelected(m.id)}
+														aria-label={`${m.filename || m.id} を選択`} />
+												{:else}
+													<span class="admin-media-check-placeholder" aria-hidden="true"></span>
+												{/if}
+												<div class="admin-media-thumb">
+													{#if m.kind === 'image'}
+														<img src={m.url} alt="" loading="lazy" />
+													{:else}
+														<span class="admin-media-kind-icon">{mediaKindLabel(m.kind)}</span>
+													{/if}
+												</div>
+												<div class="admin-row-main">
+													<div>
+														<strong>{m.filename || m.id}</strong>
+														<span class="vis-tag {m.referenced ? '' : 'admin-tag-danger'}">{m.referenced ? '使用中' : '孤立'}</span>
+														<span class="vis-tag">{mediaKindLabel(m.kind)}</span>
+														{#if m.width && m.height}<span class="muted small">{m.width}×{m.height}</span>{/if}
+													</div>
+													<div class="muted small">
+														{formatMediaSize(m.size)} · {m.content_type} · 所有者 {m.account_handle || m.account_username || m.account_id}
+													</div>
+													<div class="muted small">
+														{new Date(m.created_at).toLocaleString('ja-JP')} ·
+														<a href={m.url} target="_blank" rel="noopener">開く</a>
+													</div>
+												</div>
+											</div>
+										{/each}
+									</div>
+									<div class="admin-media-pager">
+										<span class="muted small">
+											{adminMediaOffset + 1}–{Math.min(adminMediaOffset + adminMediaLimit, adminMediaTotal)} / {adminMediaTotal} 件
+										</span>
+										<span class="spacer"></span>
+										<button
+											class="ghost sm"
+											onclick={() => void loadAdminMediaPage(-1)}
+											disabled={adminMediaListLoading || adminMediaOffset === 0}>前へ</button>
+										<button
+											class="ghost sm"
+											onclick={() => void loadAdminMediaPage(1)}
+											disabled={adminMediaListLoading || adminMediaOffset + adminMediaLimit >= adminMediaTotal}>次へ</button>
+									</div>
+								{/if}
 							{:else}
 								<p class="muted small">使用量を読み込んでいます…</p>
 							{/if}

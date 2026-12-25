@@ -880,6 +880,39 @@ export interface AdminMediaStats {
 	orphan_count: number;
 	orphan_bytes: number;
 	oldest_orphan_at?: string;
+	types?: { kind: string; count: number; bytes: number }[];
+}
+
+export interface AdminMediaItem {
+	id: string;
+	account_id: string;
+	filename?: string;
+	content_type: string;
+	size: number;
+	width?: number;
+	height?: number;
+	storage?: string;
+	created_at: string;
+	url: string;
+	referenced: boolean;
+	kind: string;
+	account_handle?: string;
+	account_username?: string;
+}
+
+export interface AdminMediaListResponse {
+	media: AdminMediaItem[];
+	count: number;
+	total: number;
+	offset: number;
+	limit: number;
+	filter: string;
+	kind: string;
+	q: string;
+	sort: string;
+	orphan_count: number;
+	referenced_count: number;
+	listed_at?: string;
 }
 
 export interface FederationEntry {
@@ -1455,15 +1488,35 @@ export const api = {
 		}),
 	adminMediaStats: () =>
 		request<AdminMediaStats>('/api/v1/admin/media/stats'),
-	adminCleanupMedia: (olderThanHours = 0, reauthToken?: string) =>
-		request<{ deleted: number; bytes_freed: number; stats: AdminMediaStats }>(
-			'/api/v1/admin/media/cleanup',
-			{
-				method: 'POST',
-				headers: reauthHeaders(reauthToken),
-				body: JSON.stringify({ confirm: true, older_than_hours: olderThanHours })
-			}
-		),
+	adminMedia: (
+		params: { filter?: string; kind?: string; q?: string; sort?: string; limit?: number; offset?: number } = {}
+	) => {
+		const query = new URLSearchParams();
+		if (params.filter) query.set('filter', params.filter);
+		if (params.kind) query.set('kind', params.kind);
+		if (params.q) query.set('q', params.q);
+		if (params.sort) query.set('sort', params.sort);
+		if (params.limit !== undefined) query.set('limit', String(params.limit));
+		if (params.offset !== undefined) query.set('offset', String(params.offset));
+		const qs = query.toString();
+		return request<AdminMediaListResponse>(`/api/v1/admin/media${qs ? `?${qs}` : ''}`);
+	},
+	adminCleanupMedia: (opts: { olderThanHours?: number; ids?: string[] } = {}, reauthToken?: string) =>
+		request<{
+			mode?: string;
+			deleted: number;
+			skipped?: number;
+			bytes_freed: number;
+			stats: AdminMediaStats;
+		}>('/api/v1/admin/media/cleanup', {
+			method: 'POST',
+			headers: reauthHeaders(reauthToken),
+			body: JSON.stringify({
+				confirm: true,
+				older_than_hours: opts.olderThanHours ?? 0,
+				ids: opts.ids
+			})
+		}),
 	adminFederation: () => request<FederationPolicy>('/api/v1/admin/federation'),
 	adminFederationUpdate: (policy: {
 		mode: string;

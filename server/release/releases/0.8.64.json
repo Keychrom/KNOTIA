@@ -1,0 +1,50 @@
+{
+  "version": "0.8.64",
+  "released_at": "2026-12-25T22:00:00+09:00",
+  "title": "アップデート: メディアライブラリ・種類別容量内訳・選択した孤立メディアの削除",
+  "summary": "管理コンソールのメディア管理を拡張しました。メディアの種類別（画像・動画・音声・その他）の件数と容量内訳を表示し、管理用メディアライブラリで参照状態（使用中／孤立）・種類・キーワード・所有者による絞り込み、並び替え、ページ送り、サムネイル表示ができます。孤立メディアは個別に選択してまとめて削除できるようになりました。",
+  "sections": [
+    {
+      "title": "メディアライブラリ",
+      "items": [
+        "GET /api/v1/admin/media を追加しました。filter（all / orphan / referenced）、kind（image / video / audio / other）、q（ファイル名・ID・コンテンツタイプ・所有者ハンドル／ユーザー名の語句検索）、sort（newest / oldest / largest / smallest）、limit（最大500）、offset に対応します。",
+        "各メディアに url、referenced（使用中かどうか）、kind（種類）、account_handle / account_username を付与して返します。",
+        "レスポンスは { media, count, total, offset, limit, filter, kind, q, sort, orphan_count, referenced_count, listed_at } です。",
+        "管理画面のインスタンス設定 → メディア使用量カード内に「メディアライブラリ」を追加し、検索・参照状態・種類・並び順のコントロール、一覧（サムネイル・ファイル名・サイズ・種類・所有者・日時・開くリンク）、前へ／次へページ送りを表示します。",
+        "孤立メディアには「孤立」バッジと強調枠を表示し、使用中のメディアと区別できます。"
+      ]
+    },
+    {
+      "title": "種類別の容量内訳",
+      "items": [
+        "GET /api/v1/admin/media/stats に types を追加しました。画像・動画・音声・その他のそれぞれについて件数と合計バイト数を返します。",
+        "管理画面の使用量サマリーの下に、種類別の件数と容量をチップ表示します。"
+      ]
+    },
+    {
+      "title": "選択した孤立メディアの削除",
+      "items": [
+        "POST /api/v1/admin/media/cleanup が ids（削除するメディア ID の配列、最大500件）を受け付けるようになりました。指定した ID のうち存在し、かつ現在も未参照の孤立メディアだけを削除します。",
+        "使用中または存在しない ID は skipped としてカウントし、削除しません。レスポンスには mode（selected / older_than）、deleted、skipped、bytes_freed、stats を含みます。",
+        "選択削除は従来どおり再認証と confirm:true が必要で、監査ログには media.cleanup_selected として記録されます（期間指定の一括削除は media.cleanup_orphans のまま）。",
+        "管理画面のメディア一覧で孤立メディアにチェックボックスを表示し、選択件数・選択解除・「選択した N 件を削除」ボタンを追加しました。ページ移動や絞り込みで表示外になった ID は選択から自動的に外れます。"
+      ]
+    },
+    {
+      "title": "API・確認",
+      "items": [
+        "追加 API: GET /api/v1/admin/media。更新 API: GET /api/v1/admin/media/stats の types、POST /api/v1/admin/media/cleanup の ids 対応。",
+        "Svelte チェック（0エラー/0警告）と本番ビルドを実行。Go テスト全体を実行（TestAdminMediaLibraryAndSelectedCleanup を追加：一覧の絞り込み・検索・並び替え・ページング、種類別集計、選択削除の再認証・confirm・スキップ・監査ログを検証）。",
+        "Service Worker のキャッシュ名とバージョンを 0.8.64 に更新しました。"
+      ]
+    },
+    {
+      "title": "注意",
+      "items": [
+        "選択削除でも使用中のメディアは削除されません（サーバー側で参照を再判定し skipped になります）。",
+        "メディアのファイル本体とメタデータは即座に削除され、復元できません。削除前にバックアップが必要な場合はスナップショットと var/media 等を別途取得してください。",
+        "孤立判定は従来どおり /media/{id} 形式のローカル参照（プロフィール、投稿・引用・編集履歴、下書き、DM）を基準にします。"
+      ]
+    }
+  ]
+}

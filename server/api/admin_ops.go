@@ -465,15 +465,22 @@ func (s *Server) handleAdminBackupRestore(w http.ResponseWriter, r *http.Request
 
 // ---- Media usage & orphan cleanup ----
 
+type mediaTypeStat struct {
+	Kind  string `json:"kind"`
+	Count int    `json:"count"`
+	Bytes int64  `json:"bytes"`
+}
+
 type adminMediaStatsResponse struct {
-	Storage         string  `json:"storage"`
-	Count           int     `json:"count"`
-	TotalBytes      int64   `json:"total_bytes"`
-	ReferencedCount int     `json:"referenced_count"`
-	ReferencedBytes int64   `json:"referenced_bytes"`
-	OrphanCount     int     `json:"orphan_count"`
-	OrphanBytes     int64   `json:"orphan_bytes"`
-	OldestOrphanAt  *string `json:"oldest_orphan_at,omitempty"`
+	Storage         string          `json:"storage"`
+	Count           int             `json:"count"`
+	TotalBytes      int64           `json:"total_bytes"`
+	ReferencedCount int             `json:"referenced_count"`
+	ReferencedBytes int64           `json:"referenced_bytes"`
+	OrphanCount     int             `json:"orphan_count"`
+	OrphanBytes     int64           `json:"orphan_bytes"`
+	OldestOrphanAt  *string         `json:"oldest_orphan_at,omitempty"`
+	Types           []mediaTypeStat `json:"types"`
 }
 
 func (s *Server) collectOrphanMedia(olderThan time.Duration, now time.Time) (adminMediaStatsResponse, []model.Media) {
@@ -485,8 +492,16 @@ func (s *Server) collectOrphanMedia(olderThan time.Duration, now time.Time) (adm
 	}
 	var oldest *string
 	candidates := make([]model.Media, 0)
+	typeTotals := make(map[string]*mediaTypeStat, len(mediaKindOrder))
+	for _, kind := range mediaKindOrder {
+		typeTotals[kind] = &mediaTypeStat{Kind: kind}
+	}
 	for _, m := range items {
 		stats.TotalBytes += m.Size
+		if bucket, ok := typeTotals[mediaKind(m.ContentType)]; ok {
+			bucket.Count++
+			bucket.Bytes += m.Size
+		}
 		if used[m.ID] {
 			stats.ReferencedCount++
 			stats.ReferencedBytes += m.Size
@@ -505,6 +520,10 @@ func (s *Server) collectOrphanMedia(olderThan time.Duration, now time.Time) (adm
 		}
 	}
 	stats.OldestOrphanAt = oldest
+	stats.Types = make([]mediaTypeStat, 0, len(mediaKindOrder))
+	for _, kind := range mediaKindOrder {
+		stats.Types = append(stats.Types, *typeTotals[kind])
+	}
 	return stats, candidates
 }
 
@@ -516,6 +535,23 @@ func (s *Server) handleAdminMediaStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, stats)
 }
 
+// deleteMediaObject removes a media storage object and its metadata. The
+// storage blob is deleted first so metadata is only removed on success.
+func (s *Server) deleteMediaObject(ctx context.Context, m model.Media) bool {
+	if s.mediaStorage != nil {
+		if err := s.mediaStorage.Delete(ctx, mediaKey(&m)); err != nil {
+			s.logger.Warn("failed to delete media object", "id", m.ID, "err", err)
+			return false
+		}
+	}
+	if err := s.store.DeleteMediaAsAdmin(m.ID); err != nil {
+		return false
+	}
+	return true
+}
+
+const maxSelectedMediaDeletes = 500
+
 func (s *Server) handleAdminCleanupOrphanMedia(w http.ResponseWriter, r *http.Request) {
 	current, ok := s.requireAdmin(w, r)
 	if !ok {
@@ -525,8 +561,9 @@ func (s *Server) handleAdminCleanupOrphanMedia(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var req struct {
-		Confirm        bool `json:"confirm"`
-		OlderThanHours int  `json:"older_than_hours"`
+		Confirm        bool     `json:"confirm"`
+		OlderThanHours int      `json:"older_than_hours"`
+		IDs            []string `json:"ids"`
 	}
 	if err := s.decodeJSON(r, &req); err != nil {
 		s.writeError(w, err)
@@ -536,23 +573,64 @@ func (s *Server) handleAdminCleanupOrphanMedia(w http.ResponseWriter, r *http.Re
 		s.writeError(w, newInvalidInput("confirm=true is required to delete orphan media"))
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	deleted, skipped, bytesFreed := 0, 0, int64(0)
+	if len(req.IDs) > 0 {
+		// Explicit selection: delete only the requested IDs that still exist
+		// and are unreferenced; referenced or missing IDs are skipped.
+		seen := make(map[string]bool, len(req.IDs))
+		ids := make([]string, 0, len(req.IDs))
+		for _, raw := range req.IDs {
+			id := strings.TrimSpace(raw)
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			ids = append(ids, id)
+		}
+		if len(ids) > maxSelectedMediaDeletes {
+			s.writeError(w, newInvalidInput(fmt.Sprintf("too many media ids (max %d)", maxSelectedMediaDeletes)))
+			return
+		}
+		referenced := s.store.ReferencedMediaIDs()
+		for _, id := range ids {
+			m, err := s.store.GetMedia(id)
+			if err != nil {
+				skipped++
+				continue
+			}
+			if referenced[m.ID] {
+				skipped++
+				continue
+			}
+			if !s.deleteMediaObject(ctx, *m) {
+				skipped++
+				continue
+			}
+			deleted++
+			bytesFreed += m.Size
+		}
+		s.audit(current, "media.cleanup_selected", "instance", "",
+			fmt.Sprintf("deleted=%d skipped=%d bytes=%d requested=%d", deleted, skipped, bytesFreed, len(ids)))
+		stats, _ := s.collectOrphanMedia(0, s.clock().UTC())
+		writeJSON(w, http.StatusOK, map[string]any{
+			"mode":        "selected",
+			"deleted":     deleted,
+			"skipped":     skipped,
+			"bytes_freed": bytesFreed,
+			"stats":       stats,
+		})
+		return
+	}
 	olderThan := time.Duration(0)
 	if req.OlderThanHours > 0 {
 		olderThan = time.Duration(req.OlderThanHours) * time.Hour
 	}
 	_, candidates := s.collectOrphanMedia(olderThan, s.clock().UTC())
-	deleted, bytesFreed := 0, int64(0)
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-	defer cancel()
-	for _, m := range candidates {
-		// Delete storage object first so metadata is only removed on success.
-		if s.mediaStorage != nil {
-			if err := s.mediaStorage.Delete(ctx, mediaKey(&m)); err != nil {
-				s.logger.Warn("failed to delete orphan media object", "id", m.ID, "err", err)
-				continue
-			}
-		}
-		if err := s.store.DeleteMediaAsAdmin(m.ID); err != nil {
+	for i := range candidates {
+		m := candidates[i]
+		if !s.deleteMediaObject(ctx, m) {
 			continue
 		}
 		deleted++
@@ -562,7 +640,9 @@ func (s *Server) handleAdminCleanupOrphanMedia(w http.ResponseWriter, r *http.Re
 		fmt.Sprintf("deleted=%d bytes=%d older_than_hours=%d", deleted, bytesFreed, req.OlderThanHours))
 	stats, _ := s.collectOrphanMedia(0, s.clock().UTC())
 	writeJSON(w, http.StatusOK, map[string]any{
+		"mode":        "older_than",
 		"deleted":     deleted,
+		"skipped":     skipped,
 		"bytes_freed": bytesFreed,
 		"stats":       stats,
 	})

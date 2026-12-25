@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.63 — Plugin health diagnostics, error history & bulk test (current)
+## v0.8.64 — Media library, kind breakdown & selected orphan cleanup (current)
+
+- [x] `GET /api/v1/admin/media` with `filter` (all/orphan/referenced), `kind` (image/video/audio/other), `q` (filename/id/content-type/owner), `sort` (newest/oldest/largest/smallest), `limit`/`offset`; enriched view adds `url`, `referenced`, `kind`, `account_handle`, `account_username`; response includes totals and orphan/referenced counts
+- [x] `GET /api/v1/admin/media/stats` adds `types` (image/video/audio/other count + bytes)
+- [x] `POST /api/v1/admin/media/cleanup` accepts `ids` (max 500, dedup; deletes only existing unreferenced media, counts `skipped`, `mode: selected`, audit `media.cleanup_selected`); age-based cleanup keeps `media.cleanup_orphans` and now also returns `skipped`/`mode`
+- [x] Admin UI: kind breakdown chips; media library inside the media card with search/filter/sort toolbar, orphan checkboxes, selection bar with bulk delete + re-auth, thumbnail rows (image preview or kind icon, filename, badges, size/type/owner/date/open link), pagination
+- [x] Tests in `server/api/admin_media_test.go`; release `0.8.64.json`; specs (media, web-pwa §23), READMEs, roadmap, meta, version bumps
+
+## v0.8.63 — Plugin health diagnostics, error history & bulk test
 
 - [x] Adapter `Status` adds `last_latency_ms` and `recent_errors` (up to 5 `{at, op, message}` entries, newest first, retained after recovery, cleared by `ResetSandbox`); `recordSuccess` measures latency, `recordFailure` records the operation
 - [x] Manager `TestAll(ctx)` returns flattened `plugin.TestOutcome` per configured plugin; `POST /api/v1/admin/plugins/test-all` returns results with `ok_count`/`failed_count`/`tested_at`, audits `plugins.test_all`
@@ -726,3 +734,5 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Matrix browser live incremental sync (/sync), unread badges and read receipts — v0.8.42
 - [ ] Matrix E2EE decryption (Megolm/Olm) for encrypted rooms
 - [ ] Blacksky/AppView-specific custom lexicons and private community posts
+
+Admin manageability series v0.8.57–v0.8.64 is complete.

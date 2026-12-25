@@ -432,6 +432,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/admin/maintenance", s.handleAdminSetMaintenance)
 	mux.HandleFunc("GET /api/v1/admin/backup", s.handleAdminBackupDownload)
 	mux.HandleFunc("POST /api/v1/admin/restore", s.handleAdminBackupRestore)
+	mux.HandleFunc("GET /api/v1/admin/media", s.handleAdminListMedia)
 	mux.HandleFunc("GET /api/v1/admin/media/stats", s.handleAdminMediaStats)
 	mux.HandleFunc("POST /api/v1/admin/media/cleanup", s.handleAdminCleanupOrphanMedia)
 	mux.HandleFunc("GET /api/v1/admin/registration", s.handleAdminRegistration)

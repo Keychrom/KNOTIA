@@ -470,3 +470,18 @@ For viewports `<= 760px`:
   time and the up to five most recent errors (time, op, message).
 - Single and bulk connectivity results are displayed in the same format
   (latency, display name, capabilities or error).
+
+## 23. Admin media library and selected orphan cleanup (v0.8.64)
+
+- Admin → インスタンス設定 → メディア使用量 shows kind breakdown chips
+  (画像/動画/音声/その他: count and bytes) from `stats.types`.
+- Below the age-based cleanup row, the media library lists media with
+  thumbnail (image preview or kind label), filename/ID, 使用中/孤立 and kind
+  badges, dimensions, size, content type, owner handle, timestamp and an
+  「開く」 link.
+- Toolbar: search box, 参照状態 (すべて/孤立のみ/使用中のみ), 種類, 並び順
+  (新しい順/古い順/容量が大きい順/容量が小さい順), 検索 and 条件をクリア.
+  Previous/next buttons page through results.
+- Orphan rows have a checkbox; selecting them shows a selection bar with
+  選択解除 and 「選択した N 件を削除」, which asks for confirmation and admin
+  re-authentication before calling `POST /api/v1/admin/media/cleanup` with `ids`.

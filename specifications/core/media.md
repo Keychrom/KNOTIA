@@ -77,3 +77,26 @@ state snapshot; object bytes live in the configured backend.
   and audio/video playback (v0.8.43).
 - Profile pages expose a メディア tab listing image/video thumbnails from the
   loaded posts; each cell opens the lightbox for the whole profile media list.
+
+## 5. Admin media library and cleanup (v0.8.64)
+
+- `GET /api/v1/admin/media` (admin, `settings.read` scope) lists all media newest
+  first with query parameters `filter=all|orphan|referenced`, `kind=image|video|audio|other`,
+  `q` (whitespace-separated terms matched against id, filename, content type,
+  account id/handle/username), `sort=newest|oldest|largest|smallest`,
+  `limit` (default 100, max 500) and `offset`. Each item is the stored `Media`
+  plus `url`, `referenced`, `kind`, `account_handle` and `account_username`.
+  The response is `{ media, count, total, offset, limit, filter, kind, q, sort,
+  orphan_count, referenced_count, listed_at }`.
+- `GET /api/v1/admin/media/stats` includes `types`: an ordered array of
+  `{ kind, count, bytes }` for `image`, `video`, `audio` and `other`.
+- `POST /api/v1/admin/media/cleanup` accepts either `older_than_hours` or
+  `ids` (deduplicated, max 500). With `ids`, only existing and currently
+  unreferenced media are deleted; referenced or missing IDs are counted in
+  `skipped`. Both modes require `confirm: true` and step-up re-authentication,
+  return `{ mode, deleted, skipped, bytes_freed, stats }`, and are audited as
+  `media.cleanup_selected` (ids) or `media.cleanup_orphans` (age).
+- Admin UI: the media usage card shows kind chips and a media library with
+  search/filter/sort controls, orphan checkboxes, a selection bar with bulk
+  deletion, thumbnail rows and previous/next paging. Selection is pruned to
+  visible orphans after each reload.

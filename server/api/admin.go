@@ -37,8 +37,11 @@ func requiredAdminScope(method, path string) string {
 		return model.ScopeSettingsWrite
 	case "/api/v1/admin/backup", "/api/v1/admin/restore", "/api/v1/admin/knp/rotate-key":
 		return model.ScopeSettingsDanger
-	case "/api/v1/admin/media/stats":
-		return model.ScopeSettingsRead
+	case "/api/v1/admin/media", "/api/v1/admin/media/stats":
+		if method == http.MethodGet {
+			return model.ScopeSettingsRead
+		}
+		return model.ScopeSettingsWrite
 	case "/api/v1/admin/media/cleanup":
 		return model.ScopeSettingsWrite
 	case "/api/v1/admin/audit":

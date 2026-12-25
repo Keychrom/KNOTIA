@@ -355,7 +355,7 @@ func (s *Server) handlePushTest(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) notificationPushPayload(n model.Notification) []byte {
+func notificationSummaryText(n model.Notification) string {
 	actor := strings.TrimSpace(n.Actor.DisplayName)
 	if actor == "" {
 		actor = strings.TrimSpace(n.Actor.Handle)
@@ -366,41 +366,42 @@ func (s *Server) notificationPushPayload(n model.Notification) []byte {
 	if actor == "" {
 		actor = "KNOTIA"
 	}
-	body := ""
 	switch n.Type {
 	case model.NotificationFollow:
-		body = actor + " さんにフォローされました"
+		return actor + " さんにフォローされました"
 	case model.NotificationReply:
-		body = actor + " さんが返信しました"
+		return actor + " さんが返信しました"
 	case model.NotificationMention:
-		body = actor + " さんがあなたをメンションしました"
+		return actor + " さんがあなたをメンションしました"
 	case model.NotificationLike:
-		body = actor + " さんがあなたの投稿にいいねしました"
+		return actor + " さんがあなたの投稿にいいねしました"
 	case model.NotificationReaction:
-		body = actor + " さんがあなたの投稿にリアクションしました"
+		return actor + " さんがあなたの投稿にリアクションしました"
 	case model.NotificationRepost:
-		body = actor + " さんがあなたの投稿をリポストしました"
+		return actor + " さんがあなたの投稿をリポストしました"
 	case model.NotificationDM:
-		body = actor + " さんから新しいメッセージが届きました"
+		return actor + " さんから新しいメッセージが届きました"
 	case "poll_vote":
-		body = actor + " さんが投票しました"
+		return actor + " さんが投票しました"
 	case "scheduled_post":
-		body = "予約投稿を公開しました"
+		return "予約投稿を公開しました"
 	case model.NotificationFeedback:
-		body = "フィードバックに返信がありました"
+		return "フィードバックに返信がありました"
 	case model.NotificationLoginAlert:
 		if strings.TrimSpace(n.Summary) != "" {
-			body = n.Summary
-		} else {
-			body = "新しいログインがありました"
+			return n.Summary
 		}
+		return "新しいログインがありました"
 	default:
 		if strings.TrimSpace(n.Summary) != "" {
-			body = n.Summary
-		} else {
-			body = "新しい通知があります"
+			return n.Summary
 		}
+		return "新しい通知があります"
 	}
+}
+
+func (s *Server) notificationPushPayload(n model.Notification) []byte {
+	body := notificationSummaryText(n)
 	tag := "knotia-" + n.Type
 	switch {
 	case n.PostID != "":
@@ -420,6 +421,7 @@ func (s *Server) handleNotificationPush(n model.Notification) {
 	if s == nil || s.store == nil || n.AccountID == "" {
 		return
 	}
+	s.handleNotificationEmail(n)
 	if !s.webPushEnabled() {
 		return
 	}

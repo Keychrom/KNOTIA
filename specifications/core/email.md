@@ -1,7 +1,7 @@
 # KNOTIA Core — Email Addresses, Login Alerts & SMTP
 
 - Spec: `core/email`
-- Version: 0.2 (v0.8.88)
+- Version: 0.3 (v0.8.92)
 
 KNOTIA can store a private, verified email address per account and send
 login alert emails through an administrator-configured SMTP server.
@@ -87,3 +87,41 @@ reset code for the account is invalidated.
 - Mail subjects are `KNOTIA パスワード再設定コード`; the body contains
   `ユーザー名`, `再設定コード`, the UTC expiry and the instance login URL when
   configured.
+
+## 5. Per-event notification emails (v0.8.92)
+
+Each account email record stores optional per-event email notification
+preferences (`notify_types`). The 11 supported keys match Web Push
+preference types: `follow`, `reply`, `mention`, `like`, `reaction`, `repost`,
+`direct_message`, `poll_vote`, `scheduled_post`, `feedback_update` and
+`login_alert`.
+
+Defaults:
+
+- Enabled: `follow`, `reply`, `mention`, `direct_message`, `login_alert`.
+- Disabled: `like`, `reaction`, `repost`, `poll_vote`, `scheduled_post`,
+  `feedback_update`.
+
+Endpoints:
+
+- `GET /api/v1/accounts/me/email` includes resolved `notify_types`.
+- `GET /api/v1/accounts/me/email/preferences` returns `{ types, defaults }`.
+- `PUT /api/v1/accounts/me/email/preferences` accepts `{ "types": { "<event>": bool } }`
+  and merges the supplied keys into the stored overrides; unknown keys or an
+  empty map return `400 invalid_input`.
+
+Delivery behavior:
+
+- The notification hook sends an asynchronous plain-text email when the
+  account has a verified address, SMTP is configured and the event type is
+  enabled. Notification emails contain the event summary text (actor + action)
+  and a notifications link from `notificationSummaryText`; they never include
+  post bodies, DM content or attachment details.
+- Login alert emails remain the dedicated detailed message (timestamp, method,
+  IP, User-Agent, new-device flag) and are controlled by the `login_alert`
+  preference (default enabled). The generic notification hook skips
+  `login_alert` to avoid duplicates.
+- Notifications suppressed by a muted conversation are not emailed.
+- Delivery failures are logged only and never block the originating action.
+- Preferences persist in the snapshot within `account_emails` and are removed
+  together with the email record.

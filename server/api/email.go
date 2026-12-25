@@ -29,24 +29,67 @@ const (
 
 // accountEmailView is the private email status shown only to its owner.
 type accountEmailView struct {
-	Email         string     `json:"email"`
-	Verified      bool       `json:"verified"`
-	PendingEmail  string     `json:"pending_email,omitempty"`
-	VerifiedAt    *time.Time `json:"verified_at,omitempty"`
-	CodeExpiresAt *time.Time `json:"code_expires_at,omitempty"`
+	Email         string          `json:"email"`
+	Verified      bool            `json:"verified"`
+	PendingEmail  string          `json:"pending_email,omitempty"`
+	VerifiedAt    *time.Time      `json:"verified_at,omitempty"`
+	CodeExpiresAt *time.Time      `json:"code_expires_at,omitempty"`
+	NotifyTypes   map[string]bool `json:"notify_types"`
+}
+
+var defaultEmailNotifyTypes = map[string]bool{
+	model.NotificationFollow:     true,
+	model.NotificationReply:      true,
+	model.NotificationMention:    true,
+	model.NotificationDM:         true,
+	model.NotificationLoginAlert: true,
+	model.NotificationLike:       false,
+	model.NotificationReaction:   false,
+	model.NotificationRepost:     false,
+	"poll_vote":                  false,
+	"scheduled_post":             false,
+	model.NotificationFeedback:   false,
+}
+
+// resolvedEmailNotifyTypes returns all notification types with stored overrides
+// applied over the defaults.
+func resolvedEmailNotifyTypes(rec *model.AccountEmail) map[string]bool {
+	out := make(map[string]bool, len(model.PushPreferenceTypes))
+	for _, typ := range model.PushPreferenceTypes {
+		def := defaultEmailNotifyTypes[typ]
+		if rec != nil && rec.NotifyTypes != nil {
+			if v, ok := rec.NotifyTypes[typ]; ok {
+				def = v
+			}
+		}
+		out[typ] = def
+	}
+	return out
+}
+
+func emailNotifyTypeEnabled(rec *model.AccountEmail, typ string) bool {
+	if rec == nil {
+		return false
+	}
+	if rec.NotifyTypes != nil {
+		if v, ok := rec.NotifyTypes[typ]; ok {
+			return v
+		}
+	}
+	return defaultEmailNotifyTypes[typ]
 }
 
 func accountEmailViewFor(rec *model.AccountEmail) accountEmailView {
+	view := accountEmailView{NotifyTypes: resolvedEmailNotifyTypes(rec)}
 	if rec == nil {
-		return accountEmailView{}
+		return view
 	}
-	return accountEmailView{
-		Email:         rec.Email,
-		Verified:      rec.Verified,
-		PendingEmail:  rec.PendingEmail,
-		VerifiedAt:    rec.VerifiedAt,
-		CodeExpiresAt: rec.CodeExpiresAt,
-	}
+	view.Email = rec.Email
+	view.Verified = rec.Verified
+	view.PendingEmail = rec.PendingEmail
+	view.VerifiedAt = rec.VerifiedAt
+	view.CodeExpiresAt = rec.CodeExpiresAt
+	return view
 }
 
 // normalizeEmailAddress trims, validates and lower-cases an email address.
@@ -262,6 +305,51 @@ func (s *Server) handleDeleteAccountEmail(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) handleGetEmailPreferences(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	rec, _ := s.store.GetAccountEmail(current.ID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"types":    resolvedEmailNotifyTypes(rec),
+		"defaults": defaultEmailNotifyTypes,
+	})
+}
+
+func (s *Server) handleUpdateEmailPreferences(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAccount(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Types map[string]bool `json:"types"`
+	}
+	if err := s.decodeJSON(r, &req); err != nil {
+		s.writeError(w, err)
+		return
+	}
+	if len(req.Types) == 0 {
+		s.writeError(w, newInvalidInput("types is required"))
+		return
+	}
+	for typ := range req.Types {
+		if !model.IsPushPreferenceType(typ) {
+			s.writeError(w, newInvalidInput(fmt.Sprintf("unknown notification type %q", typ)))
+			return
+		}
+	}
+	rec, err := s.store.SetAccountEmailNotifyTypes(current.ID, req.Types, s.clock().UTC())
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"types":    resolvedEmailNotifyTypes(rec),
+		"defaults": defaultEmailNotifyTypes,
+	})
+}
+
 // handleRequestPasswordResetEmail sends a one-time password reset code to the
 // account's verified email address. Unknown addresses receive the same generic
 // response so the endpoint cannot be used to enumerate accounts.
@@ -354,6 +442,9 @@ func (s *Server) sendLoginAlertEmail(account *model.Account, r *http.Request, me
 	if !ok || rec == nil || !rec.Verified || rec.Email == "" {
 		return
 	}
+	if !emailNotifyTypeEnabled(rec, model.NotificationLoginAlert) {
+		return
+	}
 	cfg, err := s.smtpConfig()
 	if err != nil {
 		return
@@ -399,6 +490,101 @@ func (s *Server) sendLoginAlertEmail(account *model.Account, r *http.Request, me
 		defer cancel()
 		if err := mailpkg.Send(ctx, cfg, msg); err != nil {
 			s.logger.Warn("login alert email failed", "account", account.ID, "err", err)
+		}
+	}()
+}
+
+func emailNotificationSubject(n model.Notification) string {
+	switch n.Type {
+	case model.NotificationFollow:
+		return "新しいフォロワー"
+	case model.NotificationReply:
+		return "投稿に返信がありました"
+	case model.NotificationMention:
+		return "メンションされました"
+	case model.NotificationLike:
+		return "投稿にいいねされました"
+	case model.NotificationReaction:
+		return "投稿にリアクションされました"
+	case model.NotificationRepost:
+		return "投稿がリポストされました"
+	case model.NotificationDM:
+		return "新しいメッセージ"
+	case "poll_vote":
+		return "投票がありました"
+	case "scheduled_post":
+		return "予約投稿を公開しました"
+	case model.NotificationFeedback:
+		return "フィードバックに返信がありました"
+	default:
+		return "新しい通知"
+	}
+}
+
+// handleNotificationEmail sends a plain-text notification email for the
+// account's enabled event types to its verified address. Login alerts are
+// handled separately by sendLoginAlertEmail. Delivery failures are logged and
+// never affect the originating action.
+func (s *Server) handleNotificationEmail(n model.Notification) {
+	if s == nil || s.store == nil || n.AccountID == "" {
+		return
+	}
+	if n.Type == model.NotificationLoginAlert || !model.IsPushPreferenceType(n.Type) {
+		return
+	}
+	rec, ok := s.store.GetAccountEmail(n.AccountID)
+	if !ok || rec == nil || !rec.Verified || rec.Email == "" {
+		return
+	}
+	if !emailNotifyTypeEnabled(rec, n.Type) {
+		return
+	}
+	if n.PostID != "" {
+		f := s.buildViewerFilter(n.AccountID)
+		if len(f.threadRoots) > 0 {
+			if root := s.threadRootID(n.PostID); root != "" && f.threadRoots[root] {
+				return
+			}
+		}
+	}
+	cfg, err := s.smtpConfig()
+	if err != nil {
+		return
+	}
+	account, _ := s.store.GetAccount(n.AccountID)
+	label := ""
+	if account != nil {
+		label = account.Handle
+		if label == "" {
+			label = "@" + account.Username
+		}
+	}
+	var body strings.Builder
+	if label != "" {
+		fmt.Fprintf(&body, "KNOTIA アカウント %s に新しい通知があります。\n\n", label)
+	} else {
+		body.WriteString("KNOTIA に新しい通知があります。\n\n")
+	}
+	body.WriteString(notificationSummaryText(n))
+	body.WriteString("\n")
+	base := strings.TrimRight(strings.TrimSpace(s.instanceURL), "/")
+	if base == "" {
+		base = strings.TrimRight(strings.TrimSpace(s.effectiveSettings()["instance_url"]), "/")
+	}
+	if base != "" {
+		fmt.Fprintf(&body, "\n通知一覧: %s/?view=notifications\n", base)
+	}
+	body.WriteString("\nメール通知の種類は設定 → 認証・API → メールアドレス から変更できます。\n")
+	msg := mailpkg.Message{
+		To:      rec.Email,
+		Subject: "KNOTIA: " + emailNotificationSubject(n),
+		Text:    body.String(),
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := mailpkg.Send(ctx, cfg, msg); err != nil {
+			s.logger.Warn("notification email failed", "account", n.AccountID, "type", n.Type, "err", err)
 		}
 	}()
 }

@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.91 — Admin instance settings category navigation (current)
+## v0.8.92 — Per-event email notification preferences (current)
+
+- [x] `AccountEmail.NotifyTypes` (deep-copied, snapshot-persisted) + `SetAccountEmailNotifyTypes` merge store; defaults enabled follow/reply/mention/direct_message/login_alert, disabled like/reaction/repost/poll_vote/scheduled_post/feedback_update; clearing email clears prefs
+- [x] API `GET/PUT /api/v1/accounts/me/email/preferences` (resolved types + defaults, partial merge, unknown/empty validation); `GET /api/v1/accounts/me/email` includes resolved `notify_types`; meta entries
+- [x] Notification hook sends async plain-text event emails via shared `notificationSummaryText` (no post/DM content, notifications link), skips login_alert (dedicated detailed login email controlled by preference), respects conversation mutes and SMTP config; failures logged only
+- [x] Frontend verified-email card adds 11-event checkbox grid with save button + notices; CSS v0.8.92
+- [x] Tests `server/api/email_notify_test.go` (defaults, validation, partial updates, snapshot roundtrip, follow/like/reply emails and suppression, no body leak, login alert toggle); docs `core/email.md` v0.3, web-pwa §50, rest-api/meta/READMEs/roadmap, release `0.8.92.json`; svelte-check + build
+
+## v0.8.91 — Admin instance settings category navigation
 
 - [x] Two-pane admin settings layout: left category navigation grouped into サーバー・データ / 認証・セキュリティ / 通知・連携 / 監視・運用 with all existing groups mapped (plus automatic その他 fallback), right detail pane renders only the selected group via a shared `adminSettingField` snippet
 - [x] Category badges for total items, saved (modified from default) and unsaved draft edits; selected-state highlight

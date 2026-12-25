@@ -835,7 +835,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.91');
+	let currentVersion = $state('0.8.92');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1717,6 +1717,8 @@
 	let emailBusy = $state(false);
 	let emailNotice = $state('');
 	let emailError = $state('');
+	let emailNotifyTypes = $state<Record<string, boolean>>({});
+	let emailPrefsBusy = $state(false);
 	let moveTarget = $state('');
 	let movePassword = $state('');
 	let moveBusy = $state(false);
@@ -3663,9 +3665,26 @@
 	async function loadAccountEmail() {
 		try {
 			emailStatus = await api.accountEmail();
+			emailNotifyTypes = { ...(emailStatus.notify_types ?? {}) };
 			if (!emailInput && emailStatus.email) emailInput = emailStatus.email;
 		} catch {
 			emailStatus = null;
+		}
+	}
+
+	async function saveEmailNotifyPreferences() {
+		if (!me || emailPrefsBusy) return;
+		emailPrefsBusy = true;
+		emailError = '';
+		emailNotice = '';
+		try {
+			const res = await api.updateAccountEmailPreferences(emailNotifyTypes);
+			emailNotifyTypes = { ...(res.types ?? emailNotifyTypes) };
+			emailNotice = 'メール通知の設定を保存しました';
+		} catch (e) {
+			emailError = describeError(e);
+		} finally {
+			emailPrefsBusy = false;
 		}
 	}
 
@@ -3698,6 +3717,7 @@
 		try {
 			const res = await api.verifyAccountEmail(code);
 			emailStatus = res;
+			emailNotifyTypes = { ...(res.notify_types ?? emailNotifyTypes) };
 			emailInput = res.email || emailInput;
 			emailCode = '';
 			emailNotice = 'メールアドレスを確認しました。ログイン通知メールが有効になりました。';
@@ -3716,6 +3736,7 @@
 		try {
 			await api.deleteAccountEmail();
 			emailStatus = { email: '', verified: false };
+			emailNotifyTypes = {};
 			emailInput = '';
 			emailCode = '';
 			emailNotice = 'メールアドレスを削除しました。';
@@ -4658,6 +4679,8 @@
 		emailBusy = false;
 		emailNotice = '';
 		emailError = '';
+		emailNotifyTypes = {};
+		emailPrefsBusy = false;
 		timelineViews = [];
 		activeViewId = null;
 		viewFormOpen = false;
@@ -18567,6 +18590,37 @@
 										{#if emailStatus.pending_email}
 											<p class="muted small">変更待ち: {emailStatus.pending_email}（確認コードを入力してください）</p>
 										{/if}
+										<div class="email-notify-section">
+											<h3>メール通知するイベント</h3>
+											<p class="muted small">
+												確認済みメールアドレスに、選択したイベントの通知メールを送信します。ログイン通知メールもここで切り替えられます。
+											</p>
+											<div class="email-notify-grid">
+												{#each PUSH_PREF_TYPES as pref (pref.key)}
+													<label class="check-label email-notify-item">
+														<input
+															type="checkbox"
+															checked={emailNotifyTypes[pref.key] ?? false}
+															onchange={(e) =>
+																(emailNotifyTypes = {
+																	...emailNotifyTypes,
+																	[pref.key]: (e.currentTarget as HTMLInputElement).checked
+																})} />
+														<span>
+															<strong>{pref.label}</strong>
+															<span class="muted small">{pref.description}</span>
+														</span>
+													</label>
+												{/each}
+											</div>
+											<button
+												class="primary sm"
+												type="button"
+												onclick={() => void saveEmailNotifyPreferences()}
+												disabled={emailPrefsBusy}>
+												{emailPrefsBusy ? '保存中…' : 'メール通知設定を保存'}
+											</button>
+										</div>
 									{:else if emailStatus?.pending_email}
 										<p class="muted small">確認待ち: <strong>{emailStatus.pending_email}</strong> — 届いた6桁の確認コードを入力してください。</p>
 									{:else}

@@ -9398,3 +9398,42 @@ textarea {
 		display: inline-flex;
 	}
 }
+
+/* ---------- v0.8.92: per-event email notification preferences ---------- */
+
+.email-notify-section {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 14px;
+	padding-top: 12px;
+	border-top: 1px solid var(--border);
+}
+
+.email-notify-section h3 {
+	margin: 0;
+	font-size: 13px;
+}
+
+.email-notify-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 6px 14px;
+}
+
+.email-notify-item {
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.email-notify-item > span {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+@media (max-width: 640px) {
+	.email-notify-grid {
+		grid-template-columns: 1fr;
+	}
+}

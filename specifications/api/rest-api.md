@@ -76,8 +76,10 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
   see `core/email.md` §4 and `core/accounts.md`.
 - **Email addresses & alerts:** `GET/PUT/DELETE /api/v1/accounts/me/email`
   and `POST /api/v1/accounts/me/email/verify` manage the private verified email
-  address; verified addresses receive login alert emails when SMTP is
-  configured; see `core/email.md`.
+  address; verified addresses receive login alert emails and per-event
+  notification emails according to `GET/PUT
+  /api/v1/accounts/me/email/preferences` (`{types: {event: bool}}`) when SMTP
+  is configured; see `core/email.md`.
 - Endpoints marked *required* need a session or token; *optional* endpoints
   use auth only to add viewer state (reactions, bookmarks, poll votes).
   Admin endpoints require an account with role `admin`.

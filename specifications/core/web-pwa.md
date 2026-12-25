@@ -803,3 +803,15 @@ For viewports `<= 760px`:
   screens with a 「← カテゴリー一覧」 back button; searching opens the detail.
 - All existing actions (export/import, reset drafts/server values, diff
   preview, discard, save, per-item resets) are unchanged.
+
+## 50. Per-event email notification preferences (v0.8.92)
+
+- 設定 → 認証・API → メールアドレス shows a メール通知するイベント checklist
+  once the address is verified. All 11 notification types reuse the Web Push
+  preference labels/descriptions (follow, reply, mention, like, reaction,
+  repost, Direct Message, poll vote, scheduled post, feedback update, login
+  alert) in a two-column grid (single column on mobile).
+- Checkbox changes update local state; 「メール通知設定を保存」 calls
+  `PUT /api/v1/accounts/me/email/preferences` with the full map and shows a
+  saved notice or API error in the card banners.
+- Removing the email address clears the preferences along with the record.

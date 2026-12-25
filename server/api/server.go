@@ -400,6 +400,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/accounts/me/email", s.handleSetAccountEmail)
 	mux.HandleFunc("POST /api/v1/accounts/me/email/verify", s.handleVerifyAccountEmail)
 	mux.HandleFunc("DELETE /api/v1/accounts/me/email", s.handleDeleteAccountEmail)
+	mux.HandleFunc("GET /api/v1/accounts/me/email/preferences", s.handleGetEmailPreferences)
+	mux.HandleFunc("PUT /api/v1/accounts/me/email/preferences", s.handleUpdateEmailPreferences)
 	mux.HandleFunc("PUT /api/v1/accounts/me/pinned-post", s.handleSetPinnedPost)
 	mux.HandleFunc("POST /api/v1/accounts/me/move", s.handleMoveAccount)
 	mux.HandleFunc("GET /api/v1/accounts/me/export", s.handleExportAccount)

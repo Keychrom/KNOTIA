@@ -30,6 +30,14 @@ func cloneAccountEmail(e *model.AccountEmail) *model.AccountEmail {
 		t := *e.LastSentAt
 		cp.LastSentAt = &t
 	}
+	if len(e.NotifyTypes) > 0 {
+		cp.NotifyTypes = make(map[string]bool, len(e.NotifyTypes))
+		for k, v := range e.NotifyTypes {
+			cp.NotifyTypes[k] = v
+		}
+	} else {
+		cp.NotifyTypes = nil
+	}
 	return &cp
 }
 
@@ -106,6 +114,26 @@ func (m *Memory) FindVerifiedAccountByEmail(email string) (*model.AccountEmail, 
 		}
 	}
 	return nil, false
+}
+
+// SetAccountEmailNotifyTypes merges per-event email notification preferences
+// into the account's email record, creating the record when needed.
+func (m *Memory) SetAccountEmailNotifyTypes(accountID string, prefs map[string]bool, now time.Time) (*model.AccountEmail, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec := m.accountEmails[accountID]
+	if rec == nil {
+		rec = &model.AccountEmail{AccountID: accountID}
+		m.accountEmails[accountID] = rec
+	}
+	if rec.NotifyTypes == nil {
+		rec.NotifyTypes = make(map[string]bool)
+	}
+	for k, v := range prefs {
+		rec.NotifyTypes[k] = v
+	}
+	rec.UpdatedAt = now.UTC()
+	return cloneAccountEmail(rec), nil
 }
 
 // ClearAccountEmail removes the account's email record entirely.

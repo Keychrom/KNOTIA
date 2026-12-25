@@ -62,6 +62,8 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"PUT", "/api/v1/accounts/me/email", "Accounts", "required", "Set a pending email address and send a 6-digit verification code via SMTP."},
 	{"POST", "/api/v1/accounts/me/email/verify", "Accounts", "required", "Confirm a pending email address with the 6-digit code."},
 	{"DELETE", "/api/v1/accounts/me/email", "Accounts", "required", "Remove the current account's email address."},
+	{"GET", "/api/v1/accounts/me/email/preferences", "Accounts", "required", "Get per-event email notification preferences (types and defaults)."},
+	{"PUT", "/api/v1/accounts/me/email/preferences", "Accounts", "required", "Update per-event email notification preferences ({types: {event: bool}}); only known notification types are accepted."},
 	{"PUT", "/api/v1/accounts/me/pinned-post", "Accounts", "required", "Pin or unpin one of the current account's posts."},
 	{"GET", "/api/v1/accounts/{id}/posts", "Accounts", "public", "List posts authored by an account."},
 	{"GET", "/api/v1/accounts/me/following", "Accounts", "required", "List accounts followed by the current account."},

@@ -491,6 +491,12 @@ export interface AccountEmailStatus {
 	pending_email?: string;
 	verified_at?: string;
 	code_expires_at?: string;
+	notify_types?: Record<string, boolean>;
+}
+
+export interface EmailPreferencesResponse {
+	types: Record<string, boolean>;
+	defaults?: Record<string, boolean>;
 }
 
 export interface CaptchaConfig {
@@ -1641,6 +1647,13 @@ export const api = {
 		}),
 	deleteAccountEmail: () =>
 		request<void>('/api/v1/accounts/me/email', { method: 'DELETE' }),
+	accountEmailPreferences: () =>
+		request<EmailPreferencesResponse>('/api/v1/accounts/me/email/preferences'),
+	updateAccountEmailPreferences: (types: Record<string, boolean>) =>
+		request<EmailPreferencesResponse>('/api/v1/accounts/me/email/preferences', {
+			method: 'PUT',
+			body: JSON.stringify({ types })
+		}),
 	moveAccount: (target: string, password: string) =>
 		request<{
 			account: Account;

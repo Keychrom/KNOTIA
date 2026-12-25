@@ -99,6 +99,7 @@
 		type CommunityInfo,
 		type AdminSettingsResponse,
 		type AdminSettingGroup,
+		type AdminSettingItem,
 		type AnnouncementInfo,
 		type APITokenInfo,
 		type Attachment,
@@ -834,7 +835,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.90');
+	let currentVersion = $state('0.8.91');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1389,7 +1390,14 @@
 	let adminSettingOriginal = $state<Record<string, string>>({});
 	let adminSettingQuery = $state('');
 	let adminSettingChangedOnly = $state(false);
-	let adminCollapsedSettingGroups = $state<string[]>([]);
+	let adminSettingGroup = $state('');
+	let adminSettingMobileDetail = $state(false);
+	const ADMIN_SETTING_NAV: { title: string; groups: string[] }[] = [
+		{ title: 'サーバー・データ', groups: ['サーバー・アクセス', '永続化', 'メディア'] },
+		{ title: '認証・セキュリティ', groups: ['認証・投稿', 'CAPTCHA・ボット対策', 'スパム対策'] },
+		{ title: '通知・連携', groups: ['メール・SMTP', '通知・Web Push', '連合・フィード', '外部サービス連携'] },
+		{ title: '監視・運用', groups: ['監視・メトリクス'] }
+	];
 	let adminDiffPreviewOpen = $state(false);
 	let adminSettingsBusy = $state(false);
 	let maintenanceDraftMessage = $state('');
@@ -1482,6 +1490,37 @@
 				return { name: group.name, items };
 			})
 			.filter((g) => g.items.length > 0);
+	});
+	let adminSettingNav = $derived.by(() => {
+		const known = new Set<string>();
+		const sections = ADMIN_SETTING_NAV.map((section) => {
+			const groups = section.groups
+				.map((name) => adminSettings.find((group) => group.name === name))
+				.filter((group): group is AdminSettingGroup => !!group);
+			for (const group of groups) known.add(group.name);
+			return { title: section.title, groups };
+		}).filter((section) => section.groups.length > 0);
+		const extra = adminSettings.filter((group) => !known.has(group.name));
+		if (extra.length > 0) sections.push({ title: 'その他', groups: extra });
+		return sections;
+	});
+	let selectedAdminSettingGroup = $derived.by(() => {
+		if (adminSettings.length === 0) return null;
+		return adminSettings.find((group) => group.name === adminSettingGroup) ?? adminSettings[0];
+	});
+	let adminSettingSearchActive = $derived(adminSettingQuery.trim() !== '' || adminSettingChangedOnly);
+	let adminSettingGroupStats = $derived.by(() => {
+		const stats: Record<string, { total: number; saved: number; edited: number }> = {};
+		for (const group of adminSettings) {
+			let saved = 0;
+			let edited = 0;
+			for (const item of group.items) {
+				if ((item.value ?? '') !== (item.default ?? '')) saved++;
+				if ((adminSettingDraft[item.key] ?? '') !== (adminSettingOriginal[item.key] ?? '')) edited++;
+			}
+			stats[group.name] = { total: group.items.length, saved, edited };
+		}
+		return stats;
 	});
 	let filteredAdminFeedback = $derived(
 		adminFeedback.filter(
@@ -8202,13 +8241,18 @@
 	}
 
 	function applyAdminSettingsResponse(res: AdminSettingsResponse) {
-		adminSettings = res.groups ?? [];
+		const groups = res.groups ?? [];
+		adminSettings = groups;
 		adminSettingsConfigFile = res.config_file ?? '';
 		const values = res.values ?? {};
 		adminSettingOriginal = { ...values };
 		adminSettingDraft = { ...values };
 		maintenanceDraftMessage = values['maintenance_message'] ?? '';
 		maintenanceBannerMode = values['maintenance_mode'] === 'true';
+		if (!groups.some((group) => group.name === adminSettingGroup)) {
+			adminSettingGroup = groups[0]?.name ?? '';
+			adminSettingMobileDetail = false;
+		}
 	}
 
 	function applyAdminPluginsResponse(res: {
@@ -9129,10 +9173,17 @@
 		adminNotice = '編集中の値を既定値に戻しました。「設定を保存」または「差分を確認」で確定します。';
 	}
 
-	function toggleAdminSettingGroupCollapsed(name: string) {
-		adminCollapsedSettingGroups = adminCollapsedSettingGroups.includes(name)
-			? adminCollapsedSettingGroups.filter((n) => n !== name)
-			: [...adminCollapsedSettingGroups, name];
+	function selectAdminSettingGroup(name: string) {
+		adminSettingGroup = name;
+		adminSettingQuery = '';
+		adminSettingChangedOnly = false;
+		adminSettingMobileDetail = true;
+	}
+
+	function adminSettingGroupSummary(group: AdminSettingGroup) {
+		const live = group.items.filter((item) => item.runtime).length;
+		const restart = group.items.length - live;
+		return `リアルタイム ${live} 件${restart > 0 ? ` ・ 要再起動 ${restart} 件` : ''}`;
 	}
 
 	async function applyAdminSettingResetsServerSide(keys: string[]) {
@@ -12443,6 +12494,76 @@
 </svelte:head>
 
 <svelte:window onkeydown={handleWindowKeydown} />
+
+{#snippet adminSettingField(item: AdminSettingItem)}
+	<div class="field admin-setting-field {(item.value ?? '') !== (item.default ?? '') ? 'is-modified' : ''}" style="margin-bottom: 14px">
+		<div class="admin-setting-label-row">
+			<strong>{item.label}</strong>
+			<span class="vis-tag">{item.runtime ? 'リアルタイム' : '要再起動'}</span>
+			<span class="muted small">{item.env}</span>
+			{#if item.source === 'config'}<span class="vis-tag">設定ファイル</span>{/if}
+			{#if (item.value ?? '') !== (item.default ?? '')}<span class="vis-tag admin-modified-tag">既定値から変更</span>{/if}
+			{#if (adminSettingDraft[item.key] ?? '') !== (adminSettingOriginal[item.key] ?? '')}<span class="vis-tag admin-unsaved-tag">未保存の変更</span>{/if}
+			<span class="spacer"></span>
+			<button
+				class="link-btn admin-reset-item"
+				onclick={() => resetSingleAdminSetting(item.key)}
+				disabled={adminBusy || (adminSettingDraft[item.key] ?? '') === item.default}>
+				既定に戻す
+			</button>
+			{#if item.source === 'config'}
+				<button
+					class="link-btn admin-reset-item"
+					onclick={() => void applyAdminSettingResetsServerSide([item.key])}
+					disabled={adminSettingsBusy || adminBusy}>
+					保存分を削除
+				</button>
+			{/if}
+		</div>
+		<div class="muted small" style="margin: 2px 0 5px">{item.description}</div>
+		{#if item.warning}<div class="cw" style="margin: 2px 0 5px">⚠ {item.warning}</div>{/if}
+		{#if item.type === 'bool'}
+			<label class="check-label">
+				<input
+					type="checkbox"
+					checked={(adminSettingDraft[item.key] ?? '') === 'true'}
+					onchange={(e) =>
+						(adminSettingDraft = {
+							...adminSettingDraft,
+							[item.key]: (e.currentTarget as HTMLInputElement).checked ? 'true' : 'false'
+						})} />
+				有効
+			</label>
+		{:else if item.type === 'select'}
+			<select
+				value={adminSettingDraft[item.key] ?? ''}
+				onchange={(e) =>
+					(adminSettingDraft = {
+						...adminSettingDraft,
+						[item.key]: (e.currentTarget as HTMLSelectElement).value
+					})}>
+				{#each item.options ?? [] as opt (opt)}
+					<option value={opt}>{item.key === 'registration_policy' ? registrationPolicyLabel(opt) : opt}</option>
+				{/each}
+			</select>
+		{:else}
+			<input
+				type={item.type === 'password' ? 'password' : 'text'}
+				value={adminSettingDraft[item.key] ?? ''}
+				placeholder={item.default || '(空)'}
+				autocomplete="off"
+				oninput={(e) =>
+					(adminSettingDraft = {
+						...adminSettingDraft,
+						[item.key]: (e.currentTarget as HTMLInputElement).value
+					})} />
+		{/if}
+		<div class="muted small" style="margin-top: 3px">
+			既定値: <code>{item.default || '(空)'}</code>
+			{#if (item.value ?? '') !== (item.default ?? '')}<span class="admin-inline-default">・適用中: <code>{item.type === 'password' ? '******' : item.value || '(空)'}</code></span>{/if}
+		</div>
+	</div>
+{/snippet}
 
 {#snippet avatar(user: { display_name?: string; avatar_url?: string }, cls: string, proto?: string)}
 	{#if user.avatar_url}
@@ -20933,10 +21054,16 @@
 								<input
 									type="search"
 									bind:value={adminSettingQuery}
+									oninput={() => (adminSettingMobileDetail = true)}
 									placeholder="設定名・キー・環境変数名で検索"
 									aria-label="インスタンス設定を検索" />
 								<label class="check-label">
-									<input type="checkbox" bind:checked={adminSettingChangedOnly} /> 既定値から変更ありのみ
+									<input
+										type="checkbox"
+										bind:checked={adminSettingChangedOnly}
+										onchange={() => {
+											if (adminSettingChangedOnly) adminSettingMobileDetail = true;
+										}} /> 既定値から変更ありのみ
 								</label>
 							</div>
 							<div class="composer-row admin-settings-bulk-bar">
@@ -20983,87 +21110,62 @@
 
 							{#if adminSettings.length === 0}
 								<p class="muted small">設定を読み込み中…</p>
-							{:else if filteredAdminSettingGroups.length === 0}
-								<p class="muted small">条件に一致する設定項目はありません。</p>
-							{/if}
-							{#each filteredAdminSettingGroups as group (group.name)}
-								<div class="admin-setting-group-head">
-									<button class="link-btn" onclick={() => toggleAdminSettingGroupCollapsed(group.name)}>
-										{adminCollapsedSettingGroups.includes(group.name) ? '▸' : '▾'} {group.name}（{group.items.length}）
-									</button>
-								</div>
-								{#if !adminCollapsedSettingGroups.includes(group.name)}
-									{#each group.items as item (item.key)}
-										<div class="field admin-setting-field {(item.value ?? '') !== (item.default ?? '') ? 'is-modified' : ''}" style="margin-bottom: 14px">
-											<div class="admin-setting-label-row">
-												<strong>{item.label}</strong>
-												<span class="vis-tag">{item.runtime ? 'リアルタイム' : '要再起動'}</span>
-												<span class="muted small">{item.env}</span>
-												{#if item.source === 'config'}<span class="vis-tag">設定ファイル</span>{/if}
-												{#if (item.value ?? '') !== (item.default ?? '')}<span class="vis-tag admin-modified-tag">既定値から変更</span>{/if}
-												{#if (adminSettingDraft[item.key] ?? '') !== (adminSettingOriginal[item.key] ?? '')}<span class="vis-tag admin-unsaved-tag">未保存の変更</span>{/if}
-												<span class="spacer"></span>
+							{:else}
+								<div class="admin-settings-layout {adminSettingMobileDetail ? 'detail-open' : ''}">
+									<aside class="admin-settings-nav" aria-label="設定カテゴリー">
+										{#each adminSettingNav as section (section.title)}
+											<div class="admin-settings-nav-section">{section.title}</div>
+											{#each section.groups as group (group.name)}
 												<button
-													class="link-btn admin-reset-item"
-													onclick={() => resetSingleAdminSetting(item.key)}
-													disabled={adminBusy || (adminSettingDraft[item.key] ?? '') === item.default}>
-													既定に戻す
+													type="button"
+													class="admin-settings-nav-item {!adminSettingSearchActive && selectedAdminSettingGroup?.name === group.name ? 'active' : ''}"
+													onclick={() => selectAdminSettingGroup(group.name)}>
+													<span>{group.name}</span>
+													<span class="admin-settings-nav-meta">
+														{#if adminSettingGroupStats[group.name]?.edited}<span class="vis-tag admin-unsaved-tag" title="未保存の変更">{adminSettingGroupStats[group.name].edited}</span>{/if}
+														{#if adminSettingGroupStats[group.name]?.saved}<span class="vis-tag admin-modified-tag" title="既定値から変更">{adminSettingGroupStats[group.name].saved}</span>{/if}
+														<span class="muted small">{group.items.length}</span>
+													</span>
 												</button>
-												{#if item.source === 'config'}
-													<button
-														class="link-btn admin-reset-item"
-														onclick={() => void applyAdminSettingResetsServerSide([item.key])}
-														disabled={adminSettingsBusy || adminBusy}>
-														保存分を削除
-													</button>
-												{/if}
+											{/each}
+										{/each}
+									</aside>
+									<div class="admin-settings-detail">
+										<button class="ghost sm admin-settings-back" onclick={() => (adminSettingMobileDetail = false)}>
+											← カテゴリー一覧
+										</button>
+										{#if adminSettingSearchActive}
+											<div class="admin-settings-search-head">
+												<strong>検索結果</strong>
+												<span class="muted small">
+													{filteredAdminSettingGroups.reduce((count, group) => count + group.items.length, 0)} 件
+												</span>
 											</div>
-											<div class="muted small" style="margin: 2px 0 5px">{item.description}</div>
-											{#if item.warning}<div class="cw" style="margin: 2px 0 5px">⚠ {item.warning}</div>{/if}
-											{#if item.type === 'bool'}
-												<label class="check-label">
-													<input
-														type="checkbox"
-														checked={(adminSettingDraft[item.key] ?? '') === 'true'}
-														onchange={(e) =>
-															(adminSettingDraft = {
-																...adminSettingDraft,
-																[item.key]: (e.currentTarget as HTMLInputElement).checked ? 'true' : 'false'
-															})} />
-													有効
-												</label>
-											{:else if item.type === 'select'}
-												<select
-													value={adminSettingDraft[item.key] ?? ''}
-													onchange={(e) =>
-														(adminSettingDraft = {
-															...adminSettingDraft,
-															[item.key]: (e.currentTarget as HTMLSelectElement).value
-														})}>
-													{#each item.options ?? [] as opt (opt)}
-														<option value={opt}>{item.key === 'registration_policy' ? registrationPolicyLabel(opt) : opt}</option>
-													{/each}
-												</select>
-											{:else}
-												<input
-													type={item.type === 'password' ? 'password' : 'text'}
-													value={adminSettingDraft[item.key] ?? ''}
-													placeholder={item.default || '(空)'}
-													autocomplete="off"
-													oninput={(e) =>
-														(adminSettingDraft = {
-															...adminSettingDraft,
-															[item.key]: (e.currentTarget as HTMLInputElement).value
-														})} />
+											{#if filteredAdminSettingGroups.length === 0}
+												<p class="muted small">条件に一致する設定項目はありません。</p>
 											{/if}
-											<div class="muted small" style="margin-top: 3px">
-												既定値: <code>{item.default || '(空)'}</code>
-												{#if (item.value ?? '') !== (item.default ?? '')}<span class="admin-inline-default">・適用中: <code>{item.type === 'password' ? '******' : item.value || '(空)'}</code></span>{/if}
+											{#each filteredAdminSettingGroups as group (group.name)}
+												<div class="admin-setting-group-head"><strong>{group.name}（{group.items.length}）</strong></div>
+												{#each group.items as item (item.key)}
+													{@render adminSettingField(item)}
+												{/each}
+											{/each}
+										{:else if selectedAdminSettingGroup}
+											<div class="admin-settings-detail-head">
+												<div>
+													<h3>{selectedAdminSettingGroup.name}</h3>
+													<p class="muted small">
+														{selectedAdminSettingGroup.items.length} 項目 ・ {adminSettingGroupSummary(selectedAdminSettingGroup)}
+													</p>
+												</div>
 											</div>
-										</div>
-									{/each}
-								{/if}
-							{/each}
+											{#each selectedAdminSettingGroup.items as item (item.key)}
+												{@render adminSettingField(item)}
+											{/each}
+										{/if}
+									</div>
+								</div>
+							{/if}
 							<div class="composer-row admin-sticky-save" style="margin-top: 10px">
 								<button
 									class="ghost sm"

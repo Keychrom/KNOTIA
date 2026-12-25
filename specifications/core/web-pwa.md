@@ -790,3 +790,16 @@ For viewports `<= 760px`:
   selected and during `loadAdmin`; clearing calls `DELETE /api/v1/admin/login-attempts`.
 - Login failures from the same IP beyond the configured window/limit return
   `429 rate_limited` + `Retry-After` at the auth endpoints.
+
+## 49. Admin instance settings category navigation (v0.8.91)
+
+- インスタンス設定 uses a two-pane layout: a left category sidebar
+  (大分類 headings + 小分類 groups with total/saved/edited badges) and a right
+  detail pane showing only the selected group's fields. Unknown backend groups
+  are collected under 「その他」.
+- Search / 既定値から変更ありのみ switch the detail pane to cross-group search
+  results with group headings; selecting a category clears the search filters.
+- On narrow screens (< 860px) the sidebar and detail become master–detail
+  screens with a 「← カテゴリー一覧」 back button; searching opens the detail.
+- All existing actions (export/import, reset drafts/server values, diff
+  preview, discard, save, per-item resets) are unchanged.

@@ -9265,3 +9265,136 @@ textarea {
 	font-size: 12px;
 	color: var(--err);
 }
+
+/* ---------- v0.8.91: admin instance settings two-pane navigation ---------- */
+
+.admin-settings-layout {
+	display: grid;
+	grid-template-columns: minmax(190px, 230px) minmax(0, 1fr);
+	gap: 16px;
+	align-items: start;
+	margin-top: 12px;
+}
+
+.admin-settings-nav {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 8px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--bg-elev);
+	max-height: 72vh;
+	overflow-y: auto;
+	position: sticky;
+	top: 0;
+}
+
+.admin-settings-nav-section {
+	padding: 10px 8px 4px;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	color: var(--muted);
+}
+
+.admin-settings-nav-section:first-child {
+	padding-top: 4px;
+}
+
+.admin-settings-nav-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	text-align: left;
+	border: 1px solid transparent;
+	background: transparent;
+	color: var(--text);
+	border-radius: 8px;
+	padding: 7px 8px;
+	font-size: 13px;
+	cursor: pointer;
+	transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.admin-settings-nav-item:hover {
+	background: var(--bg-elev-2);
+}
+
+.admin-settings-nav-item.active {
+	background: var(--accent-soft);
+	border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+	color: var(--accent);
+	font-weight: 600;
+}
+
+.admin-settings-nav-meta {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex-shrink: 0;
+}
+
+.admin-settings-nav-meta .vis-tag {
+	margin-left: 0;
+	font-size: 10px;
+	padding: 0 5px;
+}
+
+.admin-settings-detail {
+	min-width: 0;
+}
+
+.admin-settings-detail-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 10px;
+	margin: 0 0 10px;
+}
+
+.admin-settings-detail-head h3 {
+	margin: 0;
+	font-size: 15px;
+}
+
+.admin-settings-detail-head p {
+	margin: 2px 0 0;
+}
+
+.admin-settings-search-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 10px;
+}
+
+.admin-settings-back {
+	display: none;
+	margin-bottom: 10px;
+}
+
+.admin-settings-detail .admin-setting-group-head:first-of-type {
+	margin-top: 8px;
+}
+
+@media (max-width: 860px) {
+	.admin-settings-layout {
+		grid-template-columns: 1fr;
+	}
+	.admin-settings-nav {
+		position: static;
+		max-height: none;
+	}
+	.admin-settings-layout.detail-open .admin-settings-nav {
+		display: none;
+	}
+	.admin-settings-layout:not(.detail-open) .admin-settings-detail {
+		display: none;
+	}
+	.admin-settings-back {
+		display: inline-flex;
+	}
+}

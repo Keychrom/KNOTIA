@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.90 — Login attempt visibility & per-IP brute-force protection (current)
+## v0.8.91 — Admin instance settings category navigation (current)
+
+- [x] Two-pane admin settings layout: left category navigation grouped into サーバー・データ / 認証・セキュリティ / 通知・連携 / 監視・運用 with all existing groups mapped (plus automatic その他 fallback), right detail pane renders only the selected group via a shared `adminSettingField` snippet
+- [x] Category badges for total items, saved (modified from default) and unsaved draft edits; selected-state highlight
+- [x] Cross-group search and changed-only mode remain available and render grouped results; selecting a category clears filters
+- [x] Mobile master–detail: category list → detail with 「← カテゴリー一覧」; search opens detail; responsive CSS v0.8.91
+- [x] Svelte check (0/0) + production build + full Go tests; desktop browser verification + mobile class-toggle check; web-pwa §49, READMEs/roadmap, release `0.8.91.json`
+
+## v0.8.90 — Login attempt visibility & per-IP brute-force protection
 
 - [x] In-memory login attempt tracker (`model.LoginAttempt`, `model.LockedIP`, newest 300 attempts + per-IP failure timestamps) recording password/2FA/passkey outcomes and truncating User-Agent
 - [x] Per-IP sliding-window failure limit settings `login_ip_failure_limit` / `login_ip_failure_window_minutes` (0 disables; 429 `rate_limited` + `Retry-After`; success clears failures) with env vars/defaults/validation

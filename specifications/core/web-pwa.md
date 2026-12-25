@@ -742,3 +742,15 @@ For viewports `<= 760px`:
   via logout and shows a completion notice on the login screen. API errors
   (`invalid_credentials`, `invalid_input`, `last_admin`, `rate_limited`) are
   shown in the settings error banner.
+
+## 45. Email address & login alert emails (v0.8.87)
+
+- 設定 → 認証・API → メールアドレス shows the current verified address (with a
+  確認済み badge), pending/change-pending addresses, an email input with
+  確認コードを送信, and (while pending) a 6-digit code input with 確認する.
+  Verified addresses have a 削除 button.
+- Local notice/error banners inside the card report sent codes, verification
+  success, removal and API errors (`mail_not_configured`, `mail_send_failed`,
+  `rate_limited`, `invalid_verification_code`).
+- Admin console → インスタンス設定 automatically renders the **メール・SMTP**
+  group with the seven SMTP fields; the password field is masked.

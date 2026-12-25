@@ -51,6 +51,7 @@ type snapshot struct {
 	ExternalIntegrations []model.ExternalIntegration    `json:"external_integrations,omitempty"`
 	ATProtoSessions      []model.ATProtoSession         `json:"atproto_sessions,omitempty"`
 	AdminUserMeta        []model.AdminUserMeta          `json:"admin_user_meta,omitempty"`
+	AccountEmails        []model.AccountEmail           `json:"account_emails,omitempty"`
 	PasswordResets       map[string]model.PasswordReset `json:"password_resets,omitempty"`
 	Passwords            map[string]string              `json:"passwords,omitempty"`
 	Sessions             map[string]model.Session       `json:"sessions,omitempty"`
@@ -270,6 +271,12 @@ func (m *Memory) SaveToFile(path string) error {
 			snap.AdminUserMeta = append(snap.AdminUserMeta, *meta)
 		}
 	}
+	for _, rec := range m.accountEmails {
+		if rec != nil {
+			snap.AccountEmails = append(snap.AccountEmails, *cloneAccountEmail(rec))
+		}
+	}
+	sort.Slice(snap.AccountEmails, func(i, j int) bool { return snap.AccountEmails[i].AccountID < snap.AccountEmails[j].AccountID })
 	snap.PasswordResets = make(map[string]model.PasswordReset, len(m.passwordResets))
 	for k, v := range m.passwordResets {
 		if v != nil {
@@ -664,6 +671,12 @@ func (m *Memory) LoadFromJSON(data []byte) error {
 		meta := snap.AdminUserMeta[i]
 		if meta.AccountID != "" {
 			m.adminUserMeta[meta.AccountID] = &meta
+		}
+	}
+	m.accountEmails = make(map[string]*model.AccountEmail, len(snap.AccountEmails))
+	for i := range snap.AccountEmails {
+		if rec := cloneAccountEmail(&snap.AccountEmails[i]); rec.AccountID != "" {
+			m.accountEmails[rec.AccountID] = rec
 		}
 	}
 	m.passwordResets = make(map[string]*model.PasswordReset, len(snap.PasswordResets))

@@ -82,6 +82,7 @@ type Memory struct {
 	integrationByProvider    map[string]string                // accountID|provider -> integration ID
 	atprotoSessions          map[string]*model.ATProtoSession // accountID -> persisted OAuth session
 	adminUserMeta            map[string]*model.AdminUserMeta  // accountID -> admin metadata
+	accountEmails            map[string]*model.AccountEmail   // accountID -> private email record
 	passwordResets           map[string]*model.PasswordReset  // key: hash of reset code
 	pushSubs                 map[string]*model.PushSubscription
 	pushSubOrder             []string
@@ -155,6 +156,7 @@ func NewMemory() *Memory {
 		integrationByProvider: make(map[string]string),
 		atprotoSessions:       make(map[string]*model.ATProtoSession),
 		adminUserMeta:         make(map[string]*model.AdminUserMeta),
+		accountEmails:         make(map[string]*model.AccountEmail),
 		passwordResets:        make(map[string]*model.PasswordReset),
 		pushSubs:              make(map[string]*model.PushSubscription),
 		pushPrefs:             make(map[string]*model.PushPreference),

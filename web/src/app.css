@@ -9186,3 +9186,29 @@ textarea {
 		align-items: stretch;
 	}
 }
+
+/* ---------- v0.8.87: email address & login alert email ---------- */
+
+.email-form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 8px;
+	margin-top: 10px;
+}
+
+.email-form .field {
+	flex: 1;
+	min-width: 200px;
+	margin: 0;
+}
+
+@media (max-width: 640px) {
+	.email-form {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	.email-form button {
+		width: 100%;
+	}
+}

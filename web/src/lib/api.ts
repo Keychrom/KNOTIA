@@ -485,6 +485,14 @@ export interface ProfileLink {
 	url: string;
 }
 
+export interface AccountEmailStatus {
+	email: string;
+	verified: boolean;
+	pending_email?: string;
+	verified_at?: string;
+	code_expires_at?: string;
+}
+
 export interface Account {
 	id: string;
 	username: string;
@@ -1563,6 +1571,25 @@ export const api = {
 			method: 'DELETE',
 			body: JSON.stringify(body)
 		}),
+	accountEmail: () => request<AccountEmailStatus>('/api/v1/accounts/me/email'),
+	setAccountEmail: (email: string) =>
+		request<{
+			status: string;
+			email: string;
+			verified: boolean;
+			pending_email?: string;
+			code_expires_at?: string;
+		}>('/api/v1/accounts/me/email', {
+			method: 'PUT',
+			body: JSON.stringify({ email })
+		}),
+	verifyAccountEmail: (code: string) =>
+		request<AccountEmailStatus>('/api/v1/accounts/me/email/verify', {
+			method: 'POST',
+			body: JSON.stringify({ code })
+		}),
+	deleteAccountEmail: () =>
+		request<void>('/api/v1/accounts/me/email', { method: 'DELETE' }),
 	moveAccount: (target: string, password: string) =>
 		request<{
 			account: Account;

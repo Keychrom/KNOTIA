@@ -80,6 +80,7 @@
 		API_BASE,
 		apiBaseLabel,
 		type Account,
+		type AccountEmailStatus,
 		type AdminUser,
 		type AdminUserDetail,
 		type AdminMediaStats,
@@ -232,6 +233,7 @@
 			{ key: 'twofactor', label: '2段階認証（TOTP）' },
 			{ key: 'sessions', label: 'セッション・端末' },
 			{ key: 'passkeys', label: 'パスキー（WebAuthn）' },
+			{ key: 'email', label: 'メールアドレス' },
 			{ key: 'tokens', label: 'API トークン' }
 		],
 		safety: [
@@ -817,7 +819,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.86');
+	let currentVersion = $state('0.8.87');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1650,6 +1652,12 @@
 	let deleteAccountPassword = $state('');
 	let deleteAccountConfirm = $state('');
 	let deleteAccountBusy = $state(false);
+	let emailStatus = $state<AccountEmailStatus | null>(null);
+	let emailInput = $state('');
+	let emailCode = $state('');
+	let emailBusy = $state(false);
+	let emailNotice = $state('');
+	let emailError = $state('');
 	let moveTarget = $state('');
 	let movePassword = $state('');
 	let moveBusy = $state(false);
@@ -3581,6 +3589,72 @@
 		}
 	}
 
+	async function loadAccountEmail() {
+		try {
+			emailStatus = await api.accountEmail();
+			if (!emailInput && emailStatus.email) emailInput = emailStatus.email;
+		} catch {
+			emailStatus = null;
+		}
+	}
+
+	async function sendEmailVerification() {
+		if (!me || emailBusy) return;
+		const addr = emailInput.trim();
+		if (!addr) return;
+		emailBusy = true;
+		emailError = '';
+		emailNotice = '';
+		try {
+			const res = await api.setAccountEmail(addr);
+			await loadAccountEmail();
+			emailCode = '';
+			emailNotice = `確認コードを ${res.pending_email || addr} に送信しました。メールをご確認ください。`;
+		} catch (e) {
+			emailError = describeError(e);
+		} finally {
+			emailBusy = false;
+		}
+	}
+
+	async function verifyAccountEmailCode() {
+		if (!me || emailBusy) return;
+		const code = emailCode.trim();
+		if (!code) return;
+		emailBusy = true;
+		emailError = '';
+		emailNotice = '';
+		try {
+			const res = await api.verifyAccountEmail(code);
+			emailStatus = res;
+			emailInput = res.email || emailInput;
+			emailCode = '';
+			emailNotice = 'メールアドレスを確認しました。ログイン通知メールが有効になりました。';
+		} catch (e) {
+			emailError = describeError(e);
+		} finally {
+			emailBusy = false;
+		}
+	}
+
+	async function removeAccountEmail() {
+		if (!me || emailBusy) return;
+		emailBusy = true;
+		emailError = '';
+		emailNotice = '';
+		try {
+			await api.deleteAccountEmail();
+			emailStatus = { email: '', verified: false };
+			emailInput = '';
+			emailCode = '';
+			emailNotice = 'メールアドレスを削除しました。';
+		} catch (e) {
+			emailError = describeError(e);
+		} finally {
+			emailBusy = false;
+		}
+	}
+
 	async function onHeaderFile(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
@@ -4461,6 +4535,12 @@
 		deleteAccountPassword = '';
 		deleteAccountConfirm = '';
 		deleteAccountBusy = false;
+		emailStatus = null;
+		emailInput = '';
+		emailCode = '';
+		emailBusy = false;
+		emailNotice = '';
+		emailError = '';
 		timelineViews = [];
 		activeViewId = null;
 		viewFormOpen = false;
@@ -7777,6 +7857,7 @@
 				loadSessions(),
 				loadPasskeys(),
 				loadTwoFactorStatus(),
+				loadAccountEmail(),
 				loadSafety(),
 				loadMediaLibrary()
 			]);
@@ -18180,6 +18261,55 @@
 											パスキーを追加
 										</button>
 									{/if}
+								</div>
+								<div class="settings-card {settingsSub === 'email' ? '' : 'subpage-hidden'}">
+									<h2><Icon name="mail" size={16} /> メールアドレス</h2>
+									<p class="muted small">
+										メールアドレスを登録・確認すると、ログイン成功時にログイン通知メールを受け取れます。確認コードは登録したアドレスに送信されます（SMTP 設定は管理者が行います）。
+									</p>
+									{#if emailNotice}<div class="banner info" style="margin-bottom: 10px">{emailNotice}</div>{/if}
+									{#if emailError}<div class="banner error" role="alert" style="margin-bottom: 10px">{emailError}</div>{/if}
+									{#if emailStatus?.verified && emailStatus.email}
+										<div class="identity-row">
+											<span>
+												<strong>{emailStatus.email}</strong>
+												<span class="vis-tag">確認済み</span>
+											</span>
+											<button class="ghost sm danger" type="button" onclick={() => void removeAccountEmail()} disabled={emailBusy}>
+												削除
+											</button>
+										</div>
+										{#if emailStatus.pending_email}
+											<p class="muted small">変更待ち: {emailStatus.pending_email}（確認コードを入力してください）</p>
+										{/if}
+									{:else if emailStatus?.pending_email}
+										<p class="muted small">確認待ち: <strong>{emailStatus.pending_email}</strong> — 届いた6桁の確認コードを入力してください。</p>
+									{:else}
+										<p class="muted small">メールアドレスは登録されていません。</p>
+									{/if}
+									<div class="email-form">
+										<label class="field">
+											メールアドレス
+											<input type="email" bind:value={emailInput} placeholder="you@example.com" autocomplete="email" />
+										</label>
+										<button class="primary sm" type="button" onclick={() => void sendEmailVerification()} disabled={emailBusy || !emailInput.trim()}>
+											{emailBusy ? '送信中…' : '確認コードを送信'}
+										</button>
+									</div>
+									{#if emailStatus?.pending_email}
+										<div class="email-form">
+											<label class="field">
+												確認コード（6桁）
+												<input bind:value={emailCode} maxlength="6" inputmode="numeric" placeholder="123456" autocomplete="one-time-code" />
+											</label>
+											<button class="primary sm" type="button" onclick={() => void verifyAccountEmailCode()} disabled={emailBusy || emailCode.trim().length === 0}>
+												確認する
+											</button>
+										</div>
+									{/if}
+									<p class="muted small">
+										ログイン通知メールは、確認済みのメールアドレスがある場合にログイン成功時へ送信されます。メールアドレスは公開プロフィールには表示されません。
+									</p>
 								</div>
 								<div class="settings-card {settingsSub === 'tokens' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="key" size={16} /> API トークン</h2>

@@ -78,6 +78,8 @@ Status codes follow HTTP semantics (`400`, `401`, `403`, `404`, `409`, `429`,
 `account_moved`, `invalid_password`, `too_many_requests`, `rate_limited`
 (`429` + `Retry-After`), `duplicate_post` (`409`) and
 `new_account_link_restricted` (`403`); see `core/spam-protection.md`.
+Email endpoints add `mail_not_configured` (`503`), `mail_send_failed` (`502`)
+and `invalid_verification_code` (`400`); see `core/email.md`.
 
 ## 4. Posting and targets
 
@@ -120,7 +122,10 @@ The full endpoint catalog is rendered by `/api/docs` and encoded in
   header image, up to 5 labelled profile `links` with http(s) URLs), self
   deletion (`DELETE /api/v1/accounts/me` with password + username confirmation;
   anonymizes and disables the account, revokes credentials, keeps posts),
-  pinned post (`PUT /api/v1/accounts/me/pinned-post`), posts,
+  private email addresses (`GET/PUT/DELETE /api/v1/accounts/me/email`,
+  `POST /api/v1/accounts/me/email/verify` for 6-digit code confirmation; login
+  alert emails when SMTP is configured), pinned post
+  (`PUT /api/v1/accounts/me/pinned-post`), posts,
   following/followers,
   follows, linked identities, account archive import/export, Move migration.
 - **Timeline:** home/local/global timelines with `protocol`, `community`,

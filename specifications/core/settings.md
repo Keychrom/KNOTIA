@@ -223,3 +223,11 @@ Admin settings group **スパム対策** exposes three runtime integer settings:
 non-negative integers within bounds (`0`–`10000`, `0`–`1440`, `0`–`365`);
 invalid values return `400 invalid_input`. Admin roles are exempt. See
 `core/spam-protection.md`.
+
+### Email / SMTP settings (v0.8.87)
+
+Admin settings group **メール・SMTP** exposes `smtp_enabled` (default
+`false`), `smtp_host`, `smtp_port` (validated `1`–`65535`, default `587`),
+`smtp_security` (`starttls` / `tls` / `none`), `smtp_username`,
+`smtp_password` and `smtp_from`. Changes apply immediately to verification
+emails and login alert emails. See `core/email.md`.

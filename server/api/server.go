@@ -114,6 +114,7 @@ type Server struct {
 	twoFactorLimiter  *rateLimiter
 	registerLimiter   *rateLimiter
 	feedbackLimiter   *rateLimiter
+	emailLimiter      *rateLimiter
 	mediaStorage      mediapkg.Storage
 	feeds             *feedssvc.Service
 	instanceURL       string
@@ -309,6 +310,7 @@ func New(
 		twoFactorLimiter:  newRateLimiter(10, 5*time.Minute),
 		registerLimiter:   newRateLimiter(10, time.Hour),
 		feedbackLimiter:   newRateLimiter(10, time.Hour),
+		emailLimiter:      newRateLimiter(10, time.Hour),
 		postRateTimes:     make(map[string][]time.Time),
 	}
 	if st != nil {
@@ -382,6 +384,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/accounts/{id}/identities", s.handleLinkIdentity)
 	mux.HandleFunc("PATCH /api/v1/accounts/me", s.handleUpdateProfile)
 	mux.HandleFunc("DELETE /api/v1/accounts/me", s.handleDeleteOwnAccount)
+	mux.HandleFunc("GET /api/v1/accounts/me/email", s.handleGetAccountEmail)
+	mux.HandleFunc("PUT /api/v1/accounts/me/email", s.handleSetAccountEmail)
+	mux.HandleFunc("POST /api/v1/accounts/me/email/verify", s.handleVerifyAccountEmail)
+	mux.HandleFunc("DELETE /api/v1/accounts/me/email", s.handleDeleteAccountEmail)
 	mux.HandleFunc("PUT /api/v1/accounts/me/pinned-post", s.handleSetPinnedPost)
 	mux.HandleFunc("POST /api/v1/accounts/me/move", s.handleMoveAccount)
 	mux.HandleFunc("GET /api/v1/accounts/me/export", s.handleExportAccount)

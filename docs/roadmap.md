@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.86 — Account self-deletion (current)
+## v0.8.87 — Email addresses, verification codes & login alert emails (SMTP) (current)
+
+- [x] Mail transport: `server/mail` stdlib SMTP client (STARTTLS, implicit TLS, AUTH PLAIN, UTF-8 base64 body, Q-encoded subject, header injection rejection); admin settings group メール・SMTP (7 keys, port 1–65535) with env vars and defaults
+- [x] Account email storage: `model.AccountEmail` + `store` methods (pending/verify/clear, hash compare, expiry, snapshot `account_emails`, anonymize cleanup); endpoints `GET/PUT/DELETE /api/v1/accounts/me/email`, `POST /api/v1/accounts/me/email/verify`; 6-digit 15-minute hashed codes, 30s resend cooldown, rate limits, private address never exposed on account views
+- [x] Login alert email: successful password/2FA/passkey logins send an async notification email (time, method, IP, UA, new-device label, session review link) to verified addresses; failures logged only
+- [x] Frontend: 設定 → 認証・API → メールアドレス card (send code, verify code, verified badge, remove, notices/errors); CSS v0.8.87
+- [x] Tests `server/api/email_test.go` (fake SMTP server end-to-end), `server/mail/mail_test.go`; spec `core/email.md`, settings/rest-api/web-pwa §45/READMEs/roadmap; release `0.8.87.json`; svelte-check + build
+
+## v0.8.86 — Account self-deletion
 
 - [x] API: `DELETE /api/v1/accounts/me` with `{password, confirm}`; verifies password + username confirmation, rate-limits attempts, blocks deleting the last remaining admin (`409 last_admin`), anonymizes via `AnonymizeAccount`, disables TOTP, clears session cookie, audits `account.self_delete`
 - [x] Privacy/security: profile, bio, links, images and pinned post cleared; sessions, API tokens, passkeys and TOTP invalidated; posts remain as 削除済みユーザー; snapshot persistence

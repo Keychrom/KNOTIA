@@ -55,4 +55,5 @@ func (s *Server) emitLoginAlert(account *model.Account, r *http.Request, method 
 		Summary:   summary,
 		CreatedAt: s.clock().UTC(),
 	})
+	s.sendLoginAlertEmail(account, r, method, newDevice)
 }

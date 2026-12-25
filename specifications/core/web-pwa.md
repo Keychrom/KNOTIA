@@ -459,3 +459,14 @@ For viewports `<= 760px`:
   (`users.anonymize`). Full-admin targets are read-only for scoped admins.
 - Settings tab hides the backup/restore card and federation tab hides the KNP
   key rotation card without `settings.danger`.
+
+## 22. Plugin health diagnostics and bulk connectivity test (v0.8.63)
+
+- Admin → プラグイン shows a summary row of tiles (登録 / 正常 / 劣化 / 一時停止 /
+  リクエスト / 成功 / 失敗) and a 「すべて疎通テスト」 button; the last bulk test
+  time and success/failure counts are shown below.
+- Each plugin sandbox panel shows requests, successes, failures, success rate,
+  consecutive failures, rate limit, last success with latency, last failure
+  time and the up to five most recent errors (time, op, message).
+- Single and bulk connectivity results are displayed in the same format
+  (latency, display name, capabilities or error).

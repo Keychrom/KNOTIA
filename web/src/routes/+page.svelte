@@ -122,6 +122,8 @@
 		type PluginConfigInfo,
 		type PluginSandboxStatus,
 		type PluginTestResponse,
+		type PluginTestOutcome,
+		type PluginHealthSummary,
 		type RelayInfo,
 		type ReportItem,
 		type TimelineViewInfo,
@@ -777,7 +779,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.62');
+	let currentVersion = $state('0.8.63');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1170,8 +1172,15 @@
 		}[]
 	>([]);
 	let adminPluginsBusy = $state(false);
-	let pluginTestResults = $state<Record<string, PluginTestResponse>>({});
+	let adminPluginsSummary = $state<PluginHealthSummary | null>(null);
+	let pluginTestResults = $state<Record<string, PluginTestOutcome>>({});
 	let pluginTesting = $state<string | null>(null);
+	let pluginBulkTesting = $state(false);
+	let pluginBulkTestedAt = $state('');
+	let pluginTestSummary = $derived.by(() => {
+		const values = Object.values(pluginTestResults);
+		return { total: values.length, ok: values.filter((v) => v.ok).length, failed: values.filter((v) => !v.ok).length };
+	});
 	let adminSettings = $state<AdminSettingGroup[]>([]);
 	let adminSettingsConfigFile = $state('');
 	let adminSettingDraft = $state<Record<string, string>>({});
@@ -7013,9 +7022,11 @@
 	function applyAdminPluginsResponse(res: {
 		path: string;
 		plugins: PluginConfigInfo[];
+		summary?: PluginHealthSummary;
 	}) {
 		adminPluginsPath = res.path ?? '';
 		adminPlugins = res.plugins ?? [];
+		adminPluginsSummary = res.summary ?? null;
 		adminPluginDraft = adminPlugins.map((plugin) => ({
 			protocol: plugin.protocol,
 			display_name: plugin.display_name ?? '',
@@ -7211,10 +7222,20 @@
 		}
 	}
 
-	function adminPluginTestFor(protocol: string): PluginTestResponse | null {
+	function adminPluginTestFor(protocol: string): PluginTestOutcome | null {
 		const key = protocol.trim().toLowerCase();
 		if (!key) return null;
 		return pluginTestResults[key] ?? null;
+	}
+
+	function pluginSuccessCount(status: PluginSandboxStatus | null): number {
+		if (!status) return 0;
+		return Math.max(0, (status.requests ?? 0) - (status.failures ?? 0));
+	}
+
+	function pluginSuccessRate(status: PluginSandboxStatus | null): string {
+		if (!status || !status.requests) return '—';
+		return `${Math.round((pluginSuccessCount(status) / status.requests) * 100)}%`;
 	}
 
 	async function testAdminPlugin(protocol: string) {
@@ -7225,7 +7246,16 @@
 		adminNotice = '';
 		try {
 			const res = await api.adminTestPlugin(key);
-			pluginTestResults = { ...pluginTestResults, [key]: res };
+			const outcome: PluginTestOutcome = {
+				protocol: key,
+				display_name: res.result.display_name,
+				ok: res.ok,
+				latency_ms: res.result.latency_ms,
+				capabilities: res.result.capabilities,
+				error: res.result.error,
+				status: res.status
+			};
+			pluginTestResults = { ...pluginTestResults, [key]: outcome };
 			const latest = await api.adminPlugins();
 			applyAdminPluginsResponse(latest);
 			adminNotice = res.ok
@@ -7235,6 +7265,29 @@
 			error = describeError(e);
 		} finally {
 			pluginTesting = null;
+		}
+	}
+
+	async function testAllAdminPlugins() {
+		if (pluginBulkTesting || adminPluginsBusy) return;
+		pluginBulkTesting = true;
+		error = '';
+		adminNotice = '';
+		try {
+			const res = await api.adminTestAllPlugins();
+			const next = { ...pluginTestResults };
+			for (const item of res.results ?? []) {
+				next[item.protocol] = item;
+			}
+			pluginTestResults = next;
+			pluginBulkTestedAt = res.tested_at;
+			const latest = await api.adminPlugins();
+			applyAdminPluginsResponse(latest);
+			adminNotice = `全プラグインの疎通テストを実行しました（成功 ${res.ok_count} / 失敗 ${res.failed_count}）`;
+		} catch (e) {
+			error = describeError(e);
+		} finally {
+			pluginBulkTesting = false;
 		}
 	}
 
@@ -17085,6 +17138,29 @@
 								サンドボックス: プライベート／ループバック宛先は既定で拒否（ローカル開発時のみ「プライベートネットワークを許可」）、
 								許可ケイパビリティで公開機能を制限可能、レート上限（既定 120 回/分）、連続 5 回失敗で 30 秒一時停止します。
 							</p>
+							<div class="plugin-health-row">
+								{#if adminPluginsSummary}
+									<div class="plugin-health-tile"><strong>{adminPluginsSummary.total}</strong><span>登録</span></div>
+									<div class="plugin-health-tile is-ok"><strong>{adminPluginsSummary.healthy}</strong><span>正常</span></div>
+									<div class="plugin-health-tile is-warn"><strong>{adminPluginsSummary.degraded}</strong><span>劣化</span></div>
+									<div class="plugin-health-tile is-err"><strong>{adminPluginsSummary.suspended}</strong><span>一時停止</span></div>
+									<div class="plugin-health-tile"><strong>{adminPluginsSummary.requests}</strong><span>リクエスト</span></div>
+									<div class="plugin-health-tile is-ok"><strong>{adminPluginsSummary.successful}</strong><span>成功</span></div>
+									<div class="plugin-health-tile is-err"><strong>{adminPluginsSummary.failures}</strong><span>失敗</span></div>
+								{/if}
+								<span class="spacer"></span>
+								<button
+									class="ghost sm"
+									onclick={() => void testAllAdminPlugins()}
+									disabled={adminPluginsBusy || pluginBulkTesting || adminPlugins.length === 0}>
+									{pluginBulkTesting ? '一括テスト中…' : 'すべて疎通テスト'}
+								</button>
+							</div>
+							{#if pluginBulkTestedAt}
+								<p class="muted small">
+									最終一括テスト: {new Date(pluginBulkTestedAt).toLocaleString('ja-JP')} · 成功 {pluginTestSummary.ok} / 失敗 {pluginTestSummary.failed}
+								</p>
+							{/if}
 							{#if adminPluginDraft.length === 0}
 								<p class="muted small">登録されているプラグインはありません。</p>
 							{/if}
@@ -17149,17 +17225,35 @@
 													サンドボックス: {pluginStateLabel(adminPluginStatusFor(plugin.protocol)?.state ?? '')}
 												</span>
 												<span class="muted small">
-													リクエスト {adminPluginStatusFor(plugin.protocol)?.requests ?? 0} · 失敗 {adminPluginStatusFor(plugin.protocol)?.failures ?? 0} · 連続失敗 {adminPluginStatusFor(plugin.protocol)?.consecutive_failures ?? 0} · 上限 {adminPluginStatusFor(plugin.protocol)?.max_requests_per_minute ?? 0}/分
+													リクエスト {adminPluginStatusFor(plugin.protocol)?.requests ?? 0} · 成功 {pluginSuccessCount(adminPluginStatusFor(plugin.protocol))} · 失敗 {adminPluginStatusFor(plugin.protocol)?.failures ?? 0}（成功率 {pluginSuccessRate(adminPluginStatusFor(plugin.protocol))}） · 連続失敗 {adminPluginStatusFor(plugin.protocol)?.consecutive_failures ?? 0} · 上限 {adminPluginStatusFor(plugin.protocol)?.max_requests_per_minute ?? 0}/分
 												</span>
 												{#if adminPluginStatusFor(plugin.protocol)?.suspended_until}
 													<span class="muted small">解除予定: {new Date(adminPluginStatusFor(plugin.protocol)?.suspended_until ?? '').toLocaleString('ja-JP')}</span>
 												{/if}
 											</div>
-											{#if adminPluginStatusFor(plugin.protocol)?.last_error}
+											{#if adminPluginStatusFor(plugin.protocol)?.recent_errors?.length}
+												<div class="plugin-error-history">
+													<div class="muted small">直近のエラー（{adminPluginStatusFor(plugin.protocol)?.recent_errors?.length}件）</div>
+													{#each adminPluginStatusFor(plugin.protocol)?.recent_errors ?? [] as err, i (i)}
+														<div class="plugin-error-row">
+															<span class="muted small">{new Date(err.at).toLocaleString('ja-JP')}{#if err.op} · {err.op}{/if}</span>
+															<span class="delivery-reason">{err.message}</span>
+														</div>
+													{/each}
+												</div>
+											{:else if adminPluginStatusFor(plugin.protocol)?.last_error}
 												<div class="delivery-reason">↳ {adminPluginStatusFor(plugin.protocol)?.last_error}</div>
 											{/if}
 											{#if adminPluginStatusFor(plugin.protocol)?.last_success_at}
-												<div class="muted small">最終成功: {new Date(adminPluginStatusFor(plugin.protocol)?.last_success_at ?? '').toLocaleString('ja-JP')}</div>
+												<div class="muted small">
+													最終成功: {new Date(adminPluginStatusFor(plugin.protocol)?.last_success_at ?? '').toLocaleString('ja-JP')}
+													{#if adminPluginStatusFor(plugin.protocol)?.last_latency_ms !== undefined}
+														· レイテンシ {adminPluginStatusFor(plugin.protocol)?.last_latency_ms}ms
+													{/if}
+												</div>
+											{/if}
+											{#if adminPluginStatusFor(plugin.protocol)?.last_failure_at}
+												<div class="muted small">最終失敗: {new Date(adminPluginStatusFor(plugin.protocol)?.last_failure_at ?? '').toLocaleString('ja-JP')}</div>
 											{/if}
 											<div class="composer-row" style="margin-top: 6px; flex-wrap: wrap; gap: 6px">
 												<button
@@ -17178,13 +17272,13 @@
 											{#if adminPluginTestFor(plugin.protocol)}
 												<div class="plugin-test-result {adminPluginTestFor(plugin.protocol)?.ok ? 'is-ok' : 'is-ng'}">
 													{#if adminPluginTestFor(plugin.protocol)?.ok}
-														疎通テスト成功 · {adminPluginTestFor(plugin.protocol)?.result.latency_ms}ms
-														{#if adminPluginTestFor(plugin.protocol)?.result.display_name} · {adminPluginTestFor(plugin.protocol)?.result.display_name}{/if}
-														{#if adminPluginTestFor(plugin.protocol)?.result.capabilities?.length}
-															· 対応: {adminPluginTestFor(plugin.protocol)?.result.capabilities?.join(', ')}
+														疎通テスト成功 · {adminPluginTestFor(plugin.protocol)?.latency_ms}ms
+														{#if adminPluginTestFor(plugin.protocol)?.display_name} · {adminPluginTestFor(plugin.protocol)?.display_name}{/if}
+														{#if adminPluginTestFor(plugin.protocol)?.capabilities?.length}
+															· 対応: {adminPluginTestFor(plugin.protocol)?.capabilities?.join(', ')}
 														{/if}
 													{:else}
-														疎通テスト失敗: {adminPluginTestFor(plugin.protocol)?.result.error || '接続できませんでした'}
+														疎通テスト失敗: {adminPluginTestFor(plugin.protocol)?.error || '接続できませんでした'}
 													{/if}
 												</div>
 											{/if}

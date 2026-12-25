@@ -7636,3 +7636,72 @@ body {
 		flex: 1;
 	}
 }
+
+/* ---------- v0.8.63: plugin health summary, error history & bulk test ---------- */
+
+.plugin-health-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 12px 0 8px;
+}
+
+.plugin-health-tile {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	padding: 6px 10px;
+	border: 1px solid var(--border);
+	border-radius: 9px;
+	background: var(--bg-elev-2);
+	font-size: 12px;
+	color: var(--muted);
+}
+
+.plugin-health-tile strong {
+	font-size: 15px;
+	color: var(--text);
+}
+
+.plugin-health-tile.is-ok strong {
+	color: var(--ok);
+}
+
+.plugin-health-tile.is-warn strong {
+	color: var(--warn);
+}
+
+.plugin-health-tile.is-err strong {
+	color: var(--err);
+}
+
+.plugin-error-history {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px dashed var(--border);
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.plugin-error-row {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+	.plugin-health-row .spacer {
+		display: none;
+	}
+	.plugin-health-row button {
+		flex: 1 1 100%;
+		justify-content: center;
+	}
+	.plugin-health-tile {
+		flex: 1 1 calc(50% - 8px);
+	}
+}

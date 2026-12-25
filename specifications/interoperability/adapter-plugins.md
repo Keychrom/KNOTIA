@@ -135,3 +135,27 @@ Implementation: `adapters/plugin/plugin.go`, `server/plugins/manager.go`,
 `server/api/plugins.go`; tests: `adapters/plugin/plugin_test.go`,
 `adapters/plugin/sandbox_test.go`, `server/plugins/manager_test.go`,
 `server/api/plugin_test.go`, `server/api/admin_plugins_test.go`.
+
+## Health diagnostics, error history and bulk tests (v0.8.63)
+
+- Plugin sandbox `Status` adds `last_latency_ms` (latency of the last
+  successful request) and `recent_errors`: the five most recent failures as
+  `{ "at", "op", "message" }`, newest first. The error history survives later
+  successes for diagnostics and is cleared by the sandbox reset endpoint.
+- `GET /api/v1/admin/plugins` and `PUT /api/v1/admin/plugins` include an
+  aggregate `summary`:
+  `{ "total", "healthy", "degraded", "suspended", "unknown", "requests", "successful", "failures" }`.
+- `POST /api/v1/admin/plugins/test-all` (admin, `settings.write` scope) runs a
+  live `/capabilities` probe for each configured plugin in configuration order
+  (60 s total timeout) and returns
+  `{ "results": [ { "protocol", "display_name", "ok", "latency_ms", "capabilities", "error", "status" } ], "count", "ok_count", "failed_count", "tested_at" }`.
+  Per-plugin connectivity failures are reported inside the result array with
+  `ok=false`; the request itself returns `200`. The run is audited as
+  `plugins.test_all`.
+- The admin console plugin tab shows summary tiles, per-plugin success count
+  and rate, last success/failure timestamps, last latency, the recent error
+  history, and a 「すべて疎通テスト」 button with the last run summary.
+- `GET /api/v1/capabilities` tolerates unreachable adapters: capability sets
+  that fail to load are skipped instead of failing the whole request, so a
+  degraded plugin cannot block web-client startup. The failure remains visible
+  in the plugin sandbox status and error history.

@@ -183,13 +183,16 @@ func (m *CapabilityManager) Require(ctx context.Context, p model.Protocol, cap a
 }
 
 // Matrix returns capability sets for the native protocol followed by every
-// registered adapter, in registration order.
+// registered adapter, in registration order. Adapters whose capability
+// declaration cannot be fetched (for example a temporarily unreachable
+// external plugin) are skipped so a single degraded protocol does not break
+// the whole capability matrix or web client bootstrap.
 func (m *CapabilityManager) Matrix(ctx context.Context) ([]adapter.CapabilitySet, error) {
 	out := []adapter.CapabilitySet{NativeCapabilities()}
 	for _, p := range m.registry.Protocols() {
 		set, err := m.Capabilities(ctx, p)
 		if err != nil {
-			return nil, err
+			continue
 		}
 		out = append(out, set)
 	}

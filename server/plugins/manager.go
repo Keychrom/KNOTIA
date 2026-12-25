@@ -141,6 +141,33 @@ func (m *Manager) Test(ctx context.Context, protocol string) (plugin.TestResult,
 	return tester.TestConnection(ctx), nil
 }
 
+// TestAll performs a connectivity check for every configured plugin, in
+// configuration order. Individual failures are reported inside each outcome.
+func (m *Manager) TestAll(ctx context.Context) []plugin.TestOutcome {
+	configs := m.Configs()
+	out := make([]plugin.TestOutcome, 0, len(configs))
+	for _, cfg := range configs {
+		protocol := strings.ToLower(strings.TrimSpace(cfg.Protocol))
+		outcome := plugin.TestOutcome{Protocol: protocol, DisplayName: cfg.DisplayName}
+		res, err := m.Test(ctx, protocol)
+		if err != nil {
+			outcome.Error = err.Error()
+			out = append(out, outcome)
+			continue
+		}
+		outcome.OK = res.OK
+		outcome.LatencyMS = res.LatencyMS
+		outcome.Error = res.Error
+		outcome.Capabilities = res.Capabilities
+		outcome.Status = res.Status
+		if res.DisplayName != "" {
+			outcome.DisplayName = res.DisplayName
+		}
+		out = append(out, outcome)
+	}
+	return out
+}
+
 // SetOnChange registers a callback invoked after a successful reload/save.
 func (m *Manager) SetOnChange(fn func()) {
 	m.mu.Lock()

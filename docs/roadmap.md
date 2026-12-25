@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.62 — Admin roles & scoped permissions (current)
+## v0.8.63 — Plugin health diagnostics, error history & bulk test (current)
+
+- [x] Adapter `Status` adds `last_latency_ms` and `recent_errors` (up to 5 `{at, op, message}` entries, newest first, retained after recovery, cleared by `ResetSandbox`); `recordSuccess` measures latency, `recordFailure` records the operation
+- [x] Manager `TestAll(ctx)` returns flattened `plugin.TestOutcome` per configured plugin; `POST /api/v1/admin/plugins/test-all` returns results with `ok_count`/`failed_count`/`tested_at`, audits `plugins.test_all`
+- [x] `GET/PUT /api/v1/admin/plugins` include aggregate `summary` (total/healthy/degraded/suspended/unknown/requests/successful/failures)
+- [x] Admin UI: health summary tiles + 「すべて疎通テスト」 button + last bulk run line; per-plugin success count/rate, last success/failure timestamps, latency and recent error history; unified flat test outcome display
+- [x] Tests in `server/api/admin_plugins_health_test.go`; release `0.8.63.json`; specs, READMEs, roadmap, meta, version bumps
+
+## v0.8.62 — Admin roles & scoped permissions
 
 - [x] Roles: `admin` (full), `moderator` (overview, users.read/write/revoke, reports, feedback, audit), `operator` (overview, users.read, registration, federation, deliveries, settings.read/write, announcements, audit), `user`; `model/admin_role.go` defines 17 scopes, `NormalizeRole`, `AdminScopes`, `RoleHasScope`
 - [x] Server enforcement: `requiredAdminScope(method, path)` mapping in `requireAdmin` (fail-closed for unknown paths, `403 insufficient_scope`), `forbidScopedAdminTarget` for full-admin targets, role updates via `PATCH /admin/users/{id}` with `users.role`, last-admin protection kept; scoped admins bypass maintenance; `accountView` exposes `admin_scopes`; overview includes `role`/`scopes`

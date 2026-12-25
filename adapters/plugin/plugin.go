@@ -54,20 +54,40 @@ type Config struct {
 	MaxRequestsPerMinute int `json:"max_requests_per_minute,omitempty"`
 }
 
+// ErrorRecord is one entry in a plugin's recent error history.
+type ErrorRecord struct {
+	At      time.Time `json:"at"`
+	Op      string    `json:"op,omitempty"`
+	Message string    `json:"message"`
+}
+
 // Status is a snapshot of a plugin adapter's sandbox/health state.
 type Status struct {
-	Protocol             string     `json:"protocol"`
-	State                string     `json:"state"` // healthy | degraded | suspended
-	Requests             int64      `json:"requests"`
-	Failures             int64      `json:"failures"`
-	ConsecutiveFailures  int        `json:"consecutive_failures"`
-	LastError            string     `json:"last_error,omitempty"`
-	LastSuccessAt        *time.Time `json:"last_success_at,omitempty"`
-	LastFailureAt        *time.Time `json:"last_failure_at,omitempty"`
-	SuspendedUntil       *time.Time `json:"suspended_until,omitempty"`
-	AllowedCapabilities  []string   `json:"allowed_capabilities,omitempty"`
-	AllowPrivateNetwork  bool       `json:"allow_private_network,omitempty"`
-	MaxRequestsPerMinute int        `json:"max_requests_per_minute"`
+	Protocol             string        `json:"protocol"`
+	State                string        `json:"state"` // healthy | degraded | suspended
+	Requests             int64         `json:"requests"`
+	Failures             int64         `json:"failures"`
+	ConsecutiveFailures  int           `json:"consecutive_failures"`
+	LastError            string        `json:"last_error,omitempty"`
+	LastLatencyMS        int64         `json:"last_latency_ms"`
+	LastSuccessAt        *time.Time    `json:"last_success_at,omitempty"`
+	LastFailureAt        *time.Time    `json:"last_failure_at,omitempty"`
+	SuspendedUntil       *time.Time    `json:"suspended_until,omitempty"`
+	RecentErrors         []ErrorRecord `json:"recent_errors,omitempty"`
+	AllowedCapabilities  []string      `json:"allowed_capabilities,omitempty"`
+	AllowPrivateNetwork  bool          `json:"allow_private_network,omitempty"`
+	MaxRequestsPerMinute int           `json:"max_requests_per_minute"`
+}
+
+// TestOutcome is the flattened per-plugin result returned by Manager.TestAll.
+type TestOutcome struct {
+	Protocol     string   `json:"protocol"`
+	DisplayName  string   `json:"display_name,omitempty"`
+	OK           bool     `json:"ok"`
+	LatencyMS    int64    `json:"latency_ms"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Error        string   `json:"error,omitempty"`
+	Status       Status   `json:"status"`
 }
 
 // TestResult is the outcome of an operator-triggered connectivity check
@@ -115,9 +135,11 @@ type Adapter struct {
 	failures            int64
 	consecutiveFailures int
 	lastError           string
+	lastLatencyMS       int64
 	lastSuccessAt       *time.Time
 	lastFailureAt       *time.Time
 	suspendedUntil      *time.Time
+	recentErrors        []ErrorRecord
 }
 
 // New validates cfg and creates a plugin adapter.
@@ -405,26 +427,41 @@ func (a *Adapter) acquireRequest(now time.Time) error {
 	return nil
 }
 
-func (a *Adapter) recordSuccess(now time.Time) {
+const maxRecentErrors = 5
+
+func (a *Adapter) recordSuccess(now time.Time, latencyMS int64) {
 	a.stateMu.Lock()
 	defer a.stateMu.Unlock()
 	a.consecutiveFailures = 0
 	a.lastError = ""
+	a.lastLatencyMS = latencyMS
 	t := now
 	a.lastSuccessAt = &t
 	a.suspendedUntil = nil
 }
 
-func (a *Adapter) recordFailure(now time.Time, err error) {
+func (a *Adapter) recordFailure(now time.Time, op string, err error) {
 	a.stateMu.Lock()
 	defer a.stateMu.Unlock()
 	a.failures++
 	a.consecutiveFailures++
+	message := ""
 	if err != nil {
-		a.lastError = err.Error()
+		message = err.Error()
+		a.lastError = message
 	}
 	t := now
 	a.lastFailureAt = &t
+	if message != "" {
+		entry := ErrorRecord{At: t.UTC(), Op: op, Message: message}
+		next := make([]ErrorRecord, 0, maxRecentErrors)
+		next = append(next, entry)
+		next = append(next, a.recentErrors...)
+		if len(next) > maxRecentErrors {
+			next = next[:maxRecentErrors]
+		}
+		a.recentErrors = next
+	}
 	if a.consecutiveFailures >= failureThreshold {
 		until := now.Add(suspendDuration)
 		a.suspendedUntil = &until
@@ -440,19 +477,20 @@ func (a *Adapter) doRequest(ctx context.Context, method, op string, body []byte)
 	if err != nil {
 		return nil, fmt.Errorf("plugin %s: build %s request: %w", a.protocol, op, err)
 	}
+	started := time.Now()
 	resp, err := a.client.Do(req)
 	if err != nil {
 		wrapped := fmt.Errorf("plugin %s: %s request failed: %w", a.protocol, op, err)
-		a.recordFailure(now, wrapped)
+		a.recordFailure(now, op, wrapped)
 		return nil, wrapped
 	}
 	data, err := a.readResponse(resp)
 	if err != nil {
 		wrapped := fmt.Errorf("%w", err)
-		a.recordFailure(now, wrapped)
+		a.recordFailure(now, op, wrapped)
 		return nil, wrapped
 	}
-	a.recordSuccess(now)
+	a.recordSuccess(now, time.Since(started).Milliseconds())
 	return data, nil
 }
 
@@ -474,9 +512,13 @@ func (a *Adapter) SandboxStatus() Status {
 		Failures:             a.failures,
 		ConsecutiveFailures:  a.consecutiveFailures,
 		LastError:            a.lastError,
+		LastLatencyMS:        a.lastLatencyMS,
 		AllowedCapabilities:  append([]string(nil), a.allowedList...),
 		AllowPrivateNetwork:  a.allowPrivate,
 		MaxRequestsPerMinute: a.maxRPM,
+	}
+	if len(a.recentErrors) > 0 {
+		status.RecentErrors = append([]ErrorRecord(nil), a.recentErrors...)
 	}
 	if a.lastSuccessAt != nil {
 		t := *a.lastSuccessAt
@@ -499,7 +541,9 @@ func (a *Adapter) ResetSandbox() {
 	a.stateMu.Lock()
 	a.consecutiveFailures = 0
 	a.lastError = ""
+	a.lastLatencyMS = 0
 	a.suspendedUntil = nil
+	a.recentErrors = nil
 	a.stateMu.Unlock()
 
 	a.rateMu.Lock()
@@ -528,7 +572,7 @@ func (a *Adapter) post(ctx context.Context, op string, in any, out any) error {
 	}
 	if out != nil && len(bytes.TrimSpace(data)) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
-			a.recordFailure(a.now(), err)
+			a.recordFailure(a.now(), op, err)
 			return fmt.Errorf("plugin %s: decode %s response: %w", a.protocol, op, err)
 		}
 	}

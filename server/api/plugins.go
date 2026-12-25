@@ -27,6 +27,50 @@ type PluginTester interface {
 	Test(ctx context.Context, protocol string) (pluginpkg.TestResult, error)
 }
 
+// PluginBatchTester is an optional interface for running connectivity checks
+// across every configured plugin in one request.
+type PluginBatchTester interface {
+	TestAll(ctx context.Context) []pluginpkg.TestOutcome
+}
+
+type pluginHealthSummary struct {
+	Total      int   `json:"total"`
+	Healthy    int   `json:"healthy"`
+	Degraded   int   `json:"degraded"`
+	Suspended  int   `json:"suspended"`
+	Unknown    int   `json:"unknown"`
+	Requests   int64 `json:"requests"`
+	Successful int64 `json:"successful"`
+	Failures   int64 `json:"failures"`
+}
+
+func summarizePluginHealth(configs []pluginpkg.Config, statuses map[string]pluginpkg.Status) pluginHealthSummary {
+	summary := pluginHealthSummary{Total: len(configs)}
+	for _, cfg := range configs {
+		st, ok := statuses[strings.ToLower(cfg.Protocol)]
+		if !ok {
+			summary.Unknown++
+			continue
+		}
+		switch st.State {
+		case "healthy":
+			summary.Healthy++
+		case "degraded":
+			summary.Degraded++
+		case "suspended":
+			summary.Suspended++
+		default:
+			summary.Unknown++
+		}
+		summary.Requests += st.Requests
+		summary.Failures += st.Failures
+	}
+	if summary.Requests > summary.Failures {
+		summary.Successful = summary.Requests - summary.Failures
+	}
+	return summary
+}
+
 // SetPluginManager enables admin management of external adapter plugins.
 func (s *Server) SetPluginManager(m PluginManager) {
 	s.pluginManager = m
@@ -72,13 +116,19 @@ func (s *Server) handleAdminListPlugins(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if s.pluginManager == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"path": "", "plugins": []pluginConfigView{}, "count": 0})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"path": "", "plugins": []pluginConfigView{}, "count": 0,
+			"summary": pluginHealthSummary{},
+		})
 		return
 	}
 	configs := s.pluginManager.Configs()
 	statuses := s.pluginManager.Statuses()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"path": s.pluginManager.Path(), "plugins": pluginConfigViews(configs, statuses), "count": len(configs),
+		"path":    s.pluginManager.Path(),
+		"plugins": pluginConfigViews(configs, statuses),
+		"count":   len(configs),
+		"summary": summarizePluginHealth(configs, statuses),
 	})
 }
 
@@ -154,7 +204,10 @@ func (s *Server) handleAdminUpdatePlugins(w http.ResponseWriter, r *http.Request
 	s.hub.publish("refresh", map[string]any{"topic": "plugins"})
 	statuses := s.pluginManager.Statuses()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"path": s.pluginManager.Path(), "plugins": pluginConfigViews(configs, statuses), "count": len(configs),
+		"path":    s.pluginManager.Path(),
+		"plugins": pluginConfigViews(configs, statuses),
+		"count":   len(configs),
+		"summary": summarizePluginHealth(configs, statuses),
 	})
 }
 
@@ -219,5 +272,47 @@ func (s *Server) handleAdminTestPlugin(w http.ResponseWriter, r *http.Request) {
 	s.hub.publish("refresh", map[string]any{"topic": "plugins"})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"protocol": protocol, "ok": res.OK, "result": res, "status": res.Status,
+	})
+}
+
+// handleAdminTestPlugins runs a connectivity probe for every configured plugin
+// and returns per-plugin outcomes plus success/failure counts.
+func (s *Server) handleAdminTestPlugins(w http.ResponseWriter, r *http.Request) {
+	current, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if s.pluginManager == nil {
+		s.writeError(w, newAPIError(http.StatusNotImplemented, "not_implemented", "plugin manager is not configured"))
+		return
+	}
+	tester, ok := s.pluginManager.(PluginBatchTester)
+	if !ok {
+		s.writeError(w, newAPIError(http.StatusNotImplemented, "not_implemented", "plugin manager does not support batch connectivity tests"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	results := tester.TestAll(ctx)
+	if results == nil {
+		results = []pluginpkg.TestOutcome{}
+	}
+	okCount, failedCount := 0, 0
+	for _, res := range results {
+		if res.OK {
+			okCount++
+		} else {
+			failedCount++
+		}
+	}
+	s.audit(current, "plugins.test_all", "plugins", s.pluginManager.Path(),
+		fmt.Sprintf("ok=%d failed=%d", okCount, failedCount))
+	s.hub.publish("refresh", map[string]any{"topic": "plugins"})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"results":      results,
+		"count":        len(results),
+		"ok_count":     okCount,
+		"failed_count": failedCount,
+		"tested_at":    s.clock().UTC(),
 	})
 }

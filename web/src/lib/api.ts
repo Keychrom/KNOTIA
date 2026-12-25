@@ -749,6 +749,12 @@ export interface UpdatesResponse {
 	updates: UpdateInfo[];
 }
 
+export interface PluginErrorRecord {
+	at: string;
+	op?: string;
+	message: string;
+}
+
 export interface PluginSandboxStatus {
 	protocol: string;
 	state: 'healthy' | 'degraded' | 'suspended' | string;
@@ -756,12 +762,43 @@ export interface PluginSandboxStatus {
 	failures: number;
 	consecutive_failures: number;
 	last_error?: string;
+	last_latency_ms?: number;
 	last_success_at?: string;
 	last_failure_at?: string;
 	suspended_until?: string;
+	recent_errors?: PluginErrorRecord[];
 	allowed_capabilities?: string[];
 	allow_private_network?: boolean;
 	max_requests_per_minute: number;
+}
+
+export interface PluginHealthSummary {
+	total: number;
+	healthy: number;
+	degraded: number;
+	suspended: number;
+	unknown: number;
+	requests: number;
+	successful: number;
+	failures: number;
+}
+
+export interface PluginTestOutcome {
+	protocol: string;
+	display_name?: string;
+	ok: boolean;
+	latency_ms: number;
+	capabilities?: string[];
+	error?: string;
+	status: PluginSandboxStatus;
+}
+
+export interface AdminPluginTestAllResponse {
+	results: PluginTestOutcome[];
+	count: number;
+	ok_count: number;
+	failed_count: number;
+	tested_at: string;
 }
 
 export interface PluginConfigInfo {
@@ -780,6 +817,7 @@ export interface AdminPluginsResponse {
 	path: string;
 	plugins: PluginConfigInfo[];
 	count: number;
+	summary?: PluginHealthSummary;
 }
 
 export interface PluginConfigInput {
@@ -1457,6 +1495,10 @@ export const api = {
 		),
 	adminTestPlugin: (protocol: string) =>
 		request<PluginTestResponse>(`/api/v1/admin/plugins/${encodeURIComponent(protocol)}/test`, {
+			method: 'POST'
+		}),
+	adminTestAllPlugins: () =>
+		request<AdminPluginTestAllResponse>('/api/v1/admin/plugins/test-all', {
 			method: 'POST'
 		}),
 	adminAddRelay: (body: { protocol: string; url: string; label?: string; enabled?: boolean }) =>

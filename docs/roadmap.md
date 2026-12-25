@@ -467,7 +467,16 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.94 — Email quiet hours / do not disturb (current)
+## v0.8.95 — Settings & admin page layout refresh (current)
+
+- [x] Settings sidebar shows only grouped top-level pages (removed nested `.window-sublist` child lists); all child setting cards in the active page render continuously instead of being hidden by `subpage-hidden`
+- [x] Sticky in-page horizontal subtabs scroll the settings content to `settings-anchor-<key>` cards and mark the clicked item active; deep links via `selectSettingsSection(section, sub)` open the page and scroll to the target card
+- [x] Admin navigation consolidated into 7 pages across インスタンス / 運用 headings: 概要, ユーザー・登録 (ユーザー / 登録・招待), インスタンス設定, お知らせ, モデレーション (通報 / フィードバック / 監査ログ), 配信・連合 (配信ログ / 連合ポリシー / リレー), 拡張機能 (プラグイン / カスタム絵文字 / Webhook)
+- [x] Admin pages render in-page horizontal subtabs (`adminVisibleTabs`, badges for registration/feedback/open reports) and all scoped panels connected vertically inside `.admin-panel-anchor`; single-tab pages omit subtabs; header shows the page label; scope filtering, alerts/shortcut deep links (`selectAdminTab` scrolls to the panel) and mobile master–detail flow preserved
+- [x] CSS v0.8.95: sticky `.settings-subtabs`, anchor scroll margins, `.admin-panel-anchor` flex stack; frontend-only change (no API/backend changes)
+- [x] Svelte check (0/0) + production build + full Go tests; temp browser verified settings sidebar without sublists, 5 connected 認証・API cards, subtab scroll/active for メールアドレス and API トークン; admin 7-page sidebar, モデレーション connected panels 通報/フィードバック (1)/監査ログ, subtab scroll/active, and 拡張機能 connected panels; web-pwa §53, READMEs/roadmap, release `0.8.95.json`
+
+## v0.8.94 — Email quiet hours / do not disturb
 
 - [x] `model.EmailQuietHours{Enabled,Start,End,TimezoneOffsetMinutes}` on `AccountEmail` plus `DigestNotBefore`; store helpers `SetAccountEmailQuietHours`, `SetAccountEmailDigestNotBefore`, deep-copied `QueueAccountEmailDigest` accepting an optional not-before time; snapshot-persisted and cleared with the email record
 - [x] API `GET/PUT /api/v1/accounts/me/email/preferences` return/accept `quiet_hours` (HH:MM validation, 00:00–23:59, start ≠ end when enabled, UTC offset −720..840, overnight windows supported); PUT accepts `types`, `frequency`, `quiet_hours` or combinations and re-evaluates `digest_not_before`; `GET /api/v1/accounts/me/email` includes `quiet_hours`; meta updated

@@ -836,7 +836,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.94');
+	let currentVersion = $state('0.8.95');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -866,6 +866,7 @@
 	let adminOpen = $state(false);
 	let settingsSection = $state<SettingsSection>('profile');
 	let settingsSub = $state('');
+	let settingsContentEl = $state<HTMLDivElement | null>(null);
 	let mobileSettingsDetail = $state(false);
 	let navConfig = $state<NavConfig>(cloneNavConfig());
 	let chatUnreadTotal = $derived.by(() => {
@@ -1107,6 +1108,7 @@
 		| 'announcements'
 		| 'audit';
 	let adminTab = $state<AdminTab>('overview');
+	let adminContentEl = $state<HTMLDivElement | null>(null);
 	let mobileAdminDetail = $state(false);
 	let adminOverview = $state<AdminOverview | null>(null);
 	let adminSystem = $state<AdminSystemStatus | null>(null);
@@ -1163,6 +1165,72 @@
 		feedback: 'feedback',
 		audit: 'audit'
 	};
+
+	type AdminPage = 'overview' | 'accounts' | 'moderation' | 'delivery' | 'extensions' | 'settings' | 'announcements';
+	interface AdminNavPageDef {
+		key: AdminPage;
+		label: string;
+		icon: string;
+		tabs: AdminTab[];
+	}
+	const ADMIN_NAV: { label: string; pages: AdminNavPageDef[] }[] = [
+		{
+			label: 'インスタンス',
+			pages: [
+				{ key: 'overview', label: '概要', icon: 'shield', tabs: ['overview'] },
+				{ key: 'accounts', label: 'ユーザー・登録', icon: 'users', tabs: ['users', 'registration'] },
+				{ key: 'settings', label: 'インスタンス設定', icon: 'settings', tabs: ['settings'] },
+				{ key: 'announcements', label: 'お知らせ', icon: 'bell', tabs: ['announcements'] }
+			]
+		},
+		{
+			label: '運用',
+			pages: [
+				{ key: 'moderation', label: 'モデレーション', icon: 'flag', tabs: ['reports', 'feedback', 'audit'] },
+				{ key: 'delivery', label: '配信・連合', icon: 'globe', tabs: ['deliveries', 'federation', 'relays'] },
+				{ key: 'extensions', label: '拡張機能', icon: 'link', tabs: ['plugins', 'emojis', 'webhooks'] }
+			]
+		}
+	];
+	const ADMIN_PAGE_FOR_TAB: Record<AdminTab, AdminPage> = {
+		overview: 'overview',
+		users: 'accounts',
+		registration: 'accounts',
+		reports: 'moderation',
+		feedback: 'moderation',
+		audit: 'moderation',
+		deliveries: 'delivery',
+		federation: 'delivery',
+		relays: 'delivery',
+		plugins: 'extensions',
+		emojis: 'extensions',
+		webhooks: 'extensions',
+		settings: 'settings',
+		announcements: 'announcements'
+	};
+	function adminPageForTab(tab: AdminTab): AdminPage {
+		return ADMIN_PAGE_FOR_TAB[tab] ?? 'overview';
+	}
+	function adminPageDef(page: AdminPage): AdminNavPageDef {
+		for (const section of ADMIN_NAV) {
+			for (const def of section.pages) {
+				if (def.key === page) return def;
+			}
+		}
+		return ADMIN_NAV[0].pages[0];
+	}
+	function adminPageTabs(page: AdminPage): AdminTab[] {
+		return adminPageDef(page).tabs;
+	}
+	function adminPageLabel(page: AdminPage): string {
+		return adminPageDef(page).label;
+	}
+	function adminVisibleTabs(page: AdminPage): AdminTab[] {
+		return adminPageTabs(page).filter((tab) => adminTabAllowed(tab));
+	}
+	function adminPageVisible(page: AdminPage): boolean {
+		return adminVisibleTabs(page).length > 0;
+	}
 
 	function isAdminRole(role?: string | null): boolean {
 		return role === 'admin' || role === 'moderator' || role === 'operator';
@@ -8016,7 +8084,23 @@
 		}
 	}
 
+	function scrollContainerToAnchor(container: HTMLElement | null, anchorId: string, offset = 56) {
+		if (!container) return;
+		const el = document.getElementById(anchorId);
+		if (!el) return;
+		const top =
+			el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - offset;
+		container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+	}
+
+	async function selectSettingsSub(key: string) {
+		settingsSub = key;
+		await tick();
+		scrollContainerToAnchor(settingsContentEl, `settings-anchor-${key}`);
+	}
+
 	function selectSettingsSection(section: SettingsSection, sub?: string) {
+		const sectionChanged = settingsSection !== section;
 		settingsSection = section;
 		mobileSettingsDetail = true;
 		if (section === 'security') {
@@ -8024,15 +8108,28 @@
 			void loadSessions();
 		}
 		const items = settingsSubItems(section);
+		let targetSub = '';
 		if (items.length === 0) {
 			settingsSub = '';
 			if (section === 'feedback') void loadMyFeedback();
 			if (section === 'notifications') void loadPushSettings();
 		} else if (sub && items.some((item) => item.key === sub)) {
 			settingsSub = sub;
+			targetSub = sub;
 		} else if (!items.some((item) => item.key === settingsSub)) {
 			settingsSub = items[0].key;
+			targetSub = items[0].key;
+		} else if (sectionChanged) {
+			targetSub = settingsSub;
 		}
+		void tick().then(() => {
+			if (settingsSection !== section) return;
+			if (targetSub) {
+				scrollContainerToAnchor(settingsContentEl, `settings-anchor-${targetSub}`);
+			} else if (settingsContentEl) {
+				settingsContentEl.scrollTo({ top: 0 });
+			}
+		});
 	}
 
 	async function openSettings(section?: SettingsSection, sub?: string) {
@@ -8167,20 +8264,56 @@
 		}
 	}
 
-	function selectAdminTab(tab: AdminTab) {
+	function adminSubTabLabel(tab: AdminTab): string {
+		const label = adminTabLabel(tab);
+		if (tab === 'registration' && adminRegistration && adminRegistration.pending_count > 0) {
+			return `${label} (${adminRegistration.pending_count})`;
+		}
+		if (tab === 'feedback' && adminFeedbackOpenCount > 0) {
+			return `${label} (${adminFeedbackOpenCount})`;
+		}
+		const openReports = adminOverview?.reports_open ?? 0;
+		if (tab === 'reports' && openReports > 0) {
+			return `${label} (${openReports})`;
+		}
+		return label;
+	}
+
+	function loadAdminPageData(tabs: AdminTab[]) {
+		if (tabs.includes('settings') && !adminMediaStats) void loadAdminMediaStats();
+		if (tabs.includes('audit')) {
+			void loadAdminAudit();
+			void loadAdminLoginAttempts();
+		}
+		if (tabs.includes('webhooks')) void loadAdminWebhooks();
+		if (tabs.includes('emojis')) void loadAdminEmojis();
+	}
+
+	async function scrollAdminToTab(tab: AdminTab) {
+		await tick();
+		scrollContainerToAnchor(adminContentEl, `admin-anchor-${tab}`);
+	}
+
+	function selectAdminTab(tab: AdminTab, opts?: { scroll?: boolean }) {
 		if (!adminTabAllowed(tab)) {
 			error = 'この管理ページを表示する権限がありません。';
 			return;
 		}
 		adminTab = tab;
 		mobileAdminDetail = true;
-		if (tab === 'settings' && !adminMediaStats) void loadAdminMediaStats();
-		if (tab === 'audit') {
-			void loadAdminAudit();
-			void loadAdminLoginAttempts();
+		loadAdminPageData(adminVisibleTabs(adminPageForTab(tab)));
+		if (opts?.scroll !== false) void scrollAdminToTab(tab);
+	}
+
+	function selectAdminPage(page: AdminPage) {
+		const tabs = adminVisibleTabs(page);
+		if (tabs.length === 0) {
+			error = 'この管理ページを表示する権限がありません。';
+			return;
 		}
-		if (tab === 'webhooks') void loadAdminWebhooks();
-		if (tab === 'emojis') void loadAdminEmojis();
+		selectAdminTab(tabs[0], { scroll: false });
+		mobileAdminDetail = true;
+		void tick().then(() => adminContentEl?.scrollTo({ top: 0 }));
 	}
 
 	function adminUpdatedLabel(): string {
@@ -17093,28 +17226,10 @@
 					<button class="window-tab {settingsSection === 'links' ? 'active' : ''}" onclick={() => selectSettingsSection('links')}>
 						<Icon name="key" size={16} /><span>連携・Identity</span><Icon name="chevronRight" size={16} />
 					</button>
-					{#if settingsSection === 'links'}
-						<div class="window-sublist">
-							{#each SETTINGS_SUBS.links as sub (sub.key)}
-								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('links', sub.key)}>
-									{sub.label}
-								</button>
-							{/each}
-						</div>
-					{/if}
 					<div class="window-side-label">表示</div>
 					<button class="window-tab {settingsSection === 'appearance' ? 'active' : ''}" onclick={() => selectSettingsSection('appearance')}>
 						<Icon name="sliders" size={16} /><span>表示設定</span><Icon name="chevronRight" size={16} />
 					</button>
-					{#if settingsSection === 'appearance'}
-						<div class="window-sublist">
-							{#each SETTINGS_SUBS.appearance as sub (sub.key)}
-								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('appearance', sub.key)}>
-									{sub.label}
-								</button>
-							{/each}
-						</div>
-					{/if}
 					<div class="window-side-label">通知</div>
 					<button class="window-tab {settingsSection === 'notifications' ? 'active' : ''}" onclick={() => selectSettingsSection('notifications')}>
 						<Icon name="bell" size={16} /><span>通知・Web Push</span><Icon name="chevronRight" size={16} />
@@ -17123,41 +17238,14 @@
 					<button class="window-tab {settingsSection === 'security' ? 'active' : ''}" onclick={() => selectSettingsSection('security')}>
 						<Icon name="lock" size={16} /><span>認証・API</span><Icon name="chevronRight" size={16} />
 					</button>
-					{#if settingsSection === 'security'}
-						<div class="window-sublist">
-							{#each SETTINGS_SUBS.security as sub (sub.key)}
-								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('security', sub.key)}>
-									{sub.label}
-								</button>
-							{/each}
-						</div>
-					{/if}
 					<div class="window-side-label">安全</div>
 					<button class="window-tab {settingsSection === 'safety' ? 'active' : ''}" onclick={() => selectSettingsSection('safety')}>
 						<Icon name="shield" size={16} /><span>ミュート・ブロック</span><Icon name="chevronRight" size={16} />
 					</button>
-					{#if settingsSection === 'safety'}
-						<div class="window-sublist">
-							{#each SETTINGS_SUBS.safety as sub (sub.key)}
-								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('safety', sub.key)}>
-									{sub.label}
-								</button>
-							{/each}
-						</div>
-					{/if}
 					<div class="window-side-label">連合</div>
 					<button class="window-tab {settingsSection === 'protocols' ? 'active' : ''}" onclick={() => selectSettingsSection('protocols')}>
 						<Icon name="globe" size={16} /><span>プロトコル・配信</span><Icon name="chevronRight" size={16} />
 					</button>
-					{#if settingsSection === 'protocols'}
-						<div class="window-sublist">
-							{#each SETTINGS_SUBS.protocols as sub (sub.key)}
-								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('protocols', sub.key)}>
-									{sub.label}
-								</button>
-							{/each}
-						</div>
-					{/if}
 					<div class="window-side-label">データ</div>
 					<button class="window-tab {settingsSection === 'media' ? 'active' : ''}" onclick={() => selectSettingsSection('media')}>
 						<Icon name="image" size={16} /><span>メディアライブラリ</span><Icon name="chevronRight" size={16} />
@@ -17165,15 +17253,6 @@
 					<button class="window-tab {settingsSection === 'data' ? 'active' : ''}" onclick={() => selectSettingsSection('data')}>
 						<Icon name="download" size={16} /><span>データ・移行</span><Icon name="chevronRight" size={16} />
 					</button>
-					{#if settingsSection === 'data'}
-						<div class="window-sublist">
-							{#each SETTINGS_SUBS.data as sub (sub.key)}
-								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('data', sub.key)}>
-									{sub.label}
-								</button>
-							{/each}
-						</div>
-					{/if}
 					<div class="window-side-label">サポート</div>
 					<button class="window-tab {settingsSection === 'feedback' ? 'active' : ''}" onclick={() => selectSettingsSection('feedback')}>
 						<Icon name="feedback" size={16} /><span>フィードバック</span><Icon name="chevronRight" size={16} />
@@ -17185,7 +17264,7 @@
 						</button>
 					{/if}
 				</nav>
-				<div class="window-content">
+				<div class="window-content" bind:this={settingsContentEl}>
 					{#if settingsSubItems(settingsSection).length > 0}
 						<div class="settings-subtabs" role="tablist" aria-label="サブ項目">
 							{#each settingsSubItems(settingsSection) as sub (sub.key)}
@@ -17193,7 +17272,7 @@
 									class="chip mini {settingsSub === sub.key ? 'active' : ''}"
 									role="tab"
 									aria-selected={settingsSub === sub.key}
-									onclick={() => (settingsSub = sub.key)}>
+									onclick={() => void selectSettingsSub(sub.key)}>
 									{sub.label}
 								</button>
 							{/each}
@@ -17344,7 +17423,7 @@
 						</div>
 					{:else if settingsSection === 'appearance'}
 						<div class="window-section">
-							<div class="settings-card {settingsSub === 'theme' ? '' : 'subpage-hidden'}">
+							<div class="settings-card settings-anchor-card" id="settings-anchor-theme" data-settings-sub="theme">
 								<h2><Icon name="image" size={16} /> テーマ・外観</h2>
 									<p class="muted small">表示設定はこのブラウザー（localStorage）に保存されます。</p>
 									<div class="field">
@@ -17457,7 +17536,7 @@
 										{/if}
 									</div>
 								</div>
-							<div class="settings-card {settingsSub === 'navigation' ? '' : 'subpage-hidden'}">
+							<div class="settings-card settings-anchor-card" id="settings-anchor-navigation" data-settings-sub="navigation">
 								<h2><Icon name="sliders" size={16} /> ナビゲーション</h2>
 								<p class="muted small">
 									サイドバーとモバイルの下部バーに表示する項目の並び替え・追加・削除と、メッセージ画面のサービスレールに表示するサービスの切り替えができます。変更はこのブラウザー（localStorage）に保存されます。
@@ -17686,7 +17765,7 @@
 						</div>
 					{:else if settingsSection === 'links'}
 						<div class="window-section">
-								<div class="settings-card {settingsSub === 'identity' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-identity" data-settings-sub="identity">
 									<h2>リンク済み Identity</h2>
 									{#each me.linked_identities as li (li.id)}
 										<div class="identity-row">
@@ -17700,7 +17779,7 @@
 										<p class="muted small">連携済みの外部アイデンティティはありません。</p>
 									{/if}
 								</div>
-								<div class="settings-card {settingsSub === 'nostr' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-nostr" data-settings-sub="nostr">
 									<h2><Icon name="key" size={16} /> Nostr 署名鍵（クライアント保持）</h2>
 									<p class="muted small">
 										秘密鍵（nsec）はサーバーに送信されず、このブラウザー（localStorage）または NIP-07
@@ -17784,7 +17863,7 @@
 										{/if}
 									</p>
 								</div>
-								<div class="settings-card {settingsSub === 'atproto' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-atproto" data-settings-sub="atproto">
 									<h2><Icon name="globe" size={16} /> AT Protocol（Bluesky / PDS）</h2>
 									<p class="muted small">
 										Bluesky または任意の AT Protocol アカウントでログインすると、Identity のリンクと PDS セッションの作成が自動で完了します。
@@ -17872,7 +17951,7 @@
 										テキストは 300 graphemes / 3000 bytes 上限、画像は最大4枚（各2MBまで・ALTテキスト対応）を投稿できます。AT Protocol 投稿の引用（embed）と画像との併用（recordWithMedia）に対応し、動画・音声・投票は未対応です。
 									</p>
 								</div>
-								<div class="settings-card {settingsSub === 'concrnt' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-concrnt" data-settings-sub="concrnt">
 									<h2><Icon name="hash" size={16} /> Concrnt</h2>
 									<p class="muted small">
 										Concrnt クライアントのログイン情報をこのブラウザー（localStorage）にのみ保存します。
@@ -17955,7 +18034,7 @@
 										コミュニティを選ぶと、ホームの投稿欄から公開投稿をそのコミュニティにも投稿できます。
 									</p>
 								</div>
-								<div class="settings-card {settingsSub === 'matrix' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-matrix" data-settings-sub="matrix">
 									<h2><Icon name="grid" size={16} /> Matrix（クライアント保持）</h2>
 									<p class="muted small">
 										Matrix のホームサーバー URL とアクセストークンをこのブラウザー（localStorage）にのみ保存します。
@@ -18004,7 +18083,7 @@
 									</div>
 								</div>
 						</div>
-								<div class="settings-card {settingsSub === 'chats' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-chats" data-settings-sub="chats">
 									<h2><Icon name="feedback" size={16} /> チャット連携（Linoa / Fluxer / Zulip）</h2>
 									<p class="muted small">
 										Linoa などの外部チャットサービスに OAuth でログインし、KNOTIA からコミュニティ・チャンネル・招待・メッセージを管理できます。
@@ -18329,7 +18408,7 @@
 								</div>
 					{:else if settingsSection === 'security'}
 						<div class="window-section">
-								<div class="settings-card {settingsSub === 'twofactor' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-twofactor" data-settings-sub="twofactor">
 									<h2><Icon name="shield" size={16} /> 2段階認証（TOTP）</h2>
 									<p class="muted small">
 										認証アプリ（Google Authenticator、1Password など）の6桁コードをパスワードログイン時に要求します。
@@ -18544,7 +18623,7 @@
 										</button>
 									{/if}
 								</div>
-								<div class="settings-card {settingsSub === 'sessions' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-sessions" data-settings-sub="sessions">
 									<h2><Icon name="shield" size={16} /> セッション・端末</h2>
 									<p class="muted small">
 										このアカウントでログイン中のセッション一覧です。新しい端末からのログインには「新しい端末」、信頼した端末には「信頼済み」が表示されます。見覚えのないセッションは失効させてください。
@@ -18611,7 +18690,7 @@
 										</div>
 									{/each}
 								</div>
-								<div class="settings-card {settingsSub === 'passkeys' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-passkeys" data-settings-sub="passkeys">
 									<h2><Icon name="lock" size={16} /> パスキー（WebAuthn）</h2>
 									{#if !passkeysEnabled}
 										<p class="muted small">
@@ -18638,7 +18717,7 @@
 										</button>
 									{/if}
 								</div>
-								<div class="settings-card {settingsSub === 'email' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-email" data-settings-sub="email">
 									<h2><Icon name="mail" size={16} /> メールアドレス</h2>
 									<p class="muted small">
 										メールアドレスを登録・確認すると、ログイン成功時にログイン通知メールを受け取れます。確認コードは登録したアドレスに送信されます（SMTP 設定は管理者が行います）。
@@ -18773,7 +18852,7 @@
 										ログイン通知メールは、確認済みのメールアドレスがある場合にログイン成功時へ送信されます。メールアドレスは公開プロフィールには表示されません。
 									</p>
 								</div>
-								<div class="settings-card {settingsSub === 'tokens' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-tokens" data-settings-sub="tokens">
 									<h2><Icon name="key" size={16} /> API トークン</h2>
 									<p class="muted small">
 										トークンには読み取り専用・読み書き・フルアクセス（管理API含む）の権限と有効期限を設定できます。
@@ -18907,7 +18986,7 @@
 						</div>
 					{:else if settingsSection === 'safety'}
 						<div class="window-section">
-							<div class="settings-card {settingsSub === 'mute-keywords' ? '' : 'subpage-hidden'}">
+							<div class="settings-card settings-anchor-card" id="settings-anchor-mute-keywords" data-settings-sub="mute-keywords">
 								<h2><Icon name="bellOff" size={16} /> ミュートしたキーワード</h2>
 								<p class="muted small">
 									投稿本文またはコンテンツ警告にキーワードを含む投稿を、タイムライン・検索・通知・ブックマークから非表示にします（ローカル設定）。
@@ -18933,7 +19012,7 @@
 									<p class="muted small">ミュートしたキーワードはありません。</p>
 								{/if}
 							</div>
-							<div class="settings-card {settingsSub === 'mute-threads' ? '' : 'subpage-hidden'}">
+							<div class="settings-card settings-anchor-card" id="settings-anchor-mute-threads" data-settings-sub="mute-threads">
 								<h2><Icon name="threadMute" size={16} /> ミュートした会話</h2>
 								<p class="muted small">
 									投稿の会話ミュートボタンから追加できます。会話のルート投稿と返信は、タイムライン・検索・通知・ブックマークから非表示になります（ローカル設定）。
@@ -18951,7 +19030,7 @@
 									<p class="muted small">ミュートした会話はありません。</p>
 								{/if}
 							</div>
-							<div class="settings-card {settingsSub === 'mute-accounts' ? '' : 'subpage-hidden'}">
+							<div class="settings-card settings-anchor-card" id="settings-anchor-mute-accounts" data-settings-sub="mute-accounts">
 								<h2><Icon name="bellOff" size={16} /> ミュートしたアカウント</h2>
 								<p class="muted small">
 									投稿のミュートボタンから追加できます。ミュートしたアカウントの投稿は一覧に表示されなくなります。
@@ -18969,7 +19048,7 @@
 									<p class="muted small">ミュートしたアカウントはありません。</p>
 								{/if}
 							</div>
-							<div class="settings-card {settingsSub === 'blocks' ? '' : 'subpage-hidden'}">
+							<div class="settings-card settings-anchor-card" id="settings-anchor-blocks" data-settings-sub="blocks">
 								<h2><Icon name="shield" size={16} /> ブロックしたアカウント</h2>
 								<p class="muted small">
 									ブロックは双方向に投稿を非表示にし、フォロー・返信・リアクション・投票を拒否します（ローカル設定。相手のインスタンスには通知されません）。
@@ -18990,7 +19069,7 @@
 						</div>
 					{:else if settingsSection === 'protocols'}
 						<div class="window-section">
-								<div class="settings-card {settingsSub === 'timeline' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-timeline" data-settings-sub="timeline">
 									<h2><Icon name="globe" size={16} /> タイムライン表示</h2>
 									<p class="muted small">
 										ホームのタイムラインに表示する投稿のプロトコルを絞り込みます。カスタム連合タブを開いている間は、そのタブの設定が優先されます。
@@ -19008,7 +19087,7 @@
 										現在: {FILTERS.find((f) => f.value === filterProtocol)?.label ?? 'すべて'}
 									</p>
 								</div>
-								<div class="settings-card {settingsSub === 'capabilities' ? '' : 'subpage-hidden'}">
+								<div class="settings-card settings-anchor-card" id="settings-anchor-capabilities" data-settings-sub="capabilities">
 									<h2><Icon name="globe" size={16} /> 対応プロトコル</h2>
 									<table class="cap-table">
 										<thead>
@@ -19048,7 +19127,7 @@
 									</div>
 								</div>
 								{#if lastDeliveries.length > 0}
-									<div class="settings-card {settingsSub === 'deliveries' ? '' : 'subpage-hidden'}">
+									<div class="settings-card settings-anchor-card" id="settings-anchor-deliveries" data-settings-sub="deliveries">
 										<h2>最近の配信</h2>
 										<div class="delivery-log">
 											{#each lastDeliveries as d (d.id)}
@@ -19213,7 +19292,7 @@
 						</div>
 					{:else if settingsSection === 'data'}
 						<div class="window-section">
-							<div class="settings-card {settingsSub === 'move' ? '' : 'subpage-hidden'}">
+							<div class="settings-card settings-anchor-card" id="settings-anchor-move" data-settings-sub="move">
 								<h2><Icon name="user" size={16} /> アカウント移行（Move）</h2>
 								{#if me.moved_to_handle}
 									<p class="muted small">
@@ -19260,7 +19339,7 @@
 									</button>
 								{/if}
 							</div>
-							<div class="settings-card {settingsSub === 'handover' ? '' : 'subpage-hidden'}">
+							<div class="settings-card settings-anchor-card" id="settings-anchor-handover" data-settings-sub="handover">
 								<h2><Icon name="download" size={16} /> リモート引き継ぎ（旧インスタンスからインポート）</h2>
 								<p class="muted small">
 									別の KNOTIA インスタンスにある旧アカウントのデータを、現在のアカウントへ直接取り込みます。
@@ -19307,7 +19386,7 @@
 									</div>
 								{/if}
 							</div>
-							<div class="settings-card {settingsSub === 'export' ? '' : 'subpage-hidden'}">
+							<div class="settings-card settings-anchor-card" id="settings-anchor-export" data-settings-sub="export">
 								<h2><Icon name="download" size={16} /> アカウントデータのエクスポート</h2>
 								<p class="muted small">
 									プロフィール、ネイティブ投稿、アップロード済みメディア（ファイルデータを含む）、ローカル DM（会話・メッセージ・添付）、
@@ -19319,7 +19398,7 @@
 									{exportBusy ? '準備中…' : 'エクスポートをダウンロード'}
 								</button>
 							</div>
-							<div class="settings-card {settingsSub === 'import' ? '' : 'subpage-hidden'}">
+							<div class="settings-card settings-anchor-card" id="settings-anchor-import" data-settings-sub="import">
 								<h2><Icon name="upload" size={16} /> アーカイブのインポート（移行・復元）</h2>
 								<p class="muted small">
 									別の KNOTIA インスタンス、または以前のエクスポートを現在のアカウントに復元します。
@@ -19379,7 +19458,7 @@
 					<span class="window-kicker window-kicker-default">KNOTIA</span>
 					<span class="window-kicker window-kicker-section">管理コンソール</span>
 					<h2 class="window-title-default">管理コンソール</h2>
-					<h2 class="window-title-section">{adminTabLabel(adminTab)}</h2>
+					<h2 class="window-title-section">{adminPageLabel(adminPageForTab(adminTab))}</h2>
 				</div>
 				<div class="window-head-actions">
 					{#if adminOverview}<span class="window-instance muted small">{adminOverview.instance}</span>{/if}
@@ -19393,7 +19472,7 @@
 				<nav class="window-side" aria-label="管理メニュー">
 					<button
 						class="settings-mobile-profile admin-mobile-profile"
-						onclick={() => selectAdminTab('overview')}
+						onclick={() => selectAdminPage('overview')}
 						aria-label="管理コンソール概要を開く">
 						<span class="admin-mobile-profile-icon"><Icon name="shield" size={18} /></span>
 						<span class="settings-mobile-profile-text">
@@ -19402,83 +19481,41 @@
 						</span>
 						<Icon name="chevronRight" size={16} />
 					</button>
-					<div class="window-side-label">インスタンス</div>
-					{#if hasAdminScope('overview')}
-<button class="window-tab {adminTab === 'overview' ? 'active' : ''}" aria-current={adminTab === 'overview' ? 'page' : undefined} onclick={() => selectAdminTab('overview')}>
-						<Icon name="shield" size={16} /><span>概要</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					{#if hasAdminScope('users.read')}
-<button class="window-tab {adminTab === 'users' ? 'active' : ''}" aria-current={adminTab === 'users' ? 'page' : undefined} onclick={() => selectAdminTab('users')}>
-						<Icon name="users" size={16} /><span>ユーザー</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					{#if hasAdminScope('registration')}
-<button class="window-tab {adminTab === 'registration' ? 'active' : ''}" aria-current={adminTab === 'registration' ? 'page' : undefined} onclick={() => selectAdminTab('registration')}>
-						<Icon name="userPlus" size={16} /><span>登録・招待{adminRegistration && adminRegistration.pending_count > 0 ? ` (${adminRegistration.pending_count})` : ''}</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					{#if hasAdminScope('federation')}
-<button class="window-tab {adminTab === 'federation' ? 'active' : ''}" aria-current={adminTab === 'federation' ? 'page' : undefined} onclick={() => selectAdminTab('federation')}>
-						<Icon name="globe" size={16} /><span>連合ポリシー</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					{#if hasAdminScope('federation')}
-<button class="window-tab {adminTab === 'relays' ? 'active' : ''}" aria-current={adminTab === 'relays' ? 'page' : undefined} onclick={() => selectAdminTab('relays')}>
-						<Icon name="refresh" size={16} /><span>リレー</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					{#if hasAdminScope('settings.read')}
-<button class="window-tab {adminTab === 'plugins' ? 'active' : ''}" aria-current={adminTab === 'plugins' ? 'page' : undefined} onclick={() => selectAdminTab('plugins')}>
-						<Icon name="link" size={16} /><span>プラグイン</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					{#if hasAdminScope('settings.read')}
-<button class="window-tab {adminTab === 'emojis' ? 'active' : ''}" aria-current={adminTab === 'emojis' ? 'page' : undefined} onclick={() => selectAdminTab('emojis')}>
-						<Icon name="smile" size={16} /><span>カスタム絵文字</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					{#if hasAdminScope('settings.read')}
-<button class="window-tab {adminTab === 'webhooks' ? 'active' : ''}" aria-current={adminTab === 'webhooks' ? 'page' : undefined} onclick={() => selectAdminTab('webhooks')}>
-						<Icon name="share" size={16} /><span>Webhook</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					{#if hasAdminScope('settings.read')}
-<button class="window-tab {adminTab === 'settings' ? 'active' : ''}" aria-current={adminTab === 'settings' ? 'page' : undefined} onclick={() => selectAdminTab('settings')}>
-						<Icon name="settings" size={16} /><span>インスタンス設定</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					{#if hasAdminScope('announcements')}
-<button class="window-tab {adminTab === 'announcements' ? 'active' : ''}" aria-current={adminTab === 'announcements' ? 'page' : undefined} onclick={() => selectAdminTab('announcements')}>
-						<Icon name="bell" size={16} /><span>お知らせ</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					<div class="window-side-label">モデレーション</div>
-					{#if hasAdminScope('deliveries')}
-<button class="window-tab {adminTab === 'deliveries' ? 'active' : ''}" aria-current={adminTab === 'deliveries' ? 'page' : undefined} onclick={() => selectAdminTab('deliveries')}>
-						<Icon name="reply" size={16} /><span>配信ログ</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					{#if hasAdminScope('reports')}
-<button class="window-tab {adminTab === 'reports' ? 'active' : ''}" aria-current={adminTab === 'reports' ? 'page' : undefined} onclick={() => selectAdminTab('reports')}>
-						<Icon name="flag" size={16} /><span>通報</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					{#if hasAdminScope('feedback')}
-<button class="window-tab {adminTab === 'feedback' ? 'active' : ''}" aria-current={adminTab === 'feedback' ? 'page' : undefined} onclick={() => selectAdminTab('feedback')}>
-						<Icon name="feedback" size={16} /><span>フィードバック{adminFeedbackOpenCount > 0 ? ` (${adminFeedbackOpenCount})` : ''}</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
-					{#if hasAdminScope('audit')}
-<button class="window-tab {adminTab === 'audit' ? 'active' : ''}" aria-current={adminTab === 'audit' ? 'page' : undefined} onclick={() => selectAdminTab('audit')}>
-						<Icon name="lock" size={16} /><span>監査ログ</span><Icon name="chevronRight" size={16} />
-					</button>
-					{/if}
+					{#each ADMIN_NAV as section (section.label)}
+						{#if section.pages.some((page) => adminPageVisible(page.key))}
+							<div class="window-side-label">{section.label}</div>
+							{#each section.pages as page (page.key)}
+								{#if adminPageVisible(page.key)}
+									<button
+										class="window-tab {adminPageForTab(adminTab) === page.key ? 'active' : ''}"
+										aria-current={adminPageForTab(adminTab) === page.key ? 'page' : undefined}
+										onclick={() => selectAdminPage(page.key)}>
+										<Icon name={page.icon} size={16} /><span>{page.label}</span><Icon name="chevronRight" size={16} />
+									</button>
+								{/if}
+							{/each}
+						{/if}
+					{/each}
 				</nav>
-				<div class="window-content admin-main">
+				<div class="window-content admin-main" bind:this={adminContentEl}>
+					{#if adminVisibleTabs(adminPageForTab(adminTab)).length > 1}
+						<div class="settings-subtabs admin-subtabs" role="tablist" aria-label="管理サブ項目">
+							{#each adminVisibleTabs(adminPageForTab(adminTab)) as tab (tab)}
+								<button
+									class="chip mini {adminTab === tab ? 'active' : ''}"
+									role="tab"
+									aria-selected={adminTab === tab}
+									onclick={() => selectAdminTab(tab)}>
+									{adminSubTabLabel(tab)}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					{#if error}<div class="banner error" role="alert">{error}</div>{/if}
 					{#if adminNotice}<div class="banner info" style="margin: 0">{adminNotice}</div>{/if}
-					{#if adminTab === 'overview'}
+					{#if adminPageForTab(adminTab) === 'overview'}
+						{#if hasAdminScope('overview')}
+							<div class="admin-panel-anchor" id="admin-anchor-overview" data-admin-sub="overview">
 						{#if adminOverview}
 							<div class="admin-dashboard-head">
 								<div>
@@ -19685,7 +19722,12 @@
 						{:else}
 							<p class="muted small">運用状況を読み込んでいます…</p>
 						{/if}
-					{:else if adminTab === 'users'}
+							</div>
+						{/if}
+					{/if}
+					{#if adminPageForTab(adminTab) === 'accounts'}
+						{#if hasAdminScope('users.read')}
+							<div class="admin-panel-anchor" id="admin-anchor-users" data-admin-sub="users">
 						{#if adminUserDetailId}
 							<div class="admin-user-detail-head">
 								<button class="ghost sm" onclick={closeAdminUserDetail}>
@@ -20175,7 +20217,10 @@
 								{/each}
 							</div>
 						{/if}
-					{:else if adminTab === 'registration'}
+							</div>
+						{/if}
+						{#if hasAdminScope('registration')}
+							<div class="admin-panel-anchor" id="admin-anchor-registration" data-admin-sub="registration">
 						{#if adminRegistration}
 							<div class="settings-card">
 								<h2><Icon name="userPlus" size={16} /> 新規登録ポリシー</h2>
@@ -20280,7 +20325,443 @@
 						{:else}
 							<p class="muted small">登録設定を読み込み中…</p>
 						{/if}
-					{:else if adminTab === 'federation'}
+							</div>
+						{/if}
+					{/if}
+					{#if adminPageForTab(adminTab) === 'moderation'}
+						{#if hasAdminScope('reports')}
+							<div class="admin-panel-anchor" id="admin-anchor-reports" data-admin-sub="reports">
+						<div class="settings-card">
+							<h2>通報（{adminReports.length}）</h2>
+							<div class="composer-row" style="margin-bottom: 10px">
+								<label class="vis">
+									状態
+									<select bind:value={adminReportFilter} onchange={() => loadAdminReports()}>
+										<option value="all">すべて</option>
+										<option value="open">未対応</option>
+										<option value="resolved">対応済み</option>
+										<option value="dismissed">却下</option>
+									</select>
+								</label>
+								<span class="spacer"></span>
+								<button class="ghost sm" onclick={() => loadAdminReports()} disabled={adminBusy}>再読み込み</button>
+							</div>
+							{#each adminReports as r (r.id)}
+								<div class="log-item {r.status === 'open' ? 'failed' : 'delivered'}" style="margin-bottom: 8px">
+									<div>
+										<strong>{r.target_type}</strong>
+										<span class="muted small">: {r.target_id}</span>
+										<span class="vis-tag" style="margin-left: 6px">{r.status}</span>
+									</div>
+									<div class="small">理由: {r.reason}</div>
+									<div class="muted small">by {r.reporter_account_id} · {timeAgo(r.created_at)}</div>
+									{#if r.resolution_note}<div class="muted small">メモ: {r.resolution_note}</div>{/if}
+									{#if r.status === 'open'}
+										<div class="composer-row">
+											<button class="ghost sm" onclick={() => resolveReport(r, 'resolved')} disabled={adminBusy}>対応済み</button>
+											<button class="ghost sm" onclick={() => resolveReport(r, 'dismissed')} disabled={adminBusy}>却下</button>
+											{#if r.target_type === 'post'}
+												<button class="ghost sm" onclick={() => adminRemovePost(r.target_id)} disabled={adminBusy}>投稿を削除</button>
+											{/if}
+										</div>
+									{/if}
+								</div>
+							{/each}
+							{#if adminReports.length === 0}
+								<p class="muted small">該当する通報はありません。</p>
+							{/if}
+						</div>
+							</div>
+						{/if}
+						{#if hasAdminScope('feedback')}
+							<div class="admin-panel-anchor" id="admin-anchor-feedback" data-admin-sub="feedback">
+						<div class="settings-card">
+							<h2>フィードバック（{filteredAdminFeedback.length} / 未対応 {adminFeedbackOpenCount}）</h2>
+							<div class="composer-row" style="margin-bottom: 12px; flex-wrap: wrap">
+								<label class="vis">
+									状態
+									<select bind:value={adminFeedbackFilter}>
+										<option value="all">すべて</option>
+										<option value="open">未対応</option>
+										<option value="in_progress">対応中</option>
+										<option value="resolved">対応済み</option>
+										<option value="dismissed">却下</option>
+									</select>
+								</label>
+								<label class="vis">
+									種別
+									<select bind:value={adminFeedbackCategoryFilter}>
+										<option value="all">すべて</option>
+										<option value="bug">不具合報告</option>
+										<option value="feature">改善要望</option>
+										<option value="other">その他</option>
+									</select>
+								</label>
+								<span class="spacer"></span>
+								<button class="ghost sm" onclick={() => loadAdmin()} disabled={adminBusy}>再読み込み</button>
+							</div>
+							{#each filteredAdminFeedback as f (f.id)}
+								<div class="admin-feedback-item">
+									<div class="feedback-head">
+										<span class="vis-tag">{feedbackCategoryLabel(f.category)}</span>
+										<span class="feedback-status status-{f.status}">{feedbackStatusLabel(f.status)}</span>
+										<span class="muted small">{new Date(f.created_at).toLocaleString('ja-JP')}</span>
+										<span class="spacer"></span>
+										{#if f.reporter}
+											<span class="muted small">
+												{f.reporter.display_name || f.reporter.username || f.reporter.id}
+												{#if f.reporter.handle}<span> ({f.reporter.handle})</span>{/if}
+											</span>
+										{/if}
+									</div>
+									{#if f.subject}<strong>{f.subject}</strong>{/if}
+									<p class="feedback-message">{f.message}</p>
+									<div class="composer-row">
+										<label class="vis">
+											ステータス
+											<select
+												value={f.status}
+												onchange={(e) => setAdminFeedbackStatus(f, e.currentTarget.value)}
+												disabled={adminBusy}>
+												<option value="open">未対応</option>
+												<option value="in_progress">対応中</option>
+												<option value="resolved">対応済み</option>
+												<option value="dismissed">却下</option>
+											</select>
+										</label>
+									</div>
+									<label class="field" style="margin-top: 8px">
+										管理者からの返信（送信者に通知されます）
+										<textarea
+											rows="2"
+											maxlength="2000"
+											value={adminFeedbackReplyDraft[f.id] ?? ''}
+											oninput={(e) =>
+												(adminFeedbackReplyDraft = {
+													...adminFeedbackReplyDraft,
+													[f.id]: e.currentTarget.value
+												})}
+											placeholder="返信・対応メモ"></textarea>
+									</label>
+									<div class="composer-row">
+										<div class="spacer"></div>
+										<button class="primary sm" onclick={() => saveAdminFeedbackReply(f)} disabled={adminBusy}>
+											返信を保存
+										</button>
+									</div>
+								</div>
+							{/each}
+							{#if filteredAdminFeedback.length === 0}
+								<p class="muted small">該当するフィードバックはありません。</p>
+							{/if}
+						</div>
+							</div>
+						{/if}
+						{#if hasAdminScope('audit')}
+							<div class="admin-panel-anchor" id="admin-anchor-audit" data-admin-sub="audit">
+						<div class="settings-card">
+							<h2>監査ログ（{adminAudit.length}{adminAuditBusy ? '・読込中…' : ''}）</h2>
+							<div class="admin-audit-toolbar">
+								<input
+									type="search"
+									placeholder="検索（操作・実行者・対象・詳細）"
+									bind:value={adminAuditQuery}
+									onkeydown={(e) => {
+										if (e.key === 'Enter') void loadAdminAudit();
+									}} />
+								<select bind:value={adminAuditAction} onchange={() => void loadAdminAudit()} aria-label="操作で絞り込み">
+									<option value="">すべての操作</option>
+									{#each adminAuditActions as action (action)}
+										<option value={action}>{action}</option>
+									{/each}
+								</select>
+								<input type="text" placeholder="実行者" bind:value={adminAuditActor} aria-label="実行者で絞り込み" />
+								<label class="admin-audit-date">
+									<span class="muted small">開始</span>
+									<input type="datetime-local" bind:value={adminAuditFrom} />
+								</label>
+								<label class="admin-audit-date">
+									<span class="muted small">終了</span>
+									<input type="datetime-local" bind:value={adminAuditTo} />
+								</label>
+								<button class="primary sm" onclick={() => void loadAdminAudit()} disabled={adminAuditBusy}>絞り込み</button>
+								<button class="ghost sm" onclick={resetAdminAuditFilters} disabled={adminAuditBusy}>条件をクリア</button>
+								<span class="spacer"></span>
+								<button class="ghost sm" onclick={() => void downloadAdminAuditCsv()} disabled={adminAuditBusy}>CSV エクスポート</button>
+							</div>
+							<div class="delivery-log">
+								{#each adminAudit as a (a.id)}
+									<div class="log-item">
+										<div>
+											<strong>{a.action}</strong>
+											<span class="muted small"> · {a.actor_handle || a.actor_id}</span>
+										</div>
+										<div class="muted small">
+											{a.target_type || ''} {a.target_id || ''} · {timeAgo(a.created_at)}
+										</div>
+										{#if a.detail}<div class="muted small">{a.detail}</div>{/if}
+									</div>
+								{/each}
+								{#if adminAudit.length === 0}
+									<p class="muted small">{adminAuditBusy ? '読み込み中…' : '該当する監査ログはありません。'}</p>
+								{/if}
+							</div>
+						</div>
+						<div class="settings-card" style="margin-top: 14px">
+							<h2>ログイン試行（{adminLoginAttempts.length}{adminLoginAttemptsBusy ? '・読込中…' : ''}）</h2>
+							<p class="muted small">
+								最近のログイン成功・失敗（IP・ユーザー名・理由）。同一 IP で失敗が {adminLoginAttemptSettings.ip_failure_limit} 回 / {adminLoginAttemptSettings.window_minutes} 分に達すると一時的にログインが制限されます。
+							</p>
+							{#if adminLoginLockedIps.length > 0}
+								<div class="banner error" style="margin-bottom: 10px">
+									ログイン制限中の IP:
+									{adminLoginLockedIps.map((item) => `${item.ip}（${item.failures}回・あと${item.retry_after_seconds}秒）`).join(' / ')}
+								</div>
+							{/if}
+							<div class="admin-audit-toolbar">
+								<label class="check-label">
+									<input
+										type="checkbox"
+										checked={adminLoginFailedOnly}
+										onchange={(e) => {
+											adminLoginFailedOnly = (e.currentTarget as HTMLInputElement).checked;
+											void loadAdminLoginAttempts();
+										}} />
+									失敗のみ
+								</label>
+								<button class="primary sm" onclick={() => void loadAdminLoginAttempts()} disabled={adminLoginAttemptsBusy}>更新</button>
+								<span class="spacer"></span>
+								<button class="ghost sm danger" onclick={() => void clearAdminLoginAttempts()} disabled={adminLoginAttemptsBusy}>
+									試行履歴と制限をクリア
+								</button>
+							</div>
+							<div class="delivery-log">
+								{#each adminLoginAttempts as a (a.id)}
+									<div class="log-item">
+										<div>
+											<strong>{a.success ? '成功' : '失敗'}</strong>
+											<span class="muted small"> · {a.username || '(ユーザー名なし)'} · {a.reason || ''}</span>
+										</div>
+										<div class="muted small">IP: {a.ip} · {timeAgo(a.created_at)}</div>
+										{#if a.user_agent}<div class="muted tiny session-ua">{a.user_agent}</div>{/if}
+									</div>
+								{/each}
+								{#if adminLoginAttempts.length === 0}
+									<p class="muted small">{adminLoginAttemptsBusy ? '読み込み中…' : 'ログイン試行はありません。'}</p>
+								{/if}
+							</div>
+						</div>
+							</div>
+						{/if}
+					{/if}
+					{#if adminPageForTab(adminTab) === 'delivery'}
+						{#if hasAdminScope('deliveries')}
+							<div class="admin-panel-anchor" id="admin-anchor-deliveries" data-admin-sub="deliveries">
+						<div class="settings-card">
+							<div class="admin-section-head">
+								<div>
+									<h2>配信ログ / デッドレター</h2>
+									<p class="muted small">配信の詳細確認、再送、デッドレターの一括再送、問題ドメインのブロックができます。</p>
+								</div>
+								<div class="admin-delivery-actions">
+									<button
+										class="primary sm danger"
+										onclick={() => void retryAdminDeadLetters()}
+										disabled={adminDeliveryRetryBusy || (adminDeliverySummary?.dead_letters ?? 0) === 0}>
+										{adminDeliveryRetryBusy
+											? '処理中…'
+											: `デッドレターを一括再送（${adminDeliverySummary?.dead_letters ?? 0}）`}
+									</button>
+									<button
+										class="ghost sm"
+										onclick={() => loadAdminDeliveries()}
+										disabled={adminBusy || adminDeliveryRetryBusy}>
+										再読み込み
+									</button>
+								</div>
+							</div>
+							{#if adminDeliverySummary}
+								<div class="admin-delivery-summary">
+									<div><strong>{adminDeliverySummary.total}</strong><span>合計</span></div>
+									<div><strong>{adminDeliverySummary.delivered}</strong><span>配信済み</span></div>
+									<div class={adminDeliverySummary.failed > 0 ? 'warn' : ''}>
+										<strong>{adminDeliverySummary.failed}</strong><span>失敗</span>
+									</div>
+									<div class={adminDeliverySummary.dead_letters > 0 ? 'danger' : ''}>
+										<strong>{adminDeliverySummary.dead_letters}</strong><span>デッドレター</span>
+									</div>
+									<div class={adminDeliverySummary.pending_retries > 0 ? 'warn' : ''}>
+										<strong>{adminDeliverySummary.pending_retries}</strong><span>再試行待ち</span>
+									</div>
+								</div>
+							{/if}
+
+							{#if adminDeliveryDetailId}
+								<div class="admin-delivery-detail">
+									{#if adminDeliveryDetailLoading && !adminDeliveryDetail}
+										<p class="muted small">配信詳細を読み込んでいます…</p>
+									{:else if adminDeliveryDetail}
+										<div class="admin-delivery-detail-head">
+											<h3>配信詳細</h3>
+											<button class="ghost sm" onclick={closeAdminDeliveryDetail}>閉じる</button>
+										</div>
+										<dl class="kv">
+											<dt>ID</dt>
+											<dd><code>{adminDeliveryDetail.id}</code></dd>
+											<dt>状態</dt>
+											<dd>
+												{statusLabel(adminDeliveryDetail.status)}
+												{#if adminDeliveryDetail.dead_letter}<span class="vis-tag admin-tag-danger">デッドレター</span>{/if}
+											</dd>
+											<dt>プロトコル / 機能</dt>
+											<dd>{protocolLabel(adminDeliveryDetail.protocol)} · {adminDeliveryDetail.capability}</dd>
+											<dt>対象</dt>
+											<dd>
+												<span class="admin-delivery-target">{adminDeliveryDetail.target || '-'}</span>
+												{#if adminDeliveryDetailDomain}
+													<span class="vis-tag">ドメイン: {adminDeliveryDetailDomain}</span>
+												{/if}
+											</dd>
+											<dt>試行回数</dt>
+											<dd>{adminDeliveryDetail.attempts ?? 0}</dd>
+											{#if adminDeliveryDetail.next_attempt_at}
+												<dt>次回再試行</dt>
+												<dd>{new Date(adminDeliveryDetail.next_attempt_at).toLocaleString('ja-JP')}</dd>
+											{/if}
+											{#if adminDeliveryDetail.account_id}
+												<dt>アカウント</dt>
+												<dd><code>{adminDeliveryDetail.account_id}</code></dd>
+											{/if}
+											{#if adminDeliveryDetail.post_id}
+												<dt>投稿 ID</dt>
+												<dd><code>{adminDeliveryDetail.post_id}</code></dd>
+											{/if}
+											{#if adminDeliveryDetail.remote_object_id}
+												<dt>リモート ID</dt>
+												<dd><code>{adminDeliveryDetail.remote_object_id}</code></dd>
+											{/if}
+											<dt>作成日時</dt>
+											<dd>{new Date(adminDeliveryDetail.created_at).toLocaleString('ja-JP')}</dd>
+											{#if adminDeliveryDetail.reason}
+												<dt>理由</dt>
+												<dd class="admin-delivery-reason">{adminDeliveryDetail.reason}</dd>
+											{/if}
+										</dl>
+										<div class="composer-row">
+											{#if adminDeliveryDetail.status !== 'delivered'}
+												<button
+													class="primary sm"
+													onclick={() => void retryAdminDelivery()}
+													disabled={adminDeliveryRetryBusy || !adminDeliveryDetailRetryable}
+													title={!adminDeliveryDetailRetryable ? '再送用データが保存されていません' : ''}>
+													{adminDeliveryRetryBusy ? '再送中…' : 'この配信を再送'}
+												</button>
+												{#if !adminDeliveryDetailRetryable}
+													<span class="muted small">
+														再送用データが保存されていません（0.8.59 以降に失敗した KNP 配信のみ再送可能）
+													</span>
+												{/if}
+											{/if}
+											{#if adminDeliveryDetailDomain}
+												<button
+													class="ghost sm danger"
+													onclick={() => void blockDeliveryDomain()}
+													disabled={adminDeliveryRetryBusy}>
+													このドメインをブロック
+												</button>
+											{/if}
+											<span class="spacer"></span>
+											<button class="ghost sm" onclick={closeAdminDeliveryDetail}>閉じる</button>
+										</div>
+									{/if}
+								</div>
+							{/if}
+
+							<div class="composer-row admin-delivery-filters">
+								<label class="vis">
+									状態
+									<select bind:value={adminFilterStatus} onchange={() => loadAdminDeliveries()}>
+										<option value="">すべて</option>
+										<option value="delivered">delivered</option>
+										<option value="failed">failed</option>
+										<option value="partial">partial</option>
+										<option value="refused">refused</option>
+									</select>
+								</label>
+								<label class="vis">
+									<input type="checkbox" bind:checked={adminFilterDead} onchange={() => loadAdminDeliveries()} /> デッドレターのみ
+								</label>
+								{#if adminDeliveryDomainFilter}
+									<span class="vis-tag admin-domain-filter">
+										ドメイン: {adminDeliveryDomainFilter}
+										<button class="link-btn" onclick={() => selectAdminDeliveryDomain(adminDeliveryDomainFilter)}>解除</button>
+									</span>
+								{/if}
+								<span class="spacer"></span>
+								<span class="muted small">表示 {adminDeliveriesList.length} 件</span>
+							</div>
+							<div class="delivery-log" style="margin-top: 12px">
+								{#each adminDeliveriesList as d (d.id)}
+									<button
+										type="button"
+										class="log-item admin-delivery-row {d.status}"
+										onclick={() => void openAdminDeliveryDetail(d.id)}>
+										<div>
+											<strong>{protocolLabel(d.protocol)}</strong>
+											<span class="muted"> · {d.capability} · {statusLabel(d.status)}</span>
+											{#if d.attempts}<span class="muted"> · attempts {d.attempts}</span>{/if}
+											{#if d.dead_letter}<span class="vis-tag" style="margin-left: 6px">デッドレター</span>{/if}
+										</div>
+										<div class="muted small">{d.target} · {timeAgo(d.created_at)}</div>
+										{#if d.reason}<div class="muted small admin-delivery-row-reason">{d.reason}</div>{/if}
+									</button>
+								{:else}
+									<p class="muted small">該当する配信はありません。</p>
+								{/each}
+							</div>
+						</div>
+
+						<div class="settings-card">
+							<h2>ドメイン別の配信状況（{adminDeliveryDomains.length}）</h2>
+							<p class="muted small">ドメインを選択すると、そのドメインの配信だけに絞り込みます。</p>
+							<label class="field admin-domain-search">
+								<span class="sr-only">ドメインを検索</span>
+								<input
+									type="search"
+									bind:value={adminDomainQuery}
+									placeholder="ドメインで検索"
+									aria-label="ドメインを検索" />
+							</label>
+							<div class="admin-domain-list">
+								{#each adminDeliveryDomains.filter((d) => !adminDomainQuery.trim() || d.domain.includes(adminDomainQuery.trim().toLowerCase())) as dom (dom.domain)}
+									<button
+										type="button"
+										class="admin-domain-row {adminDeliveryDomainFilter === dom.domain ? 'active' : ''}"
+										onclick={() => selectAdminDeliveryDomain(dom.domain)}>
+										<span class="admin-domain-main">
+											<strong>{dom.domain}</strong>
+											{#if dom.last_delivery_at}
+												<span class="muted small">最終: {timeAgo(dom.last_delivery_at)}</span>
+											{/if}
+										</span>
+										<span class="admin-domain-nums">
+											<span>計 {dom.total}</span>
+											<span class="ok">成功 {dom.delivered}</span>
+											{#if dom.failed > 0}<span class="err">失敗 {dom.failed}</span>{/if}
+											{#if dom.dead_letters > 0}<span class="err">DL {dom.dead_letters}</span>{/if}
+											{#if dom.pending_retries > 0}<span class="warn">再試行待ち {dom.pending_retries}</span>{/if}
+											{#if dom.refused > 0}<span class="muted">拒否 {dom.refused}</span>{/if}
+										</span>
+									</button>
+								{:else}
+									<p class="muted small">集計できるドメイン配信はありません。</p>
+								{/each}
+							</div>
+						</div>
+							</div>
+						{/if}
+						{#if hasAdminScope('federation')}
+							<div class="admin-panel-anchor" id="admin-anchor-federation" data-admin-sub="federation">
 						<div class="settings-card">
 							<div class="admin-section-head">
 								<div>
@@ -20514,7 +20995,10 @@
 								<button class="ghost sm" onclick={rotateKNPKey} disabled={adminBusy}>鍵をローテーション</button>
 							</div>
 						{/if}
-					{:else if adminTab === 'relays'}
+							</div>
+						{/if}
+						{#if hasAdminScope('federation')}
+							<div class="admin-panel-anchor" id="admin-anchor-relays" data-admin-sub="relays">
 						<div class="settings-card">
 							<h2>リレー / 外部サービス</h2>
 							<p class="muted small">
@@ -20587,7 +21071,12 @@
 								{/if}
 							{/each}
 						</div>
-					{:else if adminTab === 'plugins'}
+							</div>
+						{/if}
+					{/if}
+					{#if adminPageForTab(adminTab) === 'extensions'}
+						{#if hasAdminScope('settings.read')}
+							<div class="admin-panel-anchor" id="admin-anchor-plugins" data-admin-sub="plugins">
 						<div class="settings-card">
 							<h2><Icon name="link" size={16} /> 外部アダプタプラグイン（カスタムプロトコル）</h2>
 							<p class="muted small">
@@ -20757,7 +21246,10 @@
 								</button>
 							</div>
 							</div>
-					{:else if adminTab === 'emojis'}
+							</div>
+						{/if}
+						{#if hasAdminScope('settings.read')}
+							<div class="admin-panel-anchor" id="admin-anchor-emojis" data-admin-sub="emojis">
 						<div class="settings-card">
 							<div class="admin-section-head">
 								<div>
@@ -20930,7 +21422,10 @@
 								{/each}
 							</div>
 						</div>
-					{:else if adminTab === 'webhooks'}
+							</div>
+						{/if}
+						{#if hasAdminScope('settings.read')}
+							<div class="admin-panel-anchor" id="admin-anchor-webhooks" data-admin-sub="webhooks">
 						<div class="settings-card">
 							<div class="admin-section-head">
 								<div>
@@ -21208,7 +21703,12 @@
 								{/if}
 							</div>
 						</div>
-					{:else if adminTab === 'settings'}
+							</div>
+						{/if}
+					{/if}
+					{#if adminPageForTab(adminTab) === 'settings'}
+						{#if hasAdminScope('settings.read')}
+							<div class="admin-panel-anchor" id="admin-anchor-settings" data-admin-sub="settings">
 						<div class="settings-card">
 							<div class="admin-section-head">
 								<div>
@@ -21610,331 +22110,12 @@
 								<p class="muted small">使用量を読み込んでいます…</p>
 							{/if}
 						</div>
-					{:else if adminTab === 'deliveries'}
-						<div class="settings-card">
-							<div class="admin-section-head">
-								<div>
-									<h2>配信ログ / デッドレター</h2>
-									<p class="muted small">配信の詳細確認、再送、デッドレターの一括再送、問題ドメインのブロックができます。</p>
-								</div>
-								<div class="admin-delivery-actions">
-									<button
-										class="primary sm danger"
-										onclick={() => void retryAdminDeadLetters()}
-										disabled={adminDeliveryRetryBusy || (adminDeliverySummary?.dead_letters ?? 0) === 0}>
-										{adminDeliveryRetryBusy
-											? '処理中…'
-											: `デッドレターを一括再送（${adminDeliverySummary?.dead_letters ?? 0}）`}
-									</button>
-									<button
-										class="ghost sm"
-										onclick={() => loadAdminDeliveries()}
-										disabled={adminBusy || adminDeliveryRetryBusy}>
-										再読み込み
-									</button>
-								</div>
 							</div>
-							{#if adminDeliverySummary}
-								<div class="admin-delivery-summary">
-									<div><strong>{adminDeliverySummary.total}</strong><span>合計</span></div>
-									<div><strong>{adminDeliverySummary.delivered}</strong><span>配信済み</span></div>
-									<div class={adminDeliverySummary.failed > 0 ? 'warn' : ''}>
-										<strong>{adminDeliverySummary.failed}</strong><span>失敗</span>
-									</div>
-									<div class={adminDeliverySummary.dead_letters > 0 ? 'danger' : ''}>
-										<strong>{adminDeliverySummary.dead_letters}</strong><span>デッドレター</span>
-									</div>
-									<div class={adminDeliverySummary.pending_retries > 0 ? 'warn' : ''}>
-										<strong>{adminDeliverySummary.pending_retries}</strong><span>再試行待ち</span>
-									</div>
-								</div>
-							{/if}
-
-							{#if adminDeliveryDetailId}
-								<div class="admin-delivery-detail">
-									{#if adminDeliveryDetailLoading && !adminDeliveryDetail}
-										<p class="muted small">配信詳細を読み込んでいます…</p>
-									{:else if adminDeliveryDetail}
-										<div class="admin-delivery-detail-head">
-											<h3>配信詳細</h3>
-											<button class="ghost sm" onclick={closeAdminDeliveryDetail}>閉じる</button>
-										</div>
-										<dl class="kv">
-											<dt>ID</dt>
-											<dd><code>{adminDeliveryDetail.id}</code></dd>
-											<dt>状態</dt>
-											<dd>
-												{statusLabel(adminDeliveryDetail.status)}
-												{#if adminDeliveryDetail.dead_letter}<span class="vis-tag admin-tag-danger">デッドレター</span>{/if}
-											</dd>
-											<dt>プロトコル / 機能</dt>
-											<dd>{protocolLabel(adminDeliveryDetail.protocol)} · {adminDeliveryDetail.capability}</dd>
-											<dt>対象</dt>
-											<dd>
-												<span class="admin-delivery-target">{adminDeliveryDetail.target || '-'}</span>
-												{#if adminDeliveryDetailDomain}
-													<span class="vis-tag">ドメイン: {adminDeliveryDetailDomain}</span>
-												{/if}
-											</dd>
-											<dt>試行回数</dt>
-											<dd>{adminDeliveryDetail.attempts ?? 0}</dd>
-											{#if adminDeliveryDetail.next_attempt_at}
-												<dt>次回再試行</dt>
-												<dd>{new Date(adminDeliveryDetail.next_attempt_at).toLocaleString('ja-JP')}</dd>
-											{/if}
-											{#if adminDeliveryDetail.account_id}
-												<dt>アカウント</dt>
-												<dd><code>{adminDeliveryDetail.account_id}</code></dd>
-											{/if}
-											{#if adminDeliveryDetail.post_id}
-												<dt>投稿 ID</dt>
-												<dd><code>{adminDeliveryDetail.post_id}</code></dd>
-											{/if}
-											{#if adminDeliveryDetail.remote_object_id}
-												<dt>リモート ID</dt>
-												<dd><code>{adminDeliveryDetail.remote_object_id}</code></dd>
-											{/if}
-											<dt>作成日時</dt>
-											<dd>{new Date(adminDeliveryDetail.created_at).toLocaleString('ja-JP')}</dd>
-											{#if adminDeliveryDetail.reason}
-												<dt>理由</dt>
-												<dd class="admin-delivery-reason">{adminDeliveryDetail.reason}</dd>
-											{/if}
-										</dl>
-										<div class="composer-row">
-											{#if adminDeliveryDetail.status !== 'delivered'}
-												<button
-													class="primary sm"
-													onclick={() => void retryAdminDelivery()}
-													disabled={adminDeliveryRetryBusy || !adminDeliveryDetailRetryable}
-													title={!adminDeliveryDetailRetryable ? '再送用データが保存されていません' : ''}>
-													{adminDeliveryRetryBusy ? '再送中…' : 'この配信を再送'}
-												</button>
-												{#if !adminDeliveryDetailRetryable}
-													<span class="muted small">
-														再送用データが保存されていません（0.8.59 以降に失敗した KNP 配信のみ再送可能）
-													</span>
-												{/if}
-											{/if}
-											{#if adminDeliveryDetailDomain}
-												<button
-													class="ghost sm danger"
-													onclick={() => void blockDeliveryDomain()}
-													disabled={adminDeliveryRetryBusy}>
-													このドメインをブロック
-												</button>
-											{/if}
-											<span class="spacer"></span>
-											<button class="ghost sm" onclick={closeAdminDeliveryDetail}>閉じる</button>
-										</div>
-									{/if}
-								</div>
-							{/if}
-
-							<div class="composer-row admin-delivery-filters">
-								<label class="vis">
-									状態
-									<select bind:value={adminFilterStatus} onchange={() => loadAdminDeliveries()}>
-										<option value="">すべて</option>
-										<option value="delivered">delivered</option>
-										<option value="failed">failed</option>
-										<option value="partial">partial</option>
-										<option value="refused">refused</option>
-									</select>
-								</label>
-								<label class="vis">
-									<input type="checkbox" bind:checked={adminFilterDead} onchange={() => loadAdminDeliveries()} /> デッドレターのみ
-								</label>
-								{#if adminDeliveryDomainFilter}
-									<span class="vis-tag admin-domain-filter">
-										ドメイン: {adminDeliveryDomainFilter}
-										<button class="link-btn" onclick={() => selectAdminDeliveryDomain(adminDeliveryDomainFilter)}>解除</button>
-									</span>
-								{/if}
-								<span class="spacer"></span>
-								<span class="muted small">表示 {adminDeliveriesList.length} 件</span>
-							</div>
-							<div class="delivery-log" style="margin-top: 12px">
-								{#each adminDeliveriesList as d (d.id)}
-									<button
-										type="button"
-										class="log-item admin-delivery-row {d.status}"
-										onclick={() => void openAdminDeliveryDetail(d.id)}>
-										<div>
-											<strong>{protocolLabel(d.protocol)}</strong>
-											<span class="muted"> · {d.capability} · {statusLabel(d.status)}</span>
-											{#if d.attempts}<span class="muted"> · attempts {d.attempts}</span>{/if}
-											{#if d.dead_letter}<span class="vis-tag" style="margin-left: 6px">デッドレター</span>{/if}
-										</div>
-										<div class="muted small">{d.target} · {timeAgo(d.created_at)}</div>
-										{#if d.reason}<div class="muted small admin-delivery-row-reason">{d.reason}</div>{/if}
-									</button>
-								{:else}
-									<p class="muted small">該当する配信はありません。</p>
-								{/each}
-							</div>
-						</div>
-
-						<div class="settings-card">
-							<h2>ドメイン別の配信状況（{adminDeliveryDomains.length}）</h2>
-							<p class="muted small">ドメインを選択すると、そのドメインの配信だけに絞り込みます。</p>
-							<label class="field admin-domain-search">
-								<span class="sr-only">ドメインを検索</span>
-								<input
-									type="search"
-									bind:value={adminDomainQuery}
-									placeholder="ドメインで検索"
-									aria-label="ドメインを検索" />
-							</label>
-							<div class="admin-domain-list">
-								{#each adminDeliveryDomains.filter((d) => !adminDomainQuery.trim() || d.domain.includes(adminDomainQuery.trim().toLowerCase())) as dom (dom.domain)}
-									<button
-										type="button"
-										class="admin-domain-row {adminDeliveryDomainFilter === dom.domain ? 'active' : ''}"
-										onclick={() => selectAdminDeliveryDomain(dom.domain)}>
-										<span class="admin-domain-main">
-											<strong>{dom.domain}</strong>
-											{#if dom.last_delivery_at}
-												<span class="muted small">最終: {timeAgo(dom.last_delivery_at)}</span>
-											{/if}
-										</span>
-										<span class="admin-domain-nums">
-											<span>計 {dom.total}</span>
-											<span class="ok">成功 {dom.delivered}</span>
-											{#if dom.failed > 0}<span class="err">失敗 {dom.failed}</span>{/if}
-											{#if dom.dead_letters > 0}<span class="err">DL {dom.dead_letters}</span>{/if}
-											{#if dom.pending_retries > 0}<span class="warn">再試行待ち {dom.pending_retries}</span>{/if}
-											{#if dom.refused > 0}<span class="muted">拒否 {dom.refused}</span>{/if}
-										</span>
-									</button>
-								{:else}
-									<p class="muted small">集計できるドメイン配信はありません。</p>
-								{/each}
-							</div>
-						</div>
-					{:else if adminTab === 'reports'}
-						<div class="settings-card">
-							<h2>通報（{adminReports.length}）</h2>
-							<div class="composer-row" style="margin-bottom: 10px">
-								<label class="vis">
-									状態
-									<select bind:value={adminReportFilter} onchange={() => loadAdminReports()}>
-										<option value="all">すべて</option>
-										<option value="open">未対応</option>
-										<option value="resolved">対応済み</option>
-										<option value="dismissed">却下</option>
-									</select>
-								</label>
-								<span class="spacer"></span>
-								<button class="ghost sm" onclick={() => loadAdminReports()} disabled={adminBusy}>再読み込み</button>
-							</div>
-							{#each adminReports as r (r.id)}
-								<div class="log-item {r.status === 'open' ? 'failed' : 'delivered'}" style="margin-bottom: 8px">
-									<div>
-										<strong>{r.target_type}</strong>
-										<span class="muted small">: {r.target_id}</span>
-										<span class="vis-tag" style="margin-left: 6px">{r.status}</span>
-									</div>
-									<div class="small">理由: {r.reason}</div>
-									<div class="muted small">by {r.reporter_account_id} · {timeAgo(r.created_at)}</div>
-									{#if r.resolution_note}<div class="muted small">メモ: {r.resolution_note}</div>{/if}
-									{#if r.status === 'open'}
-										<div class="composer-row">
-											<button class="ghost sm" onclick={() => resolveReport(r, 'resolved')} disabled={adminBusy}>対応済み</button>
-											<button class="ghost sm" onclick={() => resolveReport(r, 'dismissed')} disabled={adminBusy}>却下</button>
-											{#if r.target_type === 'post'}
-												<button class="ghost sm" onclick={() => adminRemovePost(r.target_id)} disabled={adminBusy}>投稿を削除</button>
-											{/if}
-										</div>
-									{/if}
-								</div>
-							{/each}
-							{#if adminReports.length === 0}
-								<p class="muted small">該当する通報はありません。</p>
-							{/if}
-						</div>
-					{:else if adminTab === 'feedback'}
-						<div class="settings-card">
-							<h2>フィードバック（{filteredAdminFeedback.length} / 未対応 {adminFeedbackOpenCount}）</h2>
-							<div class="composer-row" style="margin-bottom: 12px; flex-wrap: wrap">
-								<label class="vis">
-									状態
-									<select bind:value={adminFeedbackFilter}>
-										<option value="all">すべて</option>
-										<option value="open">未対応</option>
-										<option value="in_progress">対応中</option>
-										<option value="resolved">対応済み</option>
-										<option value="dismissed">却下</option>
-									</select>
-								</label>
-								<label class="vis">
-									種別
-									<select bind:value={adminFeedbackCategoryFilter}>
-										<option value="all">すべて</option>
-										<option value="bug">不具合報告</option>
-										<option value="feature">改善要望</option>
-										<option value="other">その他</option>
-									</select>
-								</label>
-								<span class="spacer"></span>
-								<button class="ghost sm" onclick={() => loadAdmin()} disabled={adminBusy}>再読み込み</button>
-							</div>
-							{#each filteredAdminFeedback as f (f.id)}
-								<div class="admin-feedback-item">
-									<div class="feedback-head">
-										<span class="vis-tag">{feedbackCategoryLabel(f.category)}</span>
-										<span class="feedback-status status-{f.status}">{feedbackStatusLabel(f.status)}</span>
-										<span class="muted small">{new Date(f.created_at).toLocaleString('ja-JP')}</span>
-										<span class="spacer"></span>
-										{#if f.reporter}
-											<span class="muted small">
-												{f.reporter.display_name || f.reporter.username || f.reporter.id}
-												{#if f.reporter.handle}<span> ({f.reporter.handle})</span>{/if}
-											</span>
-										{/if}
-									</div>
-									{#if f.subject}<strong>{f.subject}</strong>{/if}
-									<p class="feedback-message">{f.message}</p>
-									<div class="composer-row">
-										<label class="vis">
-											ステータス
-											<select
-												value={f.status}
-												onchange={(e) => setAdminFeedbackStatus(f, e.currentTarget.value)}
-												disabled={adminBusy}>
-												<option value="open">未対応</option>
-												<option value="in_progress">対応中</option>
-												<option value="resolved">対応済み</option>
-												<option value="dismissed">却下</option>
-											</select>
-										</label>
-									</div>
-									<label class="field" style="margin-top: 8px">
-										管理者からの返信（送信者に通知されます）
-										<textarea
-											rows="2"
-											maxlength="2000"
-											value={adminFeedbackReplyDraft[f.id] ?? ''}
-											oninput={(e) =>
-												(adminFeedbackReplyDraft = {
-													...adminFeedbackReplyDraft,
-													[f.id]: e.currentTarget.value
-												})}
-											placeholder="返信・対応メモ"></textarea>
-									</label>
-									<div class="composer-row">
-										<div class="spacer"></div>
-										<button class="primary sm" onclick={() => saveAdminFeedbackReply(f)} disabled={adminBusy}>
-											返信を保存
-										</button>
-									</div>
-								</div>
-							{/each}
-							{#if filteredAdminFeedback.length === 0}
-								<p class="muted small">該当するフィードバックはありません。</p>
-							{/if}
-						</div>
-					{:else if adminTab === 'announcements'}
+						{/if}
+					{/if}
+					{#if adminPageForTab(adminTab) === 'announcements'}
+						{#if hasAdminScope('announcements')}
+							<div class="admin-panel-anchor" id="admin-anchor-announcements" data-admin-sub="announcements">
 						<div class="settings-card">
 							<h2>お知らせ管理</h2>
 							<div class="composer-row" style="margin-bottom: 12px">
@@ -22004,99 +22185,8 @@
 								<p class="muted small">お知らせはまだありません。</p>
 							{/if}
 						</div>
-					{:else if adminTab === 'audit'}
-						<div class="settings-card">
-							<h2>監査ログ（{adminAudit.length}{adminAuditBusy ? '・読込中…' : ''}）</h2>
-							<div class="admin-audit-toolbar">
-								<input
-									type="search"
-									placeholder="検索（操作・実行者・対象・詳細）"
-									bind:value={adminAuditQuery}
-									onkeydown={(e) => {
-										if (e.key === 'Enter') void loadAdminAudit();
-									}} />
-								<select bind:value={adminAuditAction} onchange={() => void loadAdminAudit()} aria-label="操作で絞り込み">
-									<option value="">すべての操作</option>
-									{#each adminAuditActions as action (action)}
-										<option value={action}>{action}</option>
-									{/each}
-								</select>
-								<input type="text" placeholder="実行者" bind:value={adminAuditActor} aria-label="実行者で絞り込み" />
-								<label class="admin-audit-date">
-									<span class="muted small">開始</span>
-									<input type="datetime-local" bind:value={adminAuditFrom} />
-								</label>
-								<label class="admin-audit-date">
-									<span class="muted small">終了</span>
-									<input type="datetime-local" bind:value={adminAuditTo} />
-								</label>
-								<button class="primary sm" onclick={() => void loadAdminAudit()} disabled={adminAuditBusy}>絞り込み</button>
-								<button class="ghost sm" onclick={resetAdminAuditFilters} disabled={adminAuditBusy}>条件をクリア</button>
-								<span class="spacer"></span>
-								<button class="ghost sm" onclick={() => void downloadAdminAuditCsv()} disabled={adminAuditBusy}>CSV エクスポート</button>
 							</div>
-							<div class="delivery-log">
-								{#each adminAudit as a (a.id)}
-									<div class="log-item">
-										<div>
-											<strong>{a.action}</strong>
-											<span class="muted small"> · {a.actor_handle || a.actor_id}</span>
-										</div>
-										<div class="muted small">
-											{a.target_type || ''} {a.target_id || ''} · {timeAgo(a.created_at)}
-										</div>
-										{#if a.detail}<div class="muted small">{a.detail}</div>{/if}
-									</div>
-								{/each}
-								{#if adminAudit.length === 0}
-									<p class="muted small">{adminAuditBusy ? '読み込み中…' : '該当する監査ログはありません。'}</p>
-								{/if}
-							</div>
-						</div>
-						<div class="settings-card" style="margin-top: 14px">
-							<h2>ログイン試行（{adminLoginAttempts.length}{adminLoginAttemptsBusy ? '・読込中…' : ''}）</h2>
-							<p class="muted small">
-								最近のログイン成功・失敗（IP・ユーザー名・理由）。同一 IP で失敗が {adminLoginAttemptSettings.ip_failure_limit} 回 / {adminLoginAttemptSettings.window_minutes} 分に達すると一時的にログインが制限されます。
-							</p>
-							{#if adminLoginLockedIps.length > 0}
-								<div class="banner error" style="margin-bottom: 10px">
-									ログイン制限中の IP:
-									{adminLoginLockedIps.map((item) => `${item.ip}（${item.failures}回・あと${item.retry_after_seconds}秒）`).join(' / ')}
-								</div>
-							{/if}
-							<div class="admin-audit-toolbar">
-								<label class="check-label">
-									<input
-										type="checkbox"
-										checked={adminLoginFailedOnly}
-										onchange={(e) => {
-											adminLoginFailedOnly = (e.currentTarget as HTMLInputElement).checked;
-											void loadAdminLoginAttempts();
-										}} />
-									失敗のみ
-								</label>
-								<button class="primary sm" onclick={() => void loadAdminLoginAttempts()} disabled={adminLoginAttemptsBusy}>更新</button>
-								<span class="spacer"></span>
-								<button class="ghost sm danger" onclick={() => void clearAdminLoginAttempts()} disabled={adminLoginAttemptsBusy}>
-									試行履歴と制限をクリア
-								</button>
-							</div>
-							<div class="delivery-log">
-								{#each adminLoginAttempts as a (a.id)}
-									<div class="log-item">
-										<div>
-											<strong>{a.success ? '成功' : '失敗'}</strong>
-											<span class="muted small"> · {a.username || '(ユーザー名なし)'} · {a.reason || ''}</span>
-										</div>
-										<div class="muted small">IP: {a.ip} · {timeAgo(a.created_at)}</div>
-										{#if a.user_agent}<div class="muted tiny session-ua">{a.user_agent}</div>{/if}
-									</div>
-								{/each}
-								{#if adminLoginAttempts.length === 0}
-									<p class="muted small">{adminLoginAttemptsBusy ? '読み込み中…' : 'ログイン試行はありません。'}</p>
-								{/if}
-							</div>
-						</div>
+						{/if}
 					{/if}
 				</div>
 			</div>

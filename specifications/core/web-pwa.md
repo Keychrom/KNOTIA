@@ -841,3 +841,11 @@ For viewports `<= 760px`:
   reset to the defaults (disabled, 22:00–07:00) on logout.
 - The email notification section uses a メール通知 heading followed by the
   event checklist heading メール通知するイベント (no duplicate heading).
+
+## 53. Settings & admin connected pages with in-page tabs (v0.8.95)
+
+- Settings: the left sidebar lists only grouped top-level pages (no nested vertical sublists). Selecting a page shows its child sections connected vertically in one scrollable page, with a sticky top row of horizontal subtab chips that scroll to the target card and mark the clicked chip active. Deep links (`selectSettingsSection(section, sub)`) still open the page and scroll to the requested card.
+- Admin: the sidebar is consolidated into 7 pages under インスタンス / 運用: 概要, ユーザー・登録 (ユーザー / 登録・招待), インスタンス設定, お知らせ, モデレーション (通報 / フィードバック / 監査ログ), 配信・連合 (配信ログ / 連合ポリシー / リレー), 拡張機能 (プラグイン / カスタム絵文字 / Webhook).
+- Admin pages show horizontal subtabs when more than one permitted tab exists (with registration/feedback/open-report count badges) and render all permitted panels connected in one page (`admin-panel-anchor` anchors). Single-panel pages omit the subtab row; the header title is the page label.
+- Admin scope checks still filter both sidebar pages and subtabs/panels; overview alerts and shortcuts call `selectAdminTab` and scroll to the target panel. The mobile list → detail flow remains page-based, and the インスタンス設定 category two-pane layout stays inside its page.
+- Subtab active highlighting follows the clicked chip (no scroll-position spy).

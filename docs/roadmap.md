@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.77 — Account security self-service: login alerts, recovery-code regeneration & token rotation (current)
+## v0.8.78 — API token IP allowlists (CIDR restrictions) (current)
+
+- [x] Model/store: `APIToken.AllowedIPs` (`allowed_ips`), `CreateAPITokenWithPolicy` + clone/persist/rotate preservation; `CreateAPITokenWithOptions` remains a wrapper
+- [x] API: `POST /api/v1/auth/tokens` accepts optional `allowed_ips` (max 20 IPv4/IPv6 addresses or CIDRs; bare IP→/32 or /128, CIDR normalized, duplicates removed, invalid→400); authentication checks client IP (CF-Connecting-IP → X-Forwarded-For → RemoteAddr) and returns `403 token_ip_not_allowed` outside the list
+- [x] Frontend: token creation form adds 許可 IP / CIDR input + hint; token rows show IP制限; CSS
+- [x] Tests `server/api/security_v0878_test.go`, `server/store/security_v0878_test.go`; spec `core/sessions-tokens.md` v0.3, web-pwa §36, rest-api/meta/READMEs/roadmap; release `0.8.78.json`; svelte-check + build
+
+## v0.8.77 — Account security self-service: login alerts, recovery-code regeneration & token rotation
 
 - [x] Login alerts: successful password (without TOTP), TOTP and passkey logins emit `login_alert` notifications with method + client IP (via `emitLoginAlert`); failed logins/registration skip; `login_alert` added to `PushPreferenceTypes` and push payloads; notifications view gains セキュリティ filter + 「セッションを確認」 button; Web Push settings gain ログイン通知 toggle
 - [x] Recovery code regeneration: `POST /api/v1/auth/2fa/totp/recovery-codes` verifies password + TOTP/recovery code (rate limited), replaces all hashes with 8 new codes via `store.SetTOTPRecoveryCodes`; settings TOTP enabled card gains 「リカバリーコードを再発行…」 form and one-time display

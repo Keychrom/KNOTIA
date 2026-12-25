@@ -656,6 +656,7 @@ export interface APITokenInfo {
 	name: string;
 	prefix: string;
 	scopes?: string[];
+	allowed_ips?: string[];
 	expires_at?: string;
 	created_at: string;
 	last_used_at?: string;
@@ -1424,7 +1425,12 @@ export const api = {
 	logout: () => request<void>('/api/v1/auth/logout', { method: 'POST' }),
 	me: () => request<Account>('/api/v1/auth/me'),
 	listTokens: () => request<{ tokens: APITokenInfo[]; count: number }>('/api/v1/auth/tokens'),
-	createToken: (body: { name: string; scopes?: string[]; expires_in_days?: number }) =>
+	createToken: (body: {
+		name: string;
+		scopes?: string[];
+		allowed_ips?: string[];
+		expires_in_days?: number;
+	}) =>
 		request<{ token: string; token_info: APITokenInfo; note: string }>('/api/v1/auth/tokens', {
 			method: 'POST',
 			body: JSON.stringify(body)

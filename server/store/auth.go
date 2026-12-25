@@ -174,15 +174,22 @@ func (m *Memory) CreateAPIToken(accountID, name string, now time.Time) (string, 
 // CreateAPITokenWithOptions creates a scoped and optionally expiring API
 // token. Empty scopes keep legacy full access.
 func (m *Memory) CreateAPITokenWithOptions(accountID, name string, now time.Time, scopes []string, expiresAt *time.Time) (string, *model.APIToken) {
+	return m.CreateAPITokenWithPolicy(accountID, name, now, scopes, expiresAt, nil)
+}
+
+// CreateAPITokenWithPolicy creates an API token with optional scopes, expiry
+// and an IP/CIDR allowlist. Empty allowedIPs leaves the token unrestricted.
+func (m *Memory) CreateAPITokenWithPolicy(accountID, name string, now time.Time, scopes []string, expiresAt *time.Time, allowedIPs []string) (string, *model.APIToken) {
 	token := auth.NewToken("knotia_")
 	prefix := token[:12]
 	meta := &model.APIToken{
-		ID:        model.NewID("token"),
-		AccountID: accountID,
-		Name:      name,
-		Prefix:    prefix,
-		Scopes:    append([]string(nil), scopes...),
-		CreatedAt: now.UTC(),
+		ID:         model.NewID("token"),
+		AccountID:  accountID,
+		Name:       name,
+		Prefix:     prefix,
+		Scopes:     append([]string(nil), scopes...),
+		AllowedIPs: append([]string(nil), allowedIPs...),
+		CreatedAt:  now.UTC(),
 	}
 	if expiresAt != nil {
 		t := expiresAt.UTC()
@@ -200,6 +207,7 @@ func (m *Memory) CreateAPITokenWithOptions(accountID, name string, now time.Time
 func cloneAPIToken(t *model.APIToken) model.APIToken {
 	cp := *t
 	cp.Scopes = append([]string(nil), t.Scopes...)
+	cp.AllowedIPs = append([]string(nil), t.AllowedIPs...)
 	if t.ExpiresAt != nil {
 		e := *t.ExpiresAt
 		cp.ExpiresAt = &e
@@ -289,12 +297,13 @@ func (m *Memory) RotateAPIToken(accountID, tokenID string, now time.Time) (strin
 		return "", nil, ErrNotFound
 	}
 	meta := &model.APIToken{
-		ID:        model.NewID("token"),
-		AccountID: accountID,
-		Name:      old.Name,
-		Prefix:    prefix,
-		Scopes:    append([]string(nil), old.Scopes...),
-		CreatedAt: now,
+		ID:         model.NewID("token"),
+		AccountID:  accountID,
+		Name:       old.Name,
+		Prefix:     prefix,
+		Scopes:     append([]string(nil), old.Scopes...),
+		AllowedIPs: append([]string(nil), old.AllowedIPs...),
+		CreatedAt:  now,
 	}
 	if old.ExpiresAt != nil {
 		t := old.ExpiresAt.UTC()

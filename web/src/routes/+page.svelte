@@ -808,7 +808,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.77');
+	let currentVersion = $state('0.8.78');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -1010,6 +1010,7 @@
 	let newToken = $state('');
 	let tokenScopesPreset = $state('read');
 	let tokenExpiryDays = $state('90');
+	let tokenAllowedIps = $state('');
 	let sessions = $state<SessionInfo[]>([]);
 	let sessionsBusy = $state(false);
 	let passkeys = $state<PasskeyInfo[]>([]);
@@ -11801,14 +11802,25 @@
 						? ['read', 'write']
 						: ['read', 'write', 'admin'];
 			const days = Number(tokenExpiryDays);
-			const body: { name: string; scopes: string[]; expires_in_days?: number } = {
+			const allowedIPs = tokenAllowedIps
+				.split(/[\s,]+/)
+				.map((value) => value.trim())
+				.filter(Boolean);
+			const body: {
+				name: string;
+				scopes: string[];
+				allowed_ips?: string[];
+				expires_in_days?: number;
+			} = {
 				name: tokenName.trim() || 'API token',
 				scopes
 			};
+			if (allowedIPs.length > 0) body.allowed_ips = allowedIPs;
 			if (days > 0) body.expires_in_days = days;
 			const res = await api.createToken(body);
 			newToken = res.token;
 			tokenName = '';
+			tokenAllowedIps = '';
 			await loadTokens();
 		} catch (e) {
 			error = describeError(e);
@@ -17745,8 +17757,18 @@
 											<option value="365">1年</option>
 											<option value="0">無期限</option>
 										</select>
+										<input
+											class="token-ip-input"
+											bind:value={tokenAllowedIps}
+											placeholder="許可 IP / CIDR（任意・カンマ区切り）"
+											aria-label="許可 IP / CIDR"
+											spellcheck="false" />
 										<button class="primary sm" onclick={createToken} disabled={busy}>作成</button>
 									</div>
+									<p class="muted small token-ip-hint">
+										許可 IP / CIDR を指定すると、その範囲からのリクエストのみトークンを利用できます（例:
+										203.0.113.0/24, 198.51.100.7）。空欄ならどこからでも利用できます。
+									</p>
 									{#if newToken}
 										<div class="token-reveal">
 											<p>このトークンは一度だけ表示されます。安全な場所に保管してください。</p>
@@ -17764,6 +17786,9 @@
 													権限: {tokenScopeLabel(t.scopes)}
 													{#if t.expires_at}
 														· 期限: {new Date(t.expires_at).toLocaleString('ja-JP')}{#if tokenIsExpired(t)}（期限切れ）{/if}
+													{/if}
+													{#if t.allowed_ips?.length}
+														· IP制限: {t.allowed_ips.join(', ')}
 													{/if}
 													{#if t.last_used_at}
 														· 最終利用: {timeAgo(t.last_used_at)}

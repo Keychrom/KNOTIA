@@ -1,7 +1,7 @@
 # KNOTIA Core — Sessions & Scoped API Tokens
 
 - Spec: `core/sessions-tokens`
-- Version: 0.2 (v0.8.77)
+- Version: 0.3 (v0.8.78)
 
 ## 1. Sessions
 
@@ -24,20 +24,28 @@
 
 ## 2. API token scopes and expiry
 
-- `APIToken` metadata: `id`, `name`, `prefix`, `scopes`, `expires_at`,
-  `created_at`, `last_used_at`.
+- `APIToken` metadata: `id`, `name`, `prefix`, `scopes`, `allowed_ips`,
+  `expires_at`, `created_at`, `last_used_at`.
 - `POST /api/v1/auth/tokens` accepts:
   - `name` (optional, max 100 characters, default `API token`)
   - `scopes` (optional array; if provided it must contain at least one value,
     duplicates removed). Allowed values: `read`, `write`, `admin`. Omitting
     `scopes` creates a legacy full-access token (empty scopes).
   - `expires_in_days` (optional integer 1–3650). Omit for no expiry.
+  - `allowed_ips` (optional array, max 20 entries): IPv4/IPv6 addresses or
+    CIDRs. Bare IPs normalize to `/32` (IPv4) or `/128` (IPv6), CIDRs to the
+    masked network; empty entries are ignored, duplicates removed. Invalid
+    entries return `400 invalid_input`. Omitted or empty means unrestricted.
+- At authentication, a token with a non-empty `allowed_ips` checks the client
+  IP (`CF-Connecting-IP`, then `X-Forwarded-For` first hop, then the remote
+  address) against the list. A mismatch returns `403 token_ip_not_allowed`.
+  Scope and session-only checks still apply.
 - `admin` scope may only be requested by an account with an admin role
   (`admin`, `moderator`, `operator`).
 - Expired tokens are rejected at authentication and removed from the store.
 - `POST /api/v1/auth/tokens/{id}/rotate` revokes a token and issues a new
-  plaintext token with a new ID and prefix, keeping the same `name`, `scopes`
-  and absolute `expires_at`. The old token stops working immediately. Expired
+  plaintext token with a new ID and prefix, keeping the same `name`, `scopes`,
+  `allowed_ips` and absolute `expires_at`. The old token stops working immediately. Expired
   tokens return `404 not_found` and are pruned; other accounts' tokens return
   `403 forbidden`. API tokens cannot call this endpoint (`403 session_required`).
   Legacy tokens with empty scopes keep full access after rotation.
@@ -80,10 +88,12 @@ credentials.
   other sessions and 他のセッションをすべて失効.
 - Settings → セキュリティ → API トークン: creation form with name, scope preset
   (読み取り専用 / 読み書き / フルアクセス for admin roles), expiry preset
-  (30日 / 90日 / 1年 / 無期限; default read-only + 90日). The token list shows
-  name, prefix, scope label, expiry (with 期限切れ marker), last used and
-  revoke/再発行 buttons. Rotating asks for confirmation and reveals the new
-  token once in the same one-time banner used for creation.
+  (30日 / 90日 / 1年 / 無期限; default read-only + 90日) and an optional
+  「許可 IP / CIDR（任意・カンマ区切り）」 field (comma/whitespace separated).
+  The token list shows name, prefix, scope label, expiry (with 期限切れ
+  marker), IP制限 when set, last used and revoke/再発行 buttons. Rotating asks
+  for confirmation and reveals the new token once in the same one-time banner
+  used for creation.
 
 ## 4. Login alerts (v0.8.77)
 

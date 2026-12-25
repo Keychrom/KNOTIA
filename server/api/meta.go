@@ -45,8 +45,8 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"GET", "/api/v1/auth/sessions", "Authentication", "required", "List active login sessions with device/user-agent, IP and last-used metadata."},
 	{"DELETE", "/api/v1/auth/sessions/{id}", "Authentication", "required", "Revoke one of the current account's login sessions."},
 	{"POST", "/api/v1/auth/sessions/revoke-others", "Authentication", "required", "Revoke all login sessions of the current account except the current session."},
-	{"POST", "/api/v1/auth/tokens", "Authentication", "required", "Create an API token (optional scopes read/write/admin and expires_in_days; Bearer authentication for third-party clients)."},
-	{"POST", "/api/v1/auth/tokens/{id}/rotate", "Authentication", "required", "Rotate an API token: revoke it and issue a replacement with the same name, scopes and expiry."},
+	{"POST", "/api/v1/auth/tokens", "Authentication", "required", "Create an API token (optional scopes read/write/admin, expires_in_days and allowed_ips IP/CIDR allowlist; Bearer authentication for third-party clients)."},
+	{"POST", "/api/v1/auth/tokens/{id}/rotate", "Authentication", "required", "Rotate an API token: revoke it and issue a replacement with the same name, scopes, IP allowlist and expiry."},
 	{"DELETE", "/api/v1/auth/tokens/{id}", "Authentication", "required", "Revoke an API token."},
 	// Accounts
 	{"GET", "/api/v1/accounts", "Accounts", "public", "List local accounts."},

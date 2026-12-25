@@ -29,10 +29,12 @@ protocols, features, links, server_time}`. `links` includes `docs`, `openapi`,
 
 - **API tokens (recommended for scripts and third-party clients):**
   `POST /api/v1/auth/tokens` (authenticated browser session) creates a token
-  with optional `scopes` (`read`/`write`/`admin`) and `expires_in_days`; send
-  it as `Authorization: Bearer <token>`. `GET /api/v1/auth/tokens` lists tokens,
-  `POST /api/v1/auth/tokens/{id}/rotate` issues a replacement with the same
-  name/scopes/expiry and revokes the old token, and `DELETE
+  with optional `scopes` (`read`/`write`/`admin`), `expires_in_days` and
+  `allowed_ips` (IPv4/IPv6/CIDR allowlist, max 20); send it as `Authorization:
+  Bearer <token>`. Requests from an IP outside `allowed_ips` return `403
+  token_ip_not_allowed`. `GET /api/v1/auth/tokens` lists tokens, `POST
+  /api/v1/auth/tokens/{id}/rotate` issues a replacement with the same
+  name/scopes/IP allowlist/expiry and revokes the old token, and `DELETE
   /api/v1/auth/tokens/{id}` revokes one. Tokens cannot manage
   credentials/sessions and legacy tokens without scopes retain full access.
   See `core/sessions-tokens.md`.

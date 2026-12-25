@@ -647,3 +647,12 @@ For viewports `<= 760px`:
   new 8 codes appear once in the recovery-code box at the top.
 - Settings → 認証・API → API トークン rows add 「再発行」 (confirmation dialog);
   the rotated token is revealed once in the same banner used for new tokens.
+
+## 36. API token IP allowlists (v0.8.78)
+
+- Settings → 認証・API → API トークン creation form adds an optional
+  「許可 IP / CIDR（任意・カンマ区切り）」 text input with a hint explaining
+  that comma/whitespace separated IPv4/IPv6 addresses or CIDRs restrict where
+  the token may be used, and that an empty value is unrestricted.
+- Token rows show 「IP制限: 203.0.113.0/24, 198.51.100.7/32」 when the token
+  has `allowed_ips`; rotated tokens keep the allowlist.

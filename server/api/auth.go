@@ -411,6 +411,7 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name          string    `json:"name"`
 		Scopes        *[]string `json:"scopes"`
+		AllowedIPs    *[]string `json:"allowed_ips"`
 		ExpiresInDays *int      `json:"expires_in_days"`
 	}
 	if r.ContentLength != 0 {
@@ -454,6 +455,15 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var allowedIPs []string
+	if req.AllowedIPs != nil {
+		normalized, err := normalizeTokenAllowedIPs(*req.AllowedIPs)
+		if err != nil {
+			s.writeError(w, err)
+			return
+		}
+		allowedIPs = normalized
+	}
 	var expiresAt *time.Time
 	if req.ExpiresInDays != nil {
 		days := *req.ExpiresInDays
@@ -464,7 +474,7 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		t := s.clock().UTC().Add(time.Duration(days) * 24 * time.Hour)
 		expiresAt = &t
 	}
-	token, meta := s.store.CreateAPITokenWithOptions(account.ID, name, s.clock().UTC(), scopes, expiresAt)
+	token, meta := s.store.CreateAPITokenWithPolicy(account.ID, name, s.clock().UTC(), scopes, expiresAt, allowedIPs)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"token":      token,
 		"token_info": meta,

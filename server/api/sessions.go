@@ -1,12 +1,88 @@
 package api
 
 import (
+	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/knotia-project/knotia/server/interop"
 	"github.com/knotia-project/knotia/server/model"
 )
+
+const maxTokenAllowedIPs = 20
+
+// normalizeTokenAllowedIPs validates and canonicalizes a token IP allowlist.
+// Bare IPs become single-host CIDRs; duplicate entries are removed.
+func normalizeTokenAllowedIPs(raw []string) ([]string, error) {
+	out := make([]string, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, item := range raw {
+		v := strings.TrimSpace(item)
+		if v == "" {
+			continue
+		}
+		var normalized string
+		if strings.Contains(v, "/") {
+			_, network, err := net.ParseCIDR(v)
+			if err != nil {
+				return nil, fmt.Errorf("%w: invalid allowed_ips entry %q", interop.ErrInvalidInput, v)
+			}
+			normalized = network.String()
+		} else {
+			ip := net.ParseIP(v)
+			if ip == nil {
+				return nil, fmt.Errorf("%w: invalid allowed_ips entry %q", interop.ErrInvalidInput, v)
+			}
+			if v4 := ip.To4(); v4 != nil {
+				normalized = v4.String() + "/32"
+			} else {
+				normalized = ip.String() + "/128"
+			}
+		}
+		if seen[normalized] {
+			continue
+		}
+		seen[normalized] = true
+		out = append(out, normalized)
+	}
+	if len(out) > maxTokenAllowedIPs {
+		return nil, fmt.Errorf("%w: allowed_ips supports at most %d entries", interop.ErrInvalidInput, maxTokenAllowedIPs)
+	}
+	return out, nil
+}
+
+// tokenIPAllowed reports whether an API token with an allowlist may be used
+// from the given client address. Tokens without allowed_ips are unrestricted.
+func tokenIPAllowed(token *model.APIToken, rawIP string) bool {
+	if len(token.AllowedIPs) == 0 {
+		return true
+	}
+	raw := strings.TrimSpace(rawIP)
+	ip := net.ParseIP(raw)
+	if ip == nil {
+		if host, _, err := net.SplitHostPort(raw); err == nil {
+			ip = net.ParseIP(host)
+		}
+	}
+	if ip == nil {
+		return false
+	}
+	for _, entry := range token.AllowedIPs {
+		entry = strings.TrimSpace(entry)
+		if strings.Contains(entry, "/") {
+			if _, network, err := net.ParseCIDR(entry); err == nil && network.Contains(ip) {
+				return true
+			}
+			continue
+		}
+		if parsed := net.ParseIP(entry); parsed != nil && parsed.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
 
 func (s *Server) sessionMetaForRequest(r *http.Request) model.SessionMeta {
 	return model.SessionMeta{
@@ -168,6 +244,10 @@ func (s *Server) enforceAPITokenAccess(token *model.APIToken, r *http.Request) e
 	if !tokenAllowsRequest(token, r) {
 		return newAPIError(http.StatusForbidden, "insufficient_token_scope",
 			"this API token does not have permission for this request")
+	}
+	if !tokenIPAllowed(token, clientIP(r)) {
+		return newAPIError(http.StatusForbidden, "token_ip_not_allowed",
+			"this API token is not allowed from this IP address")
 	}
 	return nil
 }

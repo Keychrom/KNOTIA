@@ -8988,3 +8988,14 @@ textarea {
 	flex-wrap: wrap;
 	flex-shrink: 0;
 }
+
+/* ---------- v0.8.78: API token IP allowlists ---------- */
+
+.token-form-extended .token-ip-input {
+	flex-basis: 240px;
+	min-width: 200px;
+}
+
+.token-ip-hint {
+	margin: 6px 0 10px;
+}

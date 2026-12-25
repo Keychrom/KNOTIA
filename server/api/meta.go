@@ -84,7 +84,7 @@ var apiEndpointDocs = []apiEndpointDoc{
 	{"DELETE", "/api/v1/media/{id}", "Media", "required", "Delete an owned media object."},
 	{"GET", "/media/{id}", "Media", "public", "Serve an uploaded media object."},
 	// Discovery & social
-	{"GET", "/api/v1/search", "Discovery", "public", "Search posts and accounts. Query: q, protocol, scope."},
+		{"GET", "/api/v1/search", "Discovery", "optional", "Search posts, accounts and tags with q operators (from/has/is/since/until/protocol/sort, -exclude, quoted phrases) and matching query parameters."},
 	{"GET", "/api/v1/trends", "Discovery", "public", "Trending hashtags."},
 	{"GET", "/api/v1/tags/{tag}", "Discovery", "optional", "Hashtag page: latest or popular posts, protocol counts and related tags. Query: sort=latest|popular."},
 	{"GET", "/api/v1/notifications", "Social", "required", "List notifications."},

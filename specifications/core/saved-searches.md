@@ -34,3 +34,14 @@ stores it.
 Implementation: `server/model/saved_search.go`,
 `server/store/saved_searches.go`, `server/api/saved_searches.go`, Web UI
 `+page.svelte`.
+
+## Saved searches with advanced operators (v0.8.68)
+
+- Saved queries may contain search operators recognized by `GET /api/v1/search`
+  (`from:`, `has:`, `is:`, `since:`, `until:`, `protocol:`, `sort:`,
+  `-exclude`, quoted phrases). The web UI's 「この検索を保存」 serializes
+  active filter-panel values into this query string (up to the 200-character
+  saved-search limit).
+- Applying a saved search clears the filter panel and runs the saved query
+  string, so the server parses the operators and returns the same results.
+  See `core/search.md`.

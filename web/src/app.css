@@ -8258,3 +8258,63 @@ textarea {
 		scroll-behavior: auto !important;
 	}
 }
+
+/* ---------- v0.8.68: advanced search filters & result tabs ---------- */
+
+.search-filter-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0 20px 4px;
+}
+
+.search-filters-card {
+	margin: 8px 20px 0;
+	padding: 12px 14px;
+	border: 1px solid var(--border);
+	border-radius: 14px;
+	background: var(--bg-elev);
+}
+
+.search-filter-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	gap: 10px 12px;
+}
+
+.search-filter-grid .field {
+	margin: 0;
+}
+
+.search-operator-hint {
+	margin: 10px 0 0;
+	line-height: 1.8;
+}
+
+.search-operator-hint code {
+	font-size: 11px;
+	background: var(--bg-elev-2);
+	padding: 1px 5px;
+	border-radius: 5px;
+	margin-right: 2px;
+}
+
+.search-result-tabs {
+	margin: 4px 20px 10px;
+}
+
+@media (max-width: 760px) {
+	.search-filter-bar,
+	.search-filters-card,
+	.search-result-tabs {
+		margin-left: 12px;
+		margin-right: 12px;
+	}
+	.search-filter-grid {
+		grid-template-columns: 1fr;
+	}
+	.search-filters-card .composer-row button {
+		flex: 1;
+	}
+}

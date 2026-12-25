@@ -467,7 +467,14 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.67 — Global UI motion system & appearance toggle (current)
+## v0.8.68 — Advanced search: operators, filters, sorting & result tabs (current)
+
+- [x] Query parser (`server/api/search.go`): tokenizer with `"quoted phrases"`, `-exclusions`, operators `from:`, `has:` (media/image/video/audio/poll/quote/cw), `is:` (reply/original/quote), `since:`/`until:` (date or RFC3339), `protocol:`, `sort:`; merged with URL parameters `from/has/is/since/until/protocol/sort`; strict validation (`400 invalid_input`)
+- [x] Search handler rewritten: filters all non-deleted posts by terms/excludes/author/date/has/is/protocol/scope, applies viewer mute/block filter, sorts latest/oldest, returns `post_total` and `parsed`; account search seeded by `from` or first term with term/exclude filtering; tag aggregation preserved
+- [x] Frontend search view: 絞り込み panel toggled from toolbar with active count (author, kind, post type, protocol, date range, sort), operator hints, result tabs (all/posts/accounts/tags), tag chips, total counts, saved searches serialize active filters as operators
+- [x] Tests in `server/api/search_advanced_test.go`; spec `core/search.md`, saved-searches note, READMEs/roadmap, meta description; release `0.8.68.json`; svelte-check + build + full Go tests; temp UI verification
+
+## v0.8.67 — Global UI motion system & appearance toggle
 
 - [x] CSS motion system (`web/src/app.css`): keyframes `knotia-fade-in/fade-up/fade-down/pop-in/window-in/drawer-left/pill-pop`, timing variables (140/220/340ms), `backwards` fill for entry animations
 - [x] Coverage: section/view fade, post/notification/log entry, settings/admin card & overview stat-card/alert stagger, modal/window/lightbox/mobile-drawer entrances, banners/pills/panels, hover lift + press scale on buttons/chips/nav/tabs, avatar and nav-icon hover, form control transitions

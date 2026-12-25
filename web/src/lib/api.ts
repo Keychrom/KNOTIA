@@ -2193,16 +2193,36 @@ export const api = {
 			method: 'POST',
 			body: JSON.stringify({ target })
 		}),
-	search: (q: string, params: { protocol?: string; scope?: string } = {}) => {
+	search: (
+		q: string,
+		params: {
+			protocol?: string;
+			scope?: string;
+			from?: string;
+			has?: string;
+			is?: string;
+			since?: string;
+			until?: string;
+			sort?: string;
+			limit?: number;
+		} = {}
+	) => {
 		const query = new URLSearchParams({ q });
-		if (params.protocol) query.set('protocol', params.protocol);
-		if (params.scope) query.set('scope', params.scope);
+		for (const key of ['protocol', 'scope', 'from', 'has', 'is', 'since', 'until', 'sort'] as const) {
+			const value = params[key];
+			if (value) query.set(key, value);
+		}
+		if (params.limit) query.set('limit', String(params.limit));
 		return request<{
+			query: string;
+			text?: string;
 			posts: PostView[];
 			count: number;
+			post_total?: number;
 			accounts: Account[];
 			account_count: number;
 			tags: { name: string; count: number }[];
+			parsed?: Record<string, unknown>;
 		}>(`/api/v1/search?${query.toString()}`);
 	},
 	feeds: () => request<{ feeds: FeedInfo[]; count: number }>('/api/v1/feeds'),

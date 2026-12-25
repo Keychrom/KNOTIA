@@ -795,7 +795,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.67');
+	let currentVersion = $state('0.8.68');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -942,6 +942,17 @@
 	let searchQuery = $state('');
 	let searchResults = $state<PostView[] | null>(null);
 	let searchAccounts = $state<Account[]>([]);
+	let searchTags = $state<{ name: string; count: number }[]>([]);
+	let searchTotal = $state(0);
+	let searchFrom = $state('');
+	let searchHas = $state('');
+	let searchIs = $state('');
+	let searchSince = $state('');
+	let searchUntil = $state('');
+	let searchProtocol = $state('');
+	let searchSort = $state<'latest' | 'oldest'>('latest');
+	let searchFiltersOpen = $state(false);
+	let searchResultTab = $state<'all' | 'posts' | 'accounts' | 'tags'>('all');
 	let notifFilter = $state('');
 	let notifTypeFilter = $state('all');
 	let profilePosts = $state<PostView[]>([]);
@@ -3519,12 +3530,51 @@
 		}
 	}
 
+	function searchFilterParams() {
+		return {
+			from: searchFrom.trim() || undefined,
+			has: searchHas || undefined,
+			is: searchIs || undefined,
+			since: searchSince || undefined,
+			until: searchUntil || undefined,
+			protocol: searchProtocol || undefined,
+			sort: searchSort !== 'latest' ? searchSort : undefined
+		};
+	}
+
+	function searchFilterCount(): number {
+		return [searchFrom.trim(), searchHas, searchIs, searchSince, searchUntil, searchProtocol].filter(Boolean).length +
+			(searchSort !== 'latest' ? 1 : 0);
+	}
+
+	function applySearchResponse(res: {
+		posts?: PostView[];
+		accounts?: Account[];
+		tags?: { name: string; count: number }[];
+		post_total?: number;
+	}) {
+		searchResults = res.posts ?? [];
+		searchAccounts = res.accounts ?? [];
+		searchTags = res.tags ?? [];
+		searchTotal = res.post_total ?? searchResults.length;
+	}
+
+	function resetSearchFilters() {
+		searchFrom = '';
+		searchHas = '';
+		searchIs = '';
+		searchSince = '';
+		searchUntil = '';
+		searchProtocol = '';
+		searchSort = 'latest';
+		if (searchQuery.trim()) void doSearch();
+	}
+
 	async function reloadSearchResults() {
 		const q = searchQuery.trim();
 		if (!q) return;
-		const res = await api.search(q);
-		searchResults = res.posts ?? [];
-		searchAccounts = res.accounts ?? [];
+		const res = await api.search(q, searchFilterParams());
+		applySearchResponse(res);
 	}
 
 	async function reloadAfterSafetyChange() {
@@ -3877,6 +3927,17 @@
 		mutedKeywords = [];
 		blockedAccounts = [];
 		searchResults = null;
+		searchAccounts = [];
+		searchTags = [];
+		searchTotal = 0;
+		searchFrom = '';
+		searchHas = '';
+		searchIs = '';
+		searchSince = '';
+		searchUntil = '';
+		searchProtocol = '';
+		searchSort = 'latest';
+		searchResultTab = 'all';
 		composerDeliveries = [];
 		composerAttachments = [];
 		lastDeliveries = [];
@@ -9417,9 +9478,25 @@
 		}
 	}
 
+	function currentSearchSavedQuery(): string {
+		const parts = [searchQuery.trim()];
+		if (searchFrom.trim()) parts.push(`from:${searchFrom.trim()}`);
+		if (searchHas) parts.push(`has:${searchHas}`);
+		if (searchIs) parts.push(`is:${searchIs}`);
+		if (searchSince) parts.push(`since:${searchSince}`);
+		if (searchUntil) parts.push(`until:${searchUntil}`);
+		if (searchProtocol) parts.push(`protocol:${searchProtocol}`);
+		if (searchSort === 'oldest') parts.push('sort:oldest');
+		return parts.filter(Boolean).join(' ').trim();
+	}
+
 	async function saveCurrentSearch() {
-		const query = searchQuery.trim();
+		const query = currentSearchSavedQuery();
 		if (!query) return;
+		if ([...query].length > 200) {
+			error = '検索条件が長すぎます（保存できる検索は200文字までです）。';
+			return;
+		}
 		error = '';
 		notice = '';
 		try {
@@ -9432,6 +9509,13 @@
 	}
 
 	async function applySavedSearch(search: SavedSearchInfo) {
+		searchFrom = '';
+		searchHas = '';
+		searchIs = '';
+		searchSince = '';
+		searchUntil = '';
+		searchProtocol = '';
+		searchSort = 'latest';
 		searchQuery = search.query;
 		await doSearch();
 	}
@@ -10787,13 +10871,15 @@
 		if (!q) {
 			searchResults = null;
 			searchAccounts = [];
+			searchTags = [];
+			searchTotal = 0;
 			return;
 		}
 		view = 'search';
 		try {
-			const res = await api.search(q);
-			searchResults = res.posts ?? [];
-			searchAccounts = res.accounts ?? [];
+			const res = await api.search(q, searchFilterParams());
+			applySearchResponse(res);
+			searchResultTab = 'all';
 		} catch (e) {
 			error = describeError(e);
 		}
@@ -10817,6 +10903,9 @@
 		searchQuery = '';
 		searchResults = null;
 		searchAccounts = [];
+		searchTags = [];
+		searchTotal = 0;
+		searchResultTab = 'all';
 	}
 
 	async function markAllRead() {
@@ -13479,9 +13568,101 @@
 							void doSearch();
 						}}>
 						<Icon name="search" size={18} />
-						<input bind:value={searchQuery} placeholder="投稿・ユーザー・タグを検索" aria-label="検索" />
+						<input
+							bind:value={searchQuery}
+							placeholder="投稿・ユーザー・タグを検索（演算子対応）"
+							aria-label="検索" />
 						<button class="primary sm" type="submit">検索</button>
 					</form>
+					<div class="search-filter-bar">
+						<button
+							class="ghost sm {searchFiltersOpen ? 'active' : ''}"
+							type="button"
+							onclick={() => (searchFiltersOpen = !searchFiltersOpen)}>
+							<Icon name="sliders" size={14} /> 絞り込み{searchFilterCount() > 0 ? `（${searchFilterCount()}）` : ''}
+						</button>
+						{#if searchFilterCount() > 0}
+							<span class="muted small">条件を適用中</span>
+							<button class="link-btn" type="button" onclick={resetSearchFilters}>条件をクリア</button>
+						{/if}
+					</div>
+					{#if searchFiltersOpen}
+						<div class="search-filters-card">
+							<div class="search-filter-grid">
+								<label class="field">
+									投稿者
+									<input bind:value={searchFrom} placeholder="username または @user@domain" autocomplete="off" />
+								</label>
+								<label class="field">
+									種類
+									<select bind:value={searchHas}>
+										<option value="">すべて</option>
+										<option value="media">メディアあり</option>
+										<option value="image">画像</option>
+										<option value="video">動画</option>
+										<option value="audio">音声</option>
+										<option value="poll">投票</option>
+										<option value="quote">引用</option>
+										<option value="cw">CW あり</option>
+									</select>
+								</label>
+								<label class="field">
+									投稿タイプ
+									<select bind:value={searchIs}>
+										<option value="">すべて</option>
+										<option value="original">オリジナル</option>
+										<option value="reply">返信</option>
+										<option value="quote">引用</option>
+									</select>
+								</label>
+								<label class="field">
+									プロトコル
+									<select bind:value={searchProtocol}>
+										<option value="">すべて</option>
+										{#each ['knotia', 'activitypub', 'nostr', 'atproto', 'concrnt', 'matrix'] as proto}
+											<option value={proto}>{protocolLabel(proto)}</option>
+										{/each}
+									</select>
+								</label>
+								<label class="field">
+									開始日
+									<input type="date" bind:value={searchSince} />
+								</label>
+								<label class="field">
+									終了日
+									<input type="date" bind:value={searchUntil} />
+								</label>
+								<label class="field">
+									並び順
+									<select bind:value={searchSort}>
+										<option value="latest">新しい順</option>
+										<option value="oldest">古い順</option>
+									</select>
+								</label>
+							</div>
+							<div class="composer-row">
+								<span class="spacer"></span>
+								<button class="ghost sm" type="button" onclick={resetSearchFilters}>条件をクリア</button>
+								<button class="primary sm" type="button" onclick={() => void doSearch()} disabled={!searchQuery.trim()}>
+									条件で検索
+								</button>
+							</div>
+							<p class="muted small search-operator-hint">
+								演算子も使えます:
+								<code>from:user</code>
+								<code>has:media</code>
+								<code>has:image</code>
+								<code>has:poll</code>
+								<code>is:reply</code>
+								<code>is:original</code>
+								<code>since:2026-01-01</code>
+								<code>until:2026-12-31</code>
+								<code>protocol:nostr</code>
+								<code>-除外語</code>
+								<code>"フレーズ"</code>
+							</p>
+						</div>
+					{/if}
 					{#if savedSearches.length > 0 || searchQuery.trim()}
 						<div class="saved-search-bar">
 							{#if savedSearches.length > 0}
@@ -13503,10 +13684,47 @@
 					{/if}
 					{#if searchResults !== null}
 						<div class="section-bar">
-							<span>「{searchQuery}」の検索結果 — 投稿 {searchResults.length} 件 / アカウント {searchAccounts.length} 件</span>
+							<span>
+								「{searchQuery}」の検索結果 — 投稿 {searchTotal} 件 / アカウント {searchAccounts.length} 件 / タグ {searchTags.length} 件
+								{#if searchTotal > searchResults.length}（{searchResults.length} 件を表示）{/if}
+							</span>
 							<button class="ghost sm" onclick={clearSearch}>クリア</button>
 						</div>
-						{#if searchAccounts.length > 0}
+						<div class="search-result-tabs chips" role="tablist" aria-label="検索結果の種類">
+							<button
+								class="chip mini {searchResultTab === 'all' ? 'active' : ''}"
+								role="tab"
+								aria-selected={searchResultTab === 'all'}
+								onclick={() => (searchResultTab = 'all')}>すべて</button>
+							<button
+								class="chip mini {searchResultTab === 'posts' ? 'active' : ''}"
+								role="tab"
+								aria-selected={searchResultTab === 'posts'}
+								onclick={() => (searchResultTab = 'posts')}>投稿 {searchTotal}</button>
+							<button
+								class="chip mini {searchResultTab === 'accounts' ? 'active' : ''}"
+								role="tab"
+								aria-selected={searchResultTab === 'accounts'}
+								onclick={() => (searchResultTab = 'accounts')}>アカウント {searchAccounts.length}</button>
+							<button
+								class="chip mini {searchResultTab === 'tags' ? 'active' : ''}"
+								role="tab"
+								aria-selected={searchResultTab === 'tags'}
+								onclick={() => (searchResultTab = 'tags')}>タグ {searchTags.length}</button>
+						</div>
+						{#if (searchResultTab === 'all' || searchResultTab === 'tags') && searchTags.length > 0}
+							<div class="settings-card" style="margin: 12px 16px 0">
+								<h2>タグ</h2>
+								<div class="chips">
+									{#each searchTags as tag (tag.name)}
+										<button class="chip mini" type="button" onclick={() => searchTag(tag.name)}>
+											{tag.name} <span class="muted">{tag.count}</span>
+										</button>
+									{/each}
+								</div>
+							</div>
+						{/if}
+						{#if (searchResultTab === 'all' || searchResultTab === 'accounts') && searchAccounts.length > 0}
 							<div class="settings-card" style="margin: 12px 16px 0">
 								<h2>アカウント</h2>
 								{#each searchAccounts as acc (acc.id)}
@@ -13520,10 +13738,21 @@
 								{/each}
 							</div>
 						{/if}
-						{#each searchResults as post (post.id)}
-							{@render postCard(post)}
-						{/each}
-						{#if searchResults.length === 0 && searchAccounts.length === 0}
+						{#if searchResultTab === 'all' || searchResultTab === 'posts'}
+							{#each searchResults as post (post.id)}
+								{@render postCard(post)}
+							{/each}
+							{#if searchResults.length === 0 && searchResultTab === 'posts'}
+								<p class="empty">該当する投稿はありません。</p>
+							{/if}
+						{/if}
+						{#if searchResultTab === 'accounts' && searchAccounts.length === 0}
+							<p class="empty">該当するアカウントはありません。</p>
+						{/if}
+						{#if searchResultTab === 'tags' && searchTags.length === 0}
+							<p class="empty">該当するタグはありません。</p>
+						{/if}
+						{#if searchResults.length === 0 && searchAccounts.length === 0 && searchTags.length === 0}
 							<p class="empty">該当する結果はありません。</p>
 						{/if}
 					{:else}

@@ -1158,9 +1158,13 @@ type searchTagCount struct {
 }
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	filters, err := parseSearchFilters(strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query())
+	if err != nil {
+		s.writeError(w, err)
+		return
+	}
 	limit := queryInt(r, "limit", 50, 1, 200)
-	protocol := model.Protocol(strings.ToLower(strings.TrimSpace(r.URL.Query().Get("protocol"))))
+	protocol := filters.Protocol
 	if protocol != "" && !protocol.Valid() {
 		if _, ok := s.router.Adapter(protocol); !ok {
 			s.writeError(w, fmt.Errorf("%w: unknown protocol %q", interop.ErrInvalidInput, protocol))
@@ -1173,33 +1177,49 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	viewerID := s.optionalAccountID(r)
-	posts := s.store.SearchPosts(q, 0)
-	if protocol != "" || scope == "local" {
-		filtered := make([]model.Post, 0, len(posts))
-		for _, p := range posts {
+	posts := make([]model.Post, 0)
+	totalMatches := 0
+	if !filters.isBlank() {
+		all := s.store.ListTimeline(0, "")
+		matched := make([]model.Post, 0)
+		for _, p := range all {
 			if protocol != "" && p.Source.Protocol != protocol {
 				continue
 			}
 			if scope == "local" && p.Author.LocalAccountID == "" {
 				continue
 			}
-			filtered = append(filtered, p)
+			if !filters.matchesPost(p) {
+				continue
+			}
+			matched = append(matched, p)
 		}
-		posts = filtered
-	}
-	posts = s.filterPostsForViewer(posts, viewerID)
-	if len(posts) > limit {
-		posts = posts[:limit]
+		matched = s.filterPostsForViewer(matched, viewerID)
+		totalMatches = len(matched)
+		sortSearchPosts(matched, filters.Sort)
+		if len(matched) > limit {
+			matched = matched[:limit]
+		}
+		posts = matched
 	}
 	views := s.postViewsFor(posts, viewerID)
-	accounts := s.store.SearchAccounts(q, limit)
 	viewerFilter := s.buildViewerFilter(viewerID)
-	accountViews := make([]accountView, 0, len(accounts))
-	for i := range accounts {
-		if viewerFilter.active() && authorMatchesKeys(model.AuthorFromAccount(&accounts[i]), viewerFilter.actorKeys) {
-			continue
+	accountViews := make([]accountView, 0)
+	if seed := filters.accountSeed(); seed != "" {
+		candidates := s.store.SearchAccounts(seed, 0)
+		for i := range candidates {
+			acct := &candidates[i]
+			if viewerFilter.active() && authorMatchesKeys(model.AuthorFromAccount(acct), viewerFilter.actorKeys) {
+				continue
+			}
+			if !filters.matchesAccount(*acct) {
+				continue
+			}
+			accountViews = append(accountViews, s.accountView(acct))
+			if len(accountViews) >= limit {
+				break
+			}
 		}
-		accountViews = append(accountViews, s.accountView(&accounts[i]))
 	}
 	tagCounts := make(map[string]int)
 	tagNames := make(map[string]string)
@@ -1227,13 +1247,18 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return tags[i].Name < tags[j].Name
 	})
 	writeJSON(w, http.StatusOK, map[string]any{
-		"query":         q,
+		"query":         filters.Raw,
+		"text":          strings.Join(filters.Terms, " "),
 		"scope":         scope,
+		"protocol":      protocol,
+		"sort":          filters.Sort,
 		"posts":         views,
 		"count":         len(views),
+		"post_total":    totalMatches,
 		"accounts":      accountViews,
 		"account_count": len(accountViews),
 		"tags":          tags,
+		"parsed":        filters.parsedJSON(protocol),
 	})
 }
 

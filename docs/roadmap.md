@@ -467,7 +467,15 @@ in the in-app 更新履歴 page (`/updates`) with a dedicated page per version
 - [x] Mobile layout polish: safe-area insets, larger post action touch targets, tighter post/composer spacing, horizontal scroll header tabs, responsive media grid; settings/admin windows switch from a cramped 72px icon rail to horizontal scrollable top tabs with sticky sub-tabs
 - [x] Spec (`core/web-pwa.md`), READMEs and release notes `server/release/releases/0.8.32.json`; Svelte check/build and full Go tests verified
 
-## v0.8.95 — Settings & admin page layout refresh (current)
+## v0.8.96 — Vertical subcategory navigation (current)
+
+- [x] Settings: restored vertical `.window-sublist` child lists under active parent pages (links/appearance/security/safety/protocols/data) and restored single-active-card `subpage-hidden` switching (removed 0.8.95 anchor-card classes); switching a child card resets content scroll to top and preserves deep links
+- [x] Settings in-page horizontal `.settings-subtabs` hidden on desktop (visible only on mobile detail screens where the sidebar is hidden)
+- [x] Admin: added vertical `.window-sublist` child lists under active grouped pages (users/registration, reports/feedback/audit, deliveries/federation/relays, plugins/emojis/webhooks); each panel now renders only when its tab is active (`adminTab === tab && hasAdminScope(scope)`) instead of all panels connected; admin subtabs hidden on desktop, shown on mobile; 7-page structure, scope filtering, count badges, page-title header and mobile master–detail preserved
+- [x] Simplified settings/admin navigation functions (`selectSettingsSub` selects card + scroll top; `selectAdminTab` switches panel + scroll top; `selectAdminPage` opens first permitted tab); CSS v0.8.96 keeps `.admin-panel-anchor` stack and hides `.settings-subtabs` on desktop
+- [x] Svelte check (0/0) + production build + full Go tests; temp browser verified settings vertical sublists for 認証・API (5 items) and 連携・Identity (6 items), single visible card (2段階認証 → メールアドレス), horizontal tabs display:none on desktop; admin vertical sublists for モデレーション (通報/フィードバック/監査ログ) and 拡張機能 (プラグイン/カスタム絵文字/Webhook), single visible panel, horizontal display:none; web-pwa §54, READMEs/roadmap, release `0.8.96.json`
+
+## v0.8.95 — Settings & admin page layout refresh
 
 - [x] Settings sidebar shows only grouped top-level pages (removed nested `.window-sublist` child lists); all child setting cards in the active page render continuously instead of being hidden by `subpage-hidden`
 - [x] Sticky in-page horizontal subtabs scroll the settings content to `settings-anchor-<key>` cards and mark the clicked item active; deep links via `selectSettingsSection(section, sub)` open the page and scroll to the target card

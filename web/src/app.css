@@ -1916,15 +1916,11 @@ img.avatar {
 }
 
 .settings-subtabs {
-	position: sticky;
-	top: -16px;
-	z-index: 6;
-	display: flex;
+	display: none;
 	flex-wrap: wrap;
 	gap: 6px;
-	margin: -16px -18px 14px;
-	padding: 12px 18px 10px;
-	background: var(--bg);
+	margin-bottom: 12px;
+	padding-bottom: 10px;
 	border-bottom: 1px solid var(--border);
 }
 
@@ -3306,6 +3302,7 @@ img.avatar {
 		padding: 12px 12px calc(20px + env(safe-area-inset-bottom));
 	}
 	.settings-subtabs {
+		display: flex;
 		position: sticky;
 		top: -12px;
 		z-index: 5;
@@ -9497,24 +9494,11 @@ textarea {
 	}
 }
 
-/* ---------- v0.8.95: connected settings/admin pages with in-page tabs ---------- */
-
-.settings-anchor-card,
-.admin-panel-anchor {
-	scroll-margin-top: 64px;
-}
+/* ---------- v0.8.96: vertical subcategory navigation in settings/admin ---------- */
 
 .admin-panel-anchor {
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
 	min-width: 0;
-}
-
-.admin-subtabs {
-	margin-bottom: 0;
-}
-
-.admin-subtabs + .admin-panel-anchor {
-	margin-top: 0;
 }

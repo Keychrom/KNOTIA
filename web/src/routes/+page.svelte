@@ -836,7 +836,7 @@
 	let updatesLoaded = $state(false);
 	let updatesLoading = $state(false);
 	let updatesError = $state('');
-	let currentVersion = $state('0.8.95');
+	let currentVersion = $state('0.8.96');
 	let updateDetailVersion = $state<string | null>(null);
 	let expandedUpdates = $state<string[]>([]);
 	let updatesReturnView = $state<
@@ -8084,19 +8084,10 @@
 		}
 	}
 
-	function scrollContainerToAnchor(container: HTMLElement | null, anchorId: string, offset = 56) {
-		if (!container) return;
-		const el = document.getElementById(anchorId);
-		if (!el) return;
-		const top =
-			el.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - offset;
-		container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-	}
-
 	async function selectSettingsSub(key: string) {
 		settingsSub = key;
 		await tick();
-		scrollContainerToAnchor(settingsContentEl, `settings-anchor-${key}`);
+		settingsContentEl?.scrollTo({ top: 0 });
 	}
 
 	function selectSettingsSection(section: SettingsSection, sub?: string) {
@@ -8108,28 +8099,18 @@
 			void loadSessions();
 		}
 		const items = settingsSubItems(section);
-		let targetSub = '';
 		if (items.length === 0) {
 			settingsSub = '';
 			if (section === 'feedback') void loadMyFeedback();
 			if (section === 'notifications') void loadPushSettings();
 		} else if (sub && items.some((item) => item.key === sub)) {
 			settingsSub = sub;
-			targetSub = sub;
 		} else if (!items.some((item) => item.key === settingsSub)) {
 			settingsSub = items[0].key;
-			targetSub = items[0].key;
-		} else if (sectionChanged) {
-			targetSub = settingsSub;
 		}
-		void tick().then(() => {
-			if (settingsSection !== section) return;
-			if (targetSub) {
-				scrollContainerToAnchor(settingsContentEl, `settings-anchor-${targetSub}`);
-			} else if (settingsContentEl) {
-				settingsContentEl.scrollTo({ top: 0 });
-			}
-		});
+		if (sectionChanged || sub) {
+			void tick().then(() => settingsContentEl?.scrollTo({ top: 0 }));
+		}
 	}
 
 	async function openSettings(section?: SettingsSection, sub?: string) {
@@ -8289,20 +8270,16 @@
 		if (tabs.includes('emojis')) void loadAdminEmojis();
 	}
 
-	async function scrollAdminToTab(tab: AdminTab) {
-		await tick();
-		scrollContainerToAnchor(adminContentEl, `admin-anchor-${tab}`);
-	}
-
-	function selectAdminTab(tab: AdminTab, opts?: { scroll?: boolean }) {
+	function selectAdminTab(tab: AdminTab) {
 		if (!adminTabAllowed(tab)) {
 			error = 'この管理ページを表示する権限がありません。';
 			return;
 		}
+		const changed = adminTab !== tab;
 		adminTab = tab;
 		mobileAdminDetail = true;
 		loadAdminPageData(adminVisibleTabs(adminPageForTab(tab)));
-		if (opts?.scroll !== false) void scrollAdminToTab(tab);
+		if (changed) void tick().then(() => adminContentEl?.scrollTo({ top: 0 }));
 	}
 
 	function selectAdminPage(page: AdminPage) {
@@ -8311,9 +8288,7 @@
 			error = 'この管理ページを表示する権限がありません。';
 			return;
 		}
-		selectAdminTab(tabs[0], { scroll: false });
-		mobileAdminDetail = true;
-		void tick().then(() => adminContentEl?.scrollTo({ top: 0 }));
+		selectAdminTab(tabs[0]);
 	}
 
 	function adminUpdatedLabel(): string {
@@ -17226,10 +17201,28 @@
 					<button class="window-tab {settingsSection === 'links' ? 'active' : ''}" onclick={() => selectSettingsSection('links')}>
 						<Icon name="key" size={16} /><span>連携・Identity</span><Icon name="chevronRight" size={16} />
 					</button>
+					{#if settingsSection === 'links'}
+						<div class="window-sublist">
+							{#each SETTINGS_SUBS.links as sub (sub.key)}
+								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('links', sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					<div class="window-side-label">表示</div>
 					<button class="window-tab {settingsSection === 'appearance' ? 'active' : ''}" onclick={() => selectSettingsSection('appearance')}>
 						<Icon name="sliders" size={16} /><span>表示設定</span><Icon name="chevronRight" size={16} />
 					</button>
+					{#if settingsSection === 'appearance'}
+						<div class="window-sublist">
+							{#each SETTINGS_SUBS.appearance as sub (sub.key)}
+								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('appearance', sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					<div class="window-side-label">通知</div>
 					<button class="window-tab {settingsSection === 'notifications' ? 'active' : ''}" onclick={() => selectSettingsSection('notifications')}>
 						<Icon name="bell" size={16} /><span>通知・Web Push</span><Icon name="chevronRight" size={16} />
@@ -17238,14 +17231,41 @@
 					<button class="window-tab {settingsSection === 'security' ? 'active' : ''}" onclick={() => selectSettingsSection('security')}>
 						<Icon name="lock" size={16} /><span>認証・API</span><Icon name="chevronRight" size={16} />
 					</button>
+					{#if settingsSection === 'security'}
+						<div class="window-sublist">
+							{#each SETTINGS_SUBS.security as sub (sub.key)}
+								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('security', sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					<div class="window-side-label">安全</div>
 					<button class="window-tab {settingsSection === 'safety' ? 'active' : ''}" onclick={() => selectSettingsSection('safety')}>
 						<Icon name="shield" size={16} /><span>ミュート・ブロック</span><Icon name="chevronRight" size={16} />
 					</button>
+					{#if settingsSection === 'safety'}
+						<div class="window-sublist">
+							{#each SETTINGS_SUBS.safety as sub (sub.key)}
+								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('safety', sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					<div class="window-side-label">連合</div>
 					<button class="window-tab {settingsSection === 'protocols' ? 'active' : ''}" onclick={() => selectSettingsSection('protocols')}>
 						<Icon name="globe" size={16} /><span>プロトコル・配信</span><Icon name="chevronRight" size={16} />
 					</button>
+					{#if settingsSection === 'protocols'}
+						<div class="window-sublist">
+							{#each SETTINGS_SUBS.protocols as sub (sub.key)}
+								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('protocols', sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					<div class="window-side-label">データ</div>
 					<button class="window-tab {settingsSection === 'media' ? 'active' : ''}" onclick={() => selectSettingsSection('media')}>
 						<Icon name="image" size={16} /><span>メディアライブラリ</span><Icon name="chevronRight" size={16} />
@@ -17253,6 +17273,15 @@
 					<button class="window-tab {settingsSection === 'data' ? 'active' : ''}" onclick={() => selectSettingsSection('data')}>
 						<Icon name="download" size={16} /><span>データ・移行</span><Icon name="chevronRight" size={16} />
 					</button>
+					{#if settingsSection === 'data'}
+						<div class="window-sublist">
+							{#each SETTINGS_SUBS.data as sub (sub.key)}
+								<button class="window-subtab {settingsSub === sub.key ? 'active' : ''}" onclick={() => selectSettingsSection('data', sub.key)}>
+									{sub.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 					<div class="window-side-label">サポート</div>
 					<button class="window-tab {settingsSection === 'feedback' ? 'active' : ''}" onclick={() => selectSettingsSection('feedback')}>
 						<Icon name="feedback" size={16} /><span>フィードバック</span><Icon name="chevronRight" size={16} />
@@ -17423,7 +17452,7 @@
 						</div>
 					{:else if settingsSection === 'appearance'}
 						<div class="window-section">
-							<div class="settings-card settings-anchor-card" id="settings-anchor-theme" data-settings-sub="theme">
+							<div class="settings-card {settingsSub === 'theme' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="image" size={16} /> テーマ・外観</h2>
 									<p class="muted small">表示設定はこのブラウザー（localStorage）に保存されます。</p>
 									<div class="field">
@@ -17536,7 +17565,7 @@
 										{/if}
 									</div>
 								</div>
-							<div class="settings-card settings-anchor-card" id="settings-anchor-navigation" data-settings-sub="navigation">
+							<div class="settings-card {settingsSub === 'navigation' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="sliders" size={16} /> ナビゲーション</h2>
 								<p class="muted small">
 									サイドバーとモバイルの下部バーに表示する項目の並び替え・追加・削除と、メッセージ画面のサービスレールに表示するサービスの切り替えができます。変更はこのブラウザー（localStorage）に保存されます。
@@ -17765,7 +17794,7 @@
 						</div>
 					{:else if settingsSection === 'links'}
 						<div class="window-section">
-								<div class="settings-card settings-anchor-card" id="settings-anchor-identity" data-settings-sub="identity">
+								<div class="settings-card {settingsSub === 'identity' ? '' : 'subpage-hidden'}">
 									<h2>リンク済み Identity</h2>
 									{#each me.linked_identities as li (li.id)}
 										<div class="identity-row">
@@ -17779,7 +17808,7 @@
 										<p class="muted small">連携済みの外部アイデンティティはありません。</p>
 									{/if}
 								</div>
-								<div class="settings-card settings-anchor-card" id="settings-anchor-nostr" data-settings-sub="nostr">
+								<div class="settings-card {settingsSub === 'nostr' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="key" size={16} /> Nostr 署名鍵（クライアント保持）</h2>
 									<p class="muted small">
 										秘密鍵（nsec）はサーバーに送信されず、このブラウザー（localStorage）または NIP-07
@@ -17863,7 +17892,7 @@
 										{/if}
 									</p>
 								</div>
-								<div class="settings-card settings-anchor-card" id="settings-anchor-atproto" data-settings-sub="atproto">
+								<div class="settings-card {settingsSub === 'atproto' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="globe" size={16} /> AT Protocol（Bluesky / PDS）</h2>
 									<p class="muted small">
 										Bluesky または任意の AT Protocol アカウントでログインすると、Identity のリンクと PDS セッションの作成が自動で完了します。
@@ -17951,7 +17980,7 @@
 										テキストは 300 graphemes / 3000 bytes 上限、画像は最大4枚（各2MBまで・ALTテキスト対応）を投稿できます。AT Protocol 投稿の引用（embed）と画像との併用（recordWithMedia）に対応し、動画・音声・投票は未対応です。
 									</p>
 								</div>
-								<div class="settings-card settings-anchor-card" id="settings-anchor-concrnt" data-settings-sub="concrnt">
+								<div class="settings-card {settingsSub === 'concrnt' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="hash" size={16} /> Concrnt</h2>
 									<p class="muted small">
 										Concrnt クライアントのログイン情報をこのブラウザー（localStorage）にのみ保存します。
@@ -18034,7 +18063,7 @@
 										コミュニティを選ぶと、ホームの投稿欄から公開投稿をそのコミュニティにも投稿できます。
 									</p>
 								</div>
-								<div class="settings-card settings-anchor-card" id="settings-anchor-matrix" data-settings-sub="matrix">
+								<div class="settings-card {settingsSub === 'matrix' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="grid" size={16} /> Matrix（クライアント保持）</h2>
 									<p class="muted small">
 										Matrix のホームサーバー URL とアクセストークンをこのブラウザー（localStorage）にのみ保存します。
@@ -18083,7 +18112,7 @@
 									</div>
 								</div>
 						</div>
-								<div class="settings-card settings-anchor-card" id="settings-anchor-chats" data-settings-sub="chats">
+								<div class="settings-card {settingsSub === 'chats' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="feedback" size={16} /> チャット連携（Linoa / Fluxer / Zulip）</h2>
 									<p class="muted small">
 										Linoa などの外部チャットサービスに OAuth でログインし、KNOTIA からコミュニティ・チャンネル・招待・メッセージを管理できます。
@@ -18408,7 +18437,7 @@
 								</div>
 					{:else if settingsSection === 'security'}
 						<div class="window-section">
-								<div class="settings-card settings-anchor-card" id="settings-anchor-twofactor" data-settings-sub="twofactor">
+								<div class="settings-card {settingsSub === 'twofactor' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="shield" size={16} /> 2段階認証（TOTP）</h2>
 									<p class="muted small">
 										認証アプリ（Google Authenticator、1Password など）の6桁コードをパスワードログイン時に要求します。
@@ -18623,7 +18652,7 @@
 										</button>
 									{/if}
 								</div>
-								<div class="settings-card settings-anchor-card" id="settings-anchor-sessions" data-settings-sub="sessions">
+								<div class="settings-card {settingsSub === 'sessions' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="shield" size={16} /> セッション・端末</h2>
 									<p class="muted small">
 										このアカウントでログイン中のセッション一覧です。新しい端末からのログインには「新しい端末」、信頼した端末には「信頼済み」が表示されます。見覚えのないセッションは失効させてください。
@@ -18690,7 +18719,7 @@
 										</div>
 									{/each}
 								</div>
-								<div class="settings-card settings-anchor-card" id="settings-anchor-passkeys" data-settings-sub="passkeys">
+								<div class="settings-card {settingsSub === 'passkeys' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="lock" size={16} /> パスキー（WebAuthn）</h2>
 									{#if !passkeysEnabled}
 										<p class="muted small">
@@ -18717,7 +18746,7 @@
 										</button>
 									{/if}
 								</div>
-								<div class="settings-card settings-anchor-card" id="settings-anchor-email" data-settings-sub="email">
+								<div class="settings-card {settingsSub === 'email' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="mail" size={16} /> メールアドレス</h2>
 									<p class="muted small">
 										メールアドレスを登録・確認すると、ログイン成功時にログイン通知メールを受け取れます。確認コードは登録したアドレスに送信されます（SMTP 設定は管理者が行います）。
@@ -18852,7 +18881,7 @@
 										ログイン通知メールは、確認済みのメールアドレスがある場合にログイン成功時へ送信されます。メールアドレスは公開プロフィールには表示されません。
 									</p>
 								</div>
-								<div class="settings-card settings-anchor-card" id="settings-anchor-tokens" data-settings-sub="tokens">
+								<div class="settings-card {settingsSub === 'tokens' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="key" size={16} /> API トークン</h2>
 									<p class="muted small">
 										トークンには読み取り専用・読み書き・フルアクセス（管理API含む）の権限と有効期限を設定できます。
@@ -18986,7 +19015,7 @@
 						</div>
 					{:else if settingsSection === 'safety'}
 						<div class="window-section">
-							<div class="settings-card settings-anchor-card" id="settings-anchor-mute-keywords" data-settings-sub="mute-keywords">
+							<div class="settings-card {settingsSub === 'mute-keywords' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="bellOff" size={16} /> ミュートしたキーワード</h2>
 								<p class="muted small">
 									投稿本文またはコンテンツ警告にキーワードを含む投稿を、タイムライン・検索・通知・ブックマークから非表示にします（ローカル設定）。
@@ -19012,7 +19041,7 @@
 									<p class="muted small">ミュートしたキーワードはありません。</p>
 								{/if}
 							</div>
-							<div class="settings-card settings-anchor-card" id="settings-anchor-mute-threads" data-settings-sub="mute-threads">
+							<div class="settings-card {settingsSub === 'mute-threads' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="threadMute" size={16} /> ミュートした会話</h2>
 								<p class="muted small">
 									投稿の会話ミュートボタンから追加できます。会話のルート投稿と返信は、タイムライン・検索・通知・ブックマークから非表示になります（ローカル設定）。
@@ -19030,7 +19059,7 @@
 									<p class="muted small">ミュートした会話はありません。</p>
 								{/if}
 							</div>
-							<div class="settings-card settings-anchor-card" id="settings-anchor-mute-accounts" data-settings-sub="mute-accounts">
+							<div class="settings-card {settingsSub === 'mute-accounts' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="bellOff" size={16} /> ミュートしたアカウント</h2>
 								<p class="muted small">
 									投稿のミュートボタンから追加できます。ミュートしたアカウントの投稿は一覧に表示されなくなります。
@@ -19048,7 +19077,7 @@
 									<p class="muted small">ミュートしたアカウントはありません。</p>
 								{/if}
 							</div>
-							<div class="settings-card settings-anchor-card" id="settings-anchor-blocks" data-settings-sub="blocks">
+							<div class="settings-card {settingsSub === 'blocks' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="shield" size={16} /> ブロックしたアカウント</h2>
 								<p class="muted small">
 									ブロックは双方向に投稿を非表示にし、フォロー・返信・リアクション・投票を拒否します（ローカル設定。相手のインスタンスには通知されません）。
@@ -19069,7 +19098,7 @@
 						</div>
 					{:else if settingsSection === 'protocols'}
 						<div class="window-section">
-								<div class="settings-card settings-anchor-card" id="settings-anchor-timeline" data-settings-sub="timeline">
+								<div class="settings-card {settingsSub === 'timeline' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="globe" size={16} /> タイムライン表示</h2>
 									<p class="muted small">
 										ホームのタイムラインに表示する投稿のプロトコルを絞り込みます。カスタム連合タブを開いている間は、そのタブの設定が優先されます。
@@ -19087,7 +19116,7 @@
 										現在: {FILTERS.find((f) => f.value === filterProtocol)?.label ?? 'すべて'}
 									</p>
 								</div>
-								<div class="settings-card settings-anchor-card" id="settings-anchor-capabilities" data-settings-sub="capabilities">
+								<div class="settings-card {settingsSub === 'capabilities' ? '' : 'subpage-hidden'}">
 									<h2><Icon name="globe" size={16} /> 対応プロトコル</h2>
 									<table class="cap-table">
 										<thead>
@@ -19127,7 +19156,7 @@
 									</div>
 								</div>
 								{#if lastDeliveries.length > 0}
-									<div class="settings-card settings-anchor-card" id="settings-anchor-deliveries" data-settings-sub="deliveries">
+									<div class="settings-card {settingsSub === 'deliveries' ? '' : 'subpage-hidden'}">
 										<h2>最近の配信</h2>
 										<div class="delivery-log">
 											{#each lastDeliveries as d (d.id)}
@@ -19292,7 +19321,7 @@
 						</div>
 					{:else if settingsSection === 'data'}
 						<div class="window-section">
-							<div class="settings-card settings-anchor-card" id="settings-anchor-move" data-settings-sub="move">
+							<div class="settings-card {settingsSub === 'move' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="user" size={16} /> アカウント移行（Move）</h2>
 								{#if me.moved_to_handle}
 									<p class="muted small">
@@ -19339,7 +19368,7 @@
 									</button>
 								{/if}
 							</div>
-							<div class="settings-card settings-anchor-card" id="settings-anchor-handover" data-settings-sub="handover">
+							<div class="settings-card {settingsSub === 'handover' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="download" size={16} /> リモート引き継ぎ（旧インスタンスからインポート）</h2>
 								<p class="muted small">
 									別の KNOTIA インスタンスにある旧アカウントのデータを、現在のアカウントへ直接取り込みます。
@@ -19386,7 +19415,7 @@
 									</div>
 								{/if}
 							</div>
-							<div class="settings-card settings-anchor-card" id="settings-anchor-export" data-settings-sub="export">
+							<div class="settings-card {settingsSub === 'export' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="download" size={16} /> アカウントデータのエクスポート</h2>
 								<p class="muted small">
 									プロフィール、ネイティブ投稿、アップロード済みメディア（ファイルデータを含む）、ローカル DM（会話・メッセージ・添付）、
@@ -19398,7 +19427,7 @@
 									{exportBusy ? '準備中…' : 'エクスポートをダウンロード'}
 								</button>
 							</div>
-							<div class="settings-card settings-anchor-card" id="settings-anchor-import" data-settings-sub="import">
+							<div class="settings-card {settingsSub === 'import' ? '' : 'subpage-hidden'}">
 								<h2><Icon name="upload" size={16} /> アーカイブのインポート（移行・復元）</h2>
 								<p class="muted small">
 									別の KNOTIA インスタンス、または以前のエクスポートを現在のアカウントに復元します。
@@ -19492,6 +19521,17 @@
 										onclick={() => selectAdminPage(page.key)}>
 										<Icon name={page.icon} size={16} /><span>{page.label}</span><Icon name="chevronRight" size={16} />
 									</button>
+									{#if adminPageForTab(adminTab) === page.key && adminVisibleTabs(page.key).length > 1}
+										<div class="window-sublist">
+											{#each adminVisibleTabs(page.key) as tab (tab)}
+												<button
+													class="window-subtab {adminTab === tab ? 'active' : ''}"
+													onclick={() => selectAdminTab(tab)}>
+													{adminSubTabLabel(tab)}
+												</button>
+											{/each}
+										</div>
+									{/if}
 								{/if}
 							{/each}
 						{/if}
@@ -19514,7 +19554,7 @@
 					{#if error}<div class="banner error" role="alert">{error}</div>{/if}
 					{#if adminNotice}<div class="banner info" style="margin: 0">{adminNotice}</div>{/if}
 					{#if adminPageForTab(adminTab) === 'overview'}
-						{#if hasAdminScope('overview')}
+						{#if adminTab === 'overview' && hasAdminScope('overview')}
 							<div class="admin-panel-anchor" id="admin-anchor-overview" data-admin-sub="overview">
 						{#if adminOverview}
 							<div class="admin-dashboard-head">
@@ -19726,7 +19766,7 @@
 						{/if}
 					{/if}
 					{#if adminPageForTab(adminTab) === 'accounts'}
-						{#if hasAdminScope('users.read')}
+						{#if adminTab === 'users' && hasAdminScope('users.read')}
 							<div class="admin-panel-anchor" id="admin-anchor-users" data-admin-sub="users">
 						{#if adminUserDetailId}
 							<div class="admin-user-detail-head">
@@ -20219,7 +20259,7 @@
 						{/if}
 							</div>
 						{/if}
-						{#if hasAdminScope('registration')}
+						{#if adminTab === 'registration' && hasAdminScope('registration')}
 							<div class="admin-panel-anchor" id="admin-anchor-registration" data-admin-sub="registration">
 						{#if adminRegistration}
 							<div class="settings-card">
@@ -20329,7 +20369,7 @@
 						{/if}
 					{/if}
 					{#if adminPageForTab(adminTab) === 'moderation'}
-						{#if hasAdminScope('reports')}
+						{#if adminTab === 'reports' && hasAdminScope('reports')}
 							<div class="admin-panel-anchor" id="admin-anchor-reports" data-admin-sub="reports">
 						<div class="settings-card">
 							<h2>通報（{adminReports.length}）</h2>
@@ -20373,7 +20413,7 @@
 						</div>
 							</div>
 						{/if}
-						{#if hasAdminScope('feedback')}
+						{#if adminTab === 'feedback' && hasAdminScope('feedback')}
 							<div class="admin-panel-anchor" id="admin-anchor-feedback" data-admin-sub="feedback">
 						<div class="settings-card">
 							<h2>フィードバック（{filteredAdminFeedback.length} / 未対応 {adminFeedbackOpenCount}）</h2>
@@ -20457,7 +20497,7 @@
 						</div>
 							</div>
 						{/if}
-						{#if hasAdminScope('audit')}
+						{#if adminTab === 'audit' && hasAdminScope('audit')}
 							<div class="admin-panel-anchor" id="admin-anchor-audit" data-admin-sub="audit">
 						<div class="settings-card">
 							<h2>監査ログ（{adminAudit.length}{adminAuditBusy ? '・読込中…' : ''}）</h2>
@@ -20555,7 +20595,7 @@
 						{/if}
 					{/if}
 					{#if adminPageForTab(adminTab) === 'delivery'}
-						{#if hasAdminScope('deliveries')}
+						{#if adminTab === 'deliveries' && hasAdminScope('deliveries')}
 							<div class="admin-panel-anchor" id="admin-anchor-deliveries" data-admin-sub="deliveries">
 						<div class="settings-card">
 							<div class="admin-section-head">
@@ -20760,7 +20800,7 @@
 						</div>
 							</div>
 						{/if}
-						{#if hasAdminScope('federation')}
+						{#if adminTab === 'federation' && hasAdminScope('federation')}
 							<div class="admin-panel-anchor" id="admin-anchor-federation" data-admin-sub="federation">
 						<div class="settings-card">
 							<div class="admin-section-head">
@@ -20997,7 +21037,7 @@
 						{/if}
 							</div>
 						{/if}
-						{#if hasAdminScope('federation')}
+						{#if adminTab === 'relays' && hasAdminScope('federation')}
 							<div class="admin-panel-anchor" id="admin-anchor-relays" data-admin-sub="relays">
 						<div class="settings-card">
 							<h2>リレー / 外部サービス</h2>
@@ -21075,7 +21115,7 @@
 						{/if}
 					{/if}
 					{#if adminPageForTab(adminTab) === 'extensions'}
-						{#if hasAdminScope('settings.read')}
+						{#if adminTab === 'plugins' && hasAdminScope('settings.read')}
 							<div class="admin-panel-anchor" id="admin-anchor-plugins" data-admin-sub="plugins">
 						<div class="settings-card">
 							<h2><Icon name="link" size={16} /> 外部アダプタプラグイン（カスタムプロトコル）</h2>
@@ -21248,7 +21288,7 @@
 							</div>
 							</div>
 						{/if}
-						{#if hasAdminScope('settings.read')}
+						{#if adminTab === 'emojis' && hasAdminScope('settings.read')}
 							<div class="admin-panel-anchor" id="admin-anchor-emojis" data-admin-sub="emojis">
 						<div class="settings-card">
 							<div class="admin-section-head">
@@ -21424,7 +21464,7 @@
 						</div>
 							</div>
 						{/if}
-						{#if hasAdminScope('settings.read')}
+						{#if adminTab === 'webhooks' && hasAdminScope('settings.read')}
 							<div class="admin-panel-anchor" id="admin-anchor-webhooks" data-admin-sub="webhooks">
 						<div class="settings-card">
 							<div class="admin-section-head">
@@ -21707,7 +21747,7 @@
 						{/if}
 					{/if}
 					{#if adminPageForTab(adminTab) === 'settings'}
-						{#if hasAdminScope('settings.read')}
+						{#if adminTab === 'settings' && hasAdminScope('settings.read')}
 							<div class="admin-panel-anchor" id="admin-anchor-settings" data-admin-sub="settings">
 						<div class="settings-card">
 							<div class="admin-section-head">
@@ -22114,7 +22154,7 @@
 						{/if}
 					{/if}
 					{#if adminPageForTab(adminTab) === 'announcements'}
-						{#if hasAdminScope('announcements')}
+						{#if adminTab === 'announcements' && hasAdminScope('announcements')}
 							<div class="admin-panel-anchor" id="admin-anchor-announcements" data-admin-sub="announcements">
 						<div class="settings-card">
 							<h2>お知らせ管理</h2>

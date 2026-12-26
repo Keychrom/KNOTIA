@@ -849,3 +849,21 @@ For viewports `<= 760px`:
 - Admin pages show horizontal subtabs when more than one permitted tab exists (with registration/feedback/open-report count badges) and render all permitted panels connected in one page (`admin-panel-anchor` anchors). Single-panel pages omit the subtab row; the header title is the page label.
 - Admin scope checks still filter both sidebar pages and subtabs/panels; overview alerts and shortcuts call `selectAdminTab` and scroll to the target panel. The mobile list → detail flow remains page-based, and the インスタンス設定 category two-pane layout stays inside its page.
 - Subtab active highlighting follows the clicked chip (no scroll-position spy).
+
+## 54. Vertical subcategory navigation in settings and admin (v0.8.96)
+
+- Supersedes the desktop connected-page layout of §53. Settings again shows vertical
+  `.window-sublist` child items under the active parent page (連携・Identity,
+  表示設定, 認証・API, ミュート・ブロック, プロトコル・配信, データ・移行) and
+  renders only the selected child card (`subpage-hidden` toggling). Selecting a
+  child resets the content scroll position; deep links still select the requested
+  child.
+- Admin applies the same vertical sublist pattern under its grouped pages:
+  ユーザー・登録 (ユーザー / 登録・招待), モデレーション (通報 / フィードバック /
+  監査ログ), 配信・連合 (配信ログ / 連合ポリシー / リレー), 拡張機能 (プラグイン /
+  カスタム絵文字 / Webhook). Only the active panel renders; single-tab pages
+  (概要, インスタンス設定, お知らせ) have no sublist.
+- In-page horizontal subtabs (`.settings-subtabs`) are hidden on desktop to avoid
+  duplication with the vertical sublists, and remain visible on mobile detail
+  screens where the sidebar is hidden. Seven-page grouping, scope filtering,
+  count badges, page-name header and mobile list → detail flow are unchanged.
